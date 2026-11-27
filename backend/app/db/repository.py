@@ -69,6 +69,32 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS workflow_rules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                trigger TEXT NOT NULL,
+                conditions TEXT DEFAULT '{}',
+                actions TEXT DEFAULT '[]',
+                active INTEGER DEFAULT 1,
+                run_count INTEGER DEFAULT 0,
+                last_run_at TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS workflow_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                rule_id INTEGER,
+                rule_name TEXT,
+                message TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
         conn.commit()
     finally:
         conn.close()
@@ -491,5 +517,139 @@ def ensure_template_instances() -> int:
             )
             created += 1
         return created
+    finally:
+        conn.close()
+
+
+# ==========================================
+# 工作流规则（自动化引擎）
+# ==========================================
+def _rule_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    rule = dict(row)
+    for field, fallback in (("conditions", {}), ("actions", [])):
+        try:
+            rule[field] = json.loads(rule.get(field) or json.dumps(fallback))
+        except (json.JSONDecodeError, TypeError):
+            rule[field] = fallback
+    return rule
+
+
+def list_rules() -> list[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT * FROM workflow_rules ORDER BY id").fetchall()
+        return [_rule_to_dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def get_rule(rule_id: int) -> Optional[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT * FROM workflow_rules WHERE id = ?", (rule_id,)).fetchone()
+        return _rule_to_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def add_rule(name: str, trigger: str, conditions: dict, actions: list) -> int:
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            "INSERT INTO workflow_rules (name, trigger, conditions, actions)"
+            " VALUES (?, ?, ?, ?)",
+            (
+                name,
+                trigger,
+                json.dumps(conditions, ensure_ascii=False),
+                json.dumps(actions, ensure_ascii=False),
+            ),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+    finally:
+        conn.close()
+
+
+def update_rule(rule_id: int, **fields: Any) -> bool:
+    allowed = {"name", "trigger", "conditions", "actions", "active"}
+    updates: dict[str, Any] = {}
+    for key, value in fields.items():
+        if key not in allowed or value is None:
+            continue
+        if key in ("conditions", "actions"):
+            updates[key] = json.dumps(value, ensure_ascii=False)
+        elif key == "active":
+            updates[key] = 1 if value else 0
+        else:
+            updates[key] = value
+    if not updates:
+        return False
+    sets = ", ".join(f"{key} = ?" for key in updates)
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            f"UPDATE workflow_rules SET {sets} WHERE id = ?", (*updates.values(), rule_id)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def delete_rule(rule_id: int) -> bool:
+    conn = get_connection()
+    try:
+        cursor = conn.execute("DELETE FROM workflow_rules WHERE id = ?", (rule_id,))
+        conn.execute("DELETE FROM workflow_events WHERE rule_id = ?", (rule_id,))
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def touch_rule_run(rule_id: int) -> None:
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE workflow_rules SET run_count = COALESCE(run_count, 0) + 1,"
+            " last_run_at = ? WHERE id = ?",
+            (_now_str(), rule_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def add_workflow_event(rule_id: Optional[int], rule_name: str, message: str) -> int:
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            "INSERT INTO workflow_events (rule_id, rule_name, message) VALUES (?, ?, ?)",
+            (rule_id, rule_name, message),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+    finally:
+        conn.close()
+
+
+def list_workflow_events(limit: int = 50) -> list[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM workflow_events ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def clear_workflow_events() -> int:
+    conn = get_connection()
+    try:
+        cursor = conn.execute("DELETE FROM workflow_events")
+        conn.commit()
+        return cursor.rowcount
     finally:
         conn.close()

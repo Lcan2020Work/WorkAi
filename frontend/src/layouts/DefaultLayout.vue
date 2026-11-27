@@ -7,10 +7,12 @@ import ReportModal from '@/components/business/ReportModal.vue'
 import ConfettiHost from '@/components/ui/ConfettiHost.vue'
 import ThemeToggle from '@/components/ui/ThemeToggle.vue'
 import ToastHost from '@/components/ui/ToastHost.vue'
+import { useOfflineStore } from '@/stores/offline'
 import { prettyDate, todayStr } from '@/utils/date'
 import { openPalette } from '@/utils/fx'
 
 const route = useRoute()
+const offline = useOfflineStore()
 const title = computed(() => (route.meta.title as string) ?? 'WorkAi')
 const subtitle = computed(() => `${prettyDate(todayStr())} · 本地优先的智能工作流`)
 
@@ -62,10 +64,13 @@ const navItems = [
 
       <div class="side-status">
         <div class="flex items-center gap-2">
-          <span class="status-dot"></span>
-          数据库已连接
+          <span :class="['status-dot', !offline.online && 'status-dot-off']"></span>
+          {{ offline.online ? '数据库已连接' : '离线模式' }}
         </div>
-        <div>v0.2.0 · 工程化重构版</div>
+        <div v-if="offline.pending" class="side-sync">
+          {{ offline.pending }} 条待同步 · 联网后自动重放
+        </div>
+        <div v-else>v0.4.0 · Web + APP + 桌面精灵</div>
       </div>
     </aside>
 

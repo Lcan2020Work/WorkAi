@@ -1,0 +1,301 @@
+/* 桌面精灵独立样式：透明窗口 + 自包含暗色玻璃风（不依赖主应用设计系统）。 */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body.pet-body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  font-family:
+    'Inter',
+    'PingFang SC',
+    'Microsoft YaHei',
+    system-ui,
+    sans-serif;
+}
+
+#pet {
+  width: 100%;
+  height: 100%;
+}
+
+.pet-stage {
+  position: absolute;
+  right: 24px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- 气泡 ---------- */
+.pet-bubble {
+  max-width: 176px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 255, 0.25);
+  background: rgba(10, 14, 30, 0.82);
+  backdrop-filter: blur(10px);
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.55);
+}
+
+.bubble-fade-enter-active,
+.bubble-fade-leave-active {
+  transition: all 0.25s ease;
+}
+
+.bubble-fade-enter-from,
+.bubble-fade-leave-to {
+  opacity: 0;
+  transform: translateY(6px) scale(0.96);
+}
+
+/* ---------- 菜单 ---------- */
+.pet-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 255, 0.22);
+  background: rgba(10, 14, 30, 0.88);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.6);
+  animation: menu-in 0.18s ease;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.pet-menu button {
+  border: none;
+  background: transparent;
+  padding: 7px 12px;
+  border-radius: 10px;
+  color: #cbd5f5;
+  font-size: 12.5px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.pet-menu button:hover {
+  background: linear-gradient(120deg, rgba(34, 211, 238, 0.18), rgba(99, 102, 241, 0.22));
+  color: #fff;
+}
+
+.pet-menu button.danger:hover {
+  background: rgba(244, 63, 94, 0.22);
+}
+
+/* ---------- 精灵本体 ---------- */
+.pet-orb {
+  position: relative;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  padding: 3px;
+  background: conic-gradient(from 200deg, #22d3ee, #6366f1, #a78bfa, #22d3ee);
+  box-shadow:
+    0 0 28px rgba(99, 102, 241, 0.55),
+    0 12px 32px rgba(2, 6, 23, 0.6);
+  cursor: grab;
+  animation: pet-float 3.6s ease-in-out infinite;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.2s ease;
+}
+
+.pet-orb:active {
+  cursor: grabbing;
+}
+
+.pet-orb.dragging {
+  animation: none;
+  transform: scale(1.06) rotate(-3deg);
+  box-shadow:
+    0 0 42px rgba(34, 211, 238, 0.75),
+    0 16px 36px rgba(2, 6, 23, 0.6);
+}
+
+.pet-orb.happy {
+  animation: pet-bounce 0.6s ease;
+}
+
+@keyframes pet-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes pet-bounce {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(-16px) scale(1.06, 0.96);
+  }
+  60% {
+    transform: translateY(0) scale(0.96, 1.05);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pet-core {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #233157 0%, #0c1226 58%, #060a18 100%);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 高光扫过 */
+.pet-core::after {
+  content: '';
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    transparent 42%,
+    rgba(255, 255, 255, 0.14) 50%,
+    transparent 58%
+  );
+  animation: pet-shine 4.5s linear infinite;
+}
+
+@keyframes pet-shine {
+  from {
+    transform: translateX(-60%);
+  }
+  to {
+    transform: translateX(60%);
+  }
+}
+
+/* ---------- 表情 ---------- */
+.pet-face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding-bottom: 14px;
+}
+
+.pet-eye {
+  width: 8px;
+  height: 15px;
+  border-radius: 6px;
+  background: #f8fafc;
+  box-shadow: 0 0 10px rgba(148, 226, 255, 0.9);
+  animation: pet-blink 4.2s infinite;
+  transform-origin: center;
+}
+
+.pet-eye.right {
+  animation-delay: 0.06s;
+}
+
+@keyframes pet-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.12);
+  }
+}
+
+.pet-mouth {
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 16px;
+  height: 8px;
+  border: 2px solid rgba(226, 240, 255, 0.9);
+  border-top: none;
+  border-radius: 0 0 14px 14px;
+}
+
+.pet-orb.happy .pet-mouth {
+  width: 22px;
+  height: 11px;
+}
+
+/* ---------- 环绕星火 ---------- */
+.pet-spark {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #67e8f9;
+  box-shadow: 0 0 8px rgba(103, 232, 249, 0.9);
+  top: -2px;
+  left: 50%;
+  transform-origin: 50% 56px;
+  animation: pet-orbit 5.2s linear infinite;
+}
+
+.pet-spark.s2 {
+  background: #c4b5fd;
+  box-shadow: 0 0 8px rgba(196, 181, 253, 0.9);
+  animation-delay: -1.7s;
+}
+
+.pet-spark.s3 {
+  background: #fda4af;
+  box-shadow: 0 0 8px rgba(253, 164, 175, 0.8);
+  animation-delay: -3.4s;
+}
+
+@keyframes pet-orbit {
+  from {
+    transform: rotate(0deg) translateX(0);
+  }
+  to {
+    transform: rotate(360deg) translateX(0);
+  }
+}
+
+/* ---------- 浏览器预览提示 ---------- */
+.pet-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: rgba(148, 163, 184, 0.85);
+  text-align: center;
+}
