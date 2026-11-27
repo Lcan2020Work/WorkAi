@@ -1,0 +1,13 @@
+# WorkAi 依赖清单
+# 当前实测可运行环境（Python 3.14 + 以下版本组合已验证可正常启动）
+# 安装方式：pip install -r requirements.txt
+
+streamlit>=1.58.0
+openai>=3.60.0
+
+# 以下为 Streamlit / openai 会自动带入的主要间接依赖（无需手动安装，仅作参考记录）
+# numpy>=2.5.0
+# pandas>=3.0.0
+# altair>=6.0.0
+# pillow>=12.0.0
+# pydantic>=2.14.0
