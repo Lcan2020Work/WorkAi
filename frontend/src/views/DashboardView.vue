@@ -63,7 +63,7 @@ async function onSubmit(payload: LogCreatePayload) {
     if (payload.type === 'done') fireConfetti()
     toast.push('记录已保存')
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '保存失败', 'danger')
+    toast.pushError(err, '保存失败')
   } finally {
     saving.value = false
   }
@@ -79,7 +79,7 @@ async function onSave(payload: LogCreatePayload) {
     toast.push('记录已更新')
     editing.value = null
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '更新失败', 'danger')
+    toast.pushError(err, '更新失败')
   } finally {
     saving.value = false
   }
@@ -91,7 +91,7 @@ async function onRemove(id: number) {
     await remove(id)
     toast.push('记录已删除', 'info')
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '删除失败', 'danger')
+    toast.pushError(err, '删除失败')
   }
 }
 
@@ -105,31 +105,31 @@ async function onTimer(log: LogEntry) {
       toast.push('计时开始，专注当下', 'info')
     }
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '计时操作失败', 'danger')
+    toast.pushError(err, '计时操作失败')
   }
 }
 
 async function onSubtaskAdd(logId: number, title: string) {
   try {
     await addSubtask(logId, title)
-  } catch {
-    toast.push('子任务添加失败', 'danger')
+  } catch (err) {
+    toast.pushError(err, '子任务添加失败')
   }
 }
 
 async function onSubtaskToggle(logId: number, subtaskId: number, done: boolean) {
   try {
     await toggleSubtask(logId, subtaskId, done)
-  } catch {
-    toast.push('子任务更新失败', 'danger')
+  } catch (err) {
+    toast.pushError(err, '子任务更新失败')
   }
 }
 
 async function onSubtaskRemove(logId: number, subtaskId: number) {
   try {
     await removeSubtask(logId, subtaskId)
-  } catch {
-    toast.push('子任务删除失败', 'danger')
+  } catch (err) {
+    toast.pushError(err, '子任务删除失败')
   }
 }
 </script>

@@ -1,15 +1,15 @@
 # WorkAi · 智能工作流
 
-本地优先的智能工作流工具：工作记录、今日概览、AI 工作分析。前后端分离工程，按四周路线图演进至 Web + APP 双端（见 [docs/ROADMAP.md](docs/ROADMAP.md)）。
+本地优先的智能工作流工具：工作记录、今日概览、AI 工作分析。前后端分离工程，Web（PWA 可安装）+ Android APP + 桌面精灵三端形态（见 [docs/ROADMAP.md](docs/ROADMAP.md)）。
 
 ## 架构
 
 | 层 | 技术 | 位置 |
 | --- | --- | --- |
-| 前端 | Vue 3 + Vite + TypeScript + Tailwind CSS v4 + Pinia + Vue Router | `frontend/` |
+| 前端 | Vue 3 + Vite + TypeScript + Tailwind CSS v4 + Pinia + Vue Router + PWA | `frontend/` |
 | 后端 | FastAPI + SQLite（repository 模式，无 ORM） | `backend/` |
-| APP | Capacitor 壳工程（W3 启用） | `mobile/` |
-| 旧版 | Streamlit 单文件版（冻结保留，可回退） | `legacy/` |
+| APP | Capacitor Android 工程（已生成，APK 需 Android Studio） | `frontend/android/` |
+| 桌面 | Electron 壳：主窗口 + 可拖拽桌面精灵 + 托盘 | `desktop/` |
 
 ## 快速开始
 
@@ -99,6 +99,16 @@ netsh interface ipv4 show excludedportrange protocol=tcp
 | `npm run type-check` | vue-tsc 类型检查 |
 | `npm run lint` / `lint:fix` | ESLint 检查 / 修复 |
 | `npm run format` | Prettier 格式化 src/ |
+| `npm run icons` | 重新生成品牌 PNG 图标（零依赖脚本） |
+| `npm run cap:sync` | 构建并同步 Web 产物到 Android 工程 |
+| `npm run cap:open` | 用 Android Studio 打开工程（出 APK） |
+
+## PWA / 离线队列 / Android / 桌面精灵（W3）
+
+- **PWA**：浏览器打开 http://localhost:5173 地址栏可“安装应用”；Service Worker 缓存静态壳，断网也能打开并回看最近数据（GET NetworkFirst）。
+- **离线队列**：断网/后端未启动时，所有写操作自动存入 IndexedDB，联网后按序重放；侧栏底部实时显示“N 条待同步”。
+- **Android**：工程在 `frontend/android/`，构建流程见 [mobile/README.md](mobile/README.md)。
+- **桌面精灵**（类 QQ 宠物）：`cd desktop && npm install && npm run start:dev`，桌面右下角出现可拖拽的发光精灵，点击弹菜单/今日进度气泡，详见 [desktop/README.md](desktop/README.md)。
 
 ## 目录结构
 
@@ -114,21 +124,24 @@ WorkAi/
 │   │   └── main.py     # 入口
 │   ├── data/           # worklog_data.db
 │   └── .env.example
-├── frontend/           # Vue3 前端工程
+├── frontend/           # Vue3 前端工程（PWA 多页：index.html + pet.html）
+│   ├── android/        # Capacitor Android 原生工程（cap add 生成）
 │   └── src/
-│       ├── api/        # axios 客户端与接口封装
+│       ├── api/        # axios 客户端（含离线队列拦截）与接口封装
 │       ├── components/ # ui/ 基础组件 + business/ 业务组件
-│       ├── composables/# useTheme / useLogs / useAiChat
-│       ├── layouts/    # DefaultLayout（侧边栏 + Aurora 背景）
+│       ├── composables/# useTheme / useLogs / useAiChat / useCountUp
+│       ├── layouts/    # DefaultLayout（侧边栏 + Aurora 背景 + 离线状态）
+│       ├── pet/        # 桌面精灵渲染层（PetApp + 独立样式）
 │       ├── router/     # 路由
-│       ├── stores/     # Pinia：log / chat / theme / toast
+│       ├── stores/     # Pinia：log / chat / theme / toast / offline
 │       ├── styles/     # 设计系统：tokens / glass / effects / index
 │       ├── types/      # 与后端 schema 对齐的类型
-│       ├── utils/      # 日期 / 状态语义映射
+│       ├── utils/      # 日期 / 语义映射 / fx 事件总线 / idb 离线存储
 │       └── views/      # Dashboard / Logs / Ai / Settings
-├── mobile/             # Capacitor 壳工程（W3）
-├── legacy/             # 冻结的 Streamlit 旧版 + 原 DB 备份
-└── docs/               # ROADMAP.md / DESIGN_SYSTEM.md
+├── desktop/            # Electron 壳：主窗口 + 桌面精灵 + 托盘
+├── mobile/             # 说明文件（Android 工程已迁至 frontend/android）
+├── CHANGELOG.md        # 版本迭代史
+└── docs/               # ROADMAP / RELEASE（发布流程）/ DESIGN_SYSTEM
 ```
 
 ## AI 配置
@@ -139,16 +152,10 @@ WorkAi/
 - `OPENAI_BASE_URL`：兼容百炼等第三方 provider
 - `OPENAI_MODEL`：模型名
 
-## 设计与演进
+## 版本与迭代
 
+- 当前版本 **v0.4.0**（Web PWA + Android + 桌面精灵三端形态），历史条目见 [CHANGELOG.md](CHANGELOG.md)
+- 迭代与发布流程（版本号同步位置、验证清单、打标、回滚约定）：[docs/RELEASE.md](docs/RELEASE.md)
+- 四周路线图与完成状态：[docs/ROADMAP.md](docs/ROADMAP.md)
 - 设计系统（色板 / 玻璃层级 / 动效）：[docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)
-- 四周路线图（SSE 流式、图表、APP 打包、工作流引擎）：[docs/ROADMAP.md](docs/ROADMAP.md)
-
-## 旧版回退
-
-```bash
-pip install streamlit
-streamlit run legacy/app.py
-```
-
-旧版数据备份位于 `legacy/worklog_data.db`；当前生产数据为 `backend/data/worklog_data.db`。
+- 旧 Streamlit 源码已于 v0.4.0 删除；原始数据备份保留在 `backend/data/worklog_data.db.bak`，当前生产数据为 `backend/data/worklog_data.db`

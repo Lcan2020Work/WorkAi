@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
+import { isQueuedError } from '@/api/client'
+
 export type ToastTone = 'success' | 'danger' | 'info'
 
 export interface ToastItem {
@@ -24,5 +26,11 @@ export const useToastStore = defineStore('toast', () => {
     toasts.value = toasts.value.filter((t) => t.id !== id)
   }
 
-  return { toasts, push, dismiss }
+  /** 写操作失败的统一提示：离线队列错误已由拦截器提示，这里跳过。 */
+  function pushError(err: unknown, fallback = '操作失败') {
+    if (isQueuedError(err)) return
+    push(err instanceof Error && err.message ? err.message : fallback, 'danger')
+  }
+
+  return { toasts, push, pushError, dismiss }
 })

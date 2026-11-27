@@ -78,8 +78,8 @@ async function logFocus(minutes: number) {
   if (targetId.value == null) return
   try {
     await addFocus(targetId.value, minutes)
-  } catch {
-    toast.push('专注时长写入失败', 'danger')
+  } catch (err) {
+    toast.pushError(err, '专注时长写入失败')
   }
 }
 

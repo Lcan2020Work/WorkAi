@@ -60,7 +60,7 @@ async function onAddTemplate() {
     tplTitle.value = ''
     toast.push('重复任务模板已创建')
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '创建失败', 'danger')
+    toast.pushError(err, '创建失败')
   } finally {
     tplSaving.value = false
   }
@@ -70,8 +70,8 @@ async function onToggle(t: Template) {
   try {
     await setTemplateActive(t.id, !t.active)
     toast.push(t.active ? '模板已暂停' : '模板已启用', 'info')
-  } catch {
-    toast.push('操作失败', 'danger')
+  } catch (err) {
+    toast.pushError(err, '操作失败')
   }
 }
 
@@ -80,8 +80,8 @@ async function onDelete(t: Template) {
   try {
     await removeTemplate(t.id)
     toast.push('模板已删除', 'info')
-  } catch {
-    toast.push('删除失败', 'danger')
+  } catch (err) {
+    toast.pushError(err, '删除失败')
   }
 }
 
@@ -89,8 +89,8 @@ async function onRun() {
   try {
     const created = await runTemplates()
     toast.push(created ? `已生成 ${created} 条今日重复任务` : '今日重复任务均已存在', 'info')
-  } catch {
-    toast.push('生成失败', 'danger')
+  } catch (err) {
+    toast.pushError(err, '生成失败')
   }
 }
 </script>
@@ -184,10 +184,11 @@ async function onRun() {
     <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 3">
       <h3 class="mt-0 text-base font-semibold">关于</h3>
       <p class="settings-desc">
-        WorkAi v0.3.0 · Vue 3 + Vite + TypeScript + Tailwind CSS v4 / FastAPI + SQLite。
+        WorkAi v0.4.0 · Vue 3 + Vite + TypeScript + Tailwind CSS v4 / FastAPI + SQLite。
         已内置：计时与专注统计、优先级与截止日、标签与链接、子任务、看板拖拽、时间轴、
-        重复任务模板、AI 简报 / 建议 / 报告、命令面板（Ctrl+K）。
-        APP 端（Capacitor 打包）与离线队列的演进计划见 docs/ROADMAP.md。
+        重复任务模板、AI 简报 / 建议 / 报告、命令面板（Ctrl+K）、PWA 安装与离线同步队列、
+        Android（Capacitor）与桌面精灵（Electron）。
+        版本历史见 CHANGELOG.md，迭代流程见 docs/RELEASE.md。
       </p>
     </GlassCard>
   </div>

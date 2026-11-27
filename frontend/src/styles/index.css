@@ -99,6 +99,17 @@ body {
   box-shadow: 0 0 8px color-mix(in srgb, var(--success) 60%, transparent);
 }
 
+.status-dot-off {
+  background: var(--warning);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--warning) 60%, transparent);
+  animation: overdue-pulse 1.6s ease-in-out infinite;
+}
+
+.side-sync {
+  color: var(--warning);
+  font-weight: 600;
+}
+
 .main-area {
   flex: 1;
   min-width: 0;

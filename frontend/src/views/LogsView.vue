@@ -74,7 +74,7 @@ async function onSave(payload: LogCreatePayload) {
     editing.value = null
     await load()
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '更新失败', 'danger')
+    toast.pushError(err, '更新失败')
   } finally {
     saving.value = false
   }
@@ -87,7 +87,7 @@ async function onRemove(id: number) {
     toast.push('记录已删除', 'info')
     await load()
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '删除失败', 'danger')
+    toast.pushError(err, '删除失败')
   }
 }
 
@@ -97,7 +97,7 @@ async function onMove(id: number, type: LogType) {
     toast.push(`已流转至「${LOG_TYPE_META[type].label}」`, 'info')
     await load()
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '流转失败', 'danger')
+    toast.pushError(err, '流转失败')
   }
 }
 
@@ -112,7 +112,7 @@ async function onTimer(log: LogEntry) {
     }
     await load()
   } catch (err) {
-    toast.push(err instanceof Error ? err.message : '计时操作失败', 'danger')
+    toast.pushError(err, '计时操作失败')
   }
 }
 </script>
