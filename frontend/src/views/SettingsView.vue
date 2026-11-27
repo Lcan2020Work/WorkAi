@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+
+import GlassCard from '@/components/ui/GlassCard.vue'
+import Segmented from '@/components/ui/Segmented.vue'
+import { useLogs } from '@/composables/useLogs'
+import { useTheme } from '@/composables/useTheme'
+import { useToastStore } from '@/stores/toast'
+import type { ThemeMode } from '@/stores/theme'
+import type { LogType, Recur, Template } from '@/types/log'
+import { LOG_TYPES } from '@/types/log'
+import { LOG_TYPE_META } from '@/utils/logMeta'
+
+const { theme, setTheme } = useTheme()
+const { stats, refresh, templates, refreshTemplates, addTemplate, setTemplateActive, removeTemplate, runTemplates } =
+  useLogs()
+const toast = useToastStore()
+
+onMounted(() => {
+  void refresh()
+  void refreshTemplates().catch(() => undefined)
+})
+
+const themeOptions: { value: ThemeMode; label: string }[] = [
+  { value: 'dark', label: '暗色（主视觉）' },
+  { value: 'light', label: '亮色' },
+]
+
+const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+
+const tplTitle = ref('')
+const tplRecur = ref<Recur>('daily')
+const tplType = ref<LogType>('todo')
+const tplWeekday = ref(0)
+const tplSaving = ref(false)
+
+const recurOptions: { value: Recur; label: string }[] = [
+  { value: 'daily', label: '每天' },
+  { value: 'weekly', label: '每周' },
+]
+const typeOptions = LOG_TYPES.map((t) => ({ value: t, label: LOG_TYPE_META[t].label }))
+
+function recurText(t: Template): string {
+  return t.recur === 'daily' ? '每天' : `每周 · ${WEEKDAYS[t.weekday ?? 0]}`
+}
+
+async function onAddTemplate() {
+  if (!tplTitle.value.trim()) {
+    toast.push('模板标题不能为空', 'danger')
+    return
+  }
+  tplSaving.value = true
+  try {
+    await addTemplate({
+      title: tplTitle.value.trim(),
+      recur: tplRecur.value,
+      type: tplType.value,
+      weekday: tplRecur.value === 'weekly' ? tplWeekday.value : null,
+    })
+    tplTitle.value = ''
+    toast.push('重复任务模板已创建')
+  } catch (err) {
+    toast.push(err instanceof Error ? err.message : '创建失败', 'danger')
+  } finally {
+    tplSaving.value = false
+  }
+}
+
+async function onToggle(t: Template) {
+  try {
+    await setTemplateActive(t.id, !t.active)
+    toast.push(t.active ? '模板已暂停' : '模板已启用', 'info')
+  } catch {
+    toast.push('操作失败', 'danger')
+  }
+}
+
+async function onDelete(t: Template) {
+  if (!window.confirm(`删除模板「${t.title}」？已生成的记录不受影响。`)) return
+  try {
+    await removeTemplate(t.id)
+    toast.push('模板已删除', 'info')
+  } catch {
+    toast.push('删除失败', 'danger')
+  }
+}
+
+async function onRun() {
+  try {
+    const created = await runTemplates()
+    toast.push(created ? `已生成 ${created} 条今日重复任务` : '今日重复任务均已存在', 'info')
+  } catch {
+    toast.push('生成失败', 'danger')
+  }
+}
+</script>
+
+<template>
+  <div class="grid gap-6 lg:grid-cols-2">
+    <GlassCard :level="2" class="stagger-in p-6">
+      <h3 class="mt-0 text-base font-semibold">外观</h3>
+      <p class="settings-desc">暗色为主视觉（白字高对比），亮色模式单独校准控件配色。</p>
+      <Segmented :model-value="theme" :options="themeOptions" @update:model-value="setTheme" />
+    </GlassCard>
+
+    <GlassCard :level="2" class="stagger-in p-6" style="--i: 1">
+      <h3 class="mt-0 text-base font-semibold">数据</h3>
+      <div class="flex flex-col gap-3 text-sm settings-desc">
+        <div class="flex justify-between">
+          <span>今日记录</span>
+          <span class="font-semibold stat-value-inline">{{ stats?.total ?? 0 }} 条</span>
+        </div>
+        <div class="flex justify-between">
+          <span>存储引擎</span>
+          <span>SQLite · 本地优先</span>
+        </div>
+        <div class="flex justify-between">
+          <span>数据文件</span>
+          <span class="truncate">backend/data/worklog_data.db</span>
+        </div>
+      </div>
+    </GlassCard>
+
+    <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 2">
+      <div class="mb-4 flex items-center justify-between">
+        <h3 class="m-0 text-base font-semibold">重复任务模板</h3>
+        <button class="btn-glow btn-ghost btn-sm" type="button" @click="onRun">
+          立即生成今日任务
+        </button>
+      </div>
+      <p class="settings-desc">
+        定义每天 / 每周固定事项，打开看板或刷新时自动补齐今日缺失的实例任务。
+      </p>
+
+      <div class="mb-5 grid gap-4 md:grid-cols-[1.4fr_auto_auto_auto]">
+        <div>
+          <label class="field-label" for="tpl-title">模板标题</label>
+          <input id="tpl-title" v-model="tplTitle" class="field-input" placeholder="例如：每日站会" />
+        </div>
+        <div>
+          <span class="field-label">重复规则</span>
+          <Segmented v-model="tplRecur" :options="recurOptions" />
+        </div>
+        <div v-if="tplRecur === 'weekly'">
+          <label class="field-label" for="tpl-weekday">星期</label>
+          <select id="tpl-weekday" v-model.number="tplWeekday" class="field-input w-28">
+            <option v-for="(w, i) in WEEKDAYS" :key="w" :value="i">{{ w }}</option>
+          </select>
+        </div>
+        <div>
+          <span class="field-label">默认状态</span>
+          <Segmented v-model="tplType" :options="typeOptions" />
+        </div>
+        <div class="flex items-end">
+          <button
+            class="btn-glow btn-sm tpl-add"
+            type="button"
+            :disabled="tplSaving"
+            @click="onAddTemplate"
+          >
+            添加模板
+          </button>
+        </div>
+      </div>
+
+      <div v-if="templates.length" class="flex flex-col gap-2">
+        <div v-for="t in templates" :key="t.id" class="tpl-row">
+          <span class="min-w-0 flex-1 truncate text-sm font-semibold">{{ t.title }}</span>
+          <span class="proj-chip">{{ recurText(t) }}</span>
+          <span class="proj-chip">{{ LOG_TYPE_META[t.type as LogType]?.label ?? t.type }}</span>
+          <button class="btn-glow btn-ghost btn-sm" type="button" @click="onToggle(t)">
+            {{ t.active ? '暂停' : '启用' }}
+          </button>
+          <button class="btn-glow btn-ghost btn-sm log-delete" type="button" @click="onDelete(t)">
+            删除
+          </button>
+        </div>
+      </div>
+      <div v-else class="empty-state">
+        <p class="m-0">还没有重复任务模板，添加一个开启自动化工作流</p>
+      </div>
+    </GlassCard>
+
+    <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 3">
+      <h3 class="mt-0 text-base font-semibold">关于</h3>
+      <p class="settings-desc">
+        WorkAi v0.3.0 · Vue 3 + Vite + TypeScript + Tailwind CSS v4 / FastAPI + SQLite。
+        已内置：计时与专注统计、优先级与截止日、标签与链接、子任务、看板拖拽、时间轴、
+        重复任务模板、AI 简报 / 建议 / 报告、命令面板（Ctrl+K）。
+        APP 端（Capacitor 打包）与离线队列的演进计划见 docs/ROADMAP.md。
+      </p>
+    </GlassCard>
+  </div>
+</template>

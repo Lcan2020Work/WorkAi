@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Node / 前端构建
+node_modules/
+dist/
+*.local
+
+# IDE / 系统
+.idea/
+.DS_Store
+Thumbs.db
+
+# 本地数据（按需放开）
+# backend/data/*.db

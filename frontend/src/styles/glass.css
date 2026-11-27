@@ -1,0 +1,64 @@
+/* =========================================================
+   玻璃拟态体系：三级玻璃层级 + 1px 渐变描边 + 悬停抬升
+   glass-1 衬板 / glass-2 卡片 / glass-3 浮层
+   ========================================================= */
+
+.glass-1,
+.glass-2,
+.glass-3 {
+  position: relative;
+  border-radius: var(--radius-lg);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+}
+
+/* 1px 渐变描边：不占布局、不拦截事件 */
+.glass-1::before,
+.glass-2::before,
+.glass-3::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--glass-edge);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.glass-1 {
+  background: var(--glass-bg-1);
+  box-shadow: var(--shadow-card);
+}
+
+.glass-2 {
+  background: var(--glass-bg-2);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: var(--shadow-card), inset 0 1px 0 var(--glass-highlight);
+}
+
+.glass-3 {
+  background: var(--glass-bg-3);
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  box-shadow: var(--shadow-float), inset 0 1px 0 var(--glass-highlight);
+}
+
+/* 悬停抬升 + 霓虹描边 */
+.glass-hover {
+  transition:
+    transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    box-shadow 0.3s ease;
+}
+
+.glass-hover:hover {
+  transform: translateY(-4px);
+  box-shadow:
+    var(--shadow-float),
+    inset 0 1px 0 var(--glass-highlight),
+    0 0 0 1px var(--glow-primary);
+}

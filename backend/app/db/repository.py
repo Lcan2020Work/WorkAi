@@ -1,0 +1,495 @@
+"""数据访问层：sqlite3 标准库实现，repository 模式。"""
+import json
+import sqlite3
+from datetime import date, datetime, timedelta
+from typing import Any, Optional
+
+from app.db.session import get_connection
+
+LOG_TYPES = ("done", "doing", "todo", "blocked", "note")
+PRIORITIES = ("urgent", "important", "normal")
+
+# 旧库增量迁移：逐条尝试，列已存在则跳过
+_MIGRATIONS = (
+    "ALTER TABLE log_entries ADD COLUMN start_time TEXT",
+    "ALTER TABLE log_entries ADD COLUMN end_time TEXT",
+    "ALTER TABLE log_entries ADD COLUMN duration_min INTEGER DEFAULT 0",
+    "ALTER TABLE log_entries ADD COLUMN due_date TEXT",
+    "ALTER TABLE log_entries ADD COLUMN link TEXT",
+    "ALTER TABLE log_entries ADD COLUMN tags TEXT DEFAULT '[]'",
+    "ALTER TABLE log_entries ADD COLUMN source_template_id INTEGER",
+)
+
+
+def init_db() -> None:
+    conn = get_connection()
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS log_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date TEXT NOT NULL,
+                project TEXT,
+                title TEXT NOT NULL,
+                detail TEXT,
+                type TEXT CHECK(type IN ('done', 'doing', 'todo', 'blocked', 'note')),
+                priority TEXT DEFAULT 'normal',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        for sql in _MIGRATIONS:
+            try:
+                conn.execute(sql)
+            except sqlite3.OperationalError:
+                pass  # 列已存在
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS subtasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                log_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                done INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS templates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                type TEXT DEFAULT 'todo',
+                project TEXT DEFAULT '',
+                priority TEXT DEFAULT 'normal',
+                recur TEXT CHECK(recur IN ('daily', 'weekly')),
+                weekday INTEGER,
+                active INTEGER DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def today_str() -> str:
+    return date.today().strftime("%Y-%m-%d")
+
+
+def _now_str() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+# ==========================================
+# 子任务
+# ==========================================
+def _subtasks_map(conn: sqlite3.Connection, log_ids: list[int]) -> dict[int, list[dict]]:
+    if not log_ids:
+        return {}
+    marks = ",".join("?" * len(log_ids))
+    rows = conn.execute(
+        f"SELECT * FROM subtasks WHERE log_id IN ({marks}) ORDER BY created_at, id", log_ids
+    ).fetchall()
+    result: dict[int, list[dict]] = {}
+    for row in rows:
+        result.setdefault(row["log_id"], []).append(dict(row))
+    return result
+
+
+def _enrich(row: sqlite3.Row, subtasks: list[dict]) -> dict[str, Any]:
+    log = dict(row)
+    try:
+        log["tags"] = json.loads(log.get("tags") or "[]")
+    except (json.JSONDecodeError, TypeError):
+        log["tags"] = []
+    log["subtasks"] = subtasks
+    return log
+
+
+def add_subtask(log_id: int, title: str) -> int:
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            "INSERT INTO subtasks (log_id, title) VALUES (?, ?)", (log_id, title)
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+    finally:
+        conn.close()
+
+
+def update_subtask(subtask_id: int, title: Optional[str] = None, done: Optional[bool] = None) -> bool:
+    updates: dict[str, Any] = {}
+    if title is not None:
+        updates["title"] = title
+    if done is not None:
+        updates["done"] = 1 if done else 0
+    if not updates:
+        return False
+    sets = ", ".join(f"{key} = ?" for key in updates)
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            f"UPDATE subtasks SET {sets} WHERE id = ?", (*updates.values(), subtask_id)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def delete_subtask(subtask_id: int) -> bool:
+    conn = get_connection()
+    try:
+        cursor = conn.execute("DELETE FROM subtasks WHERE id = ?", (subtask_id,))
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+# ==========================================
+# 工作记录
+# ==========================================
+def add_log(
+    title: str,
+    log_type: str,
+    detail: str = "",
+    project: str = "",
+    priority: str = "normal",
+    due_date: str = "",
+    link: str = "",
+    tags: Optional[list[str]] = None,
+    source_template_id: Optional[int] = None,
+) -> int:
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            "INSERT INTO log_entries"
+            " (date, title, type, detail, project, priority, due_date, link, tags, source_template_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                today_str(),
+                title,
+                log_type,
+                detail,
+                project,
+                priority,
+                due_date or None,
+                link or None,
+                json.dumps(tags or [], ensure_ascii=False),
+                source_template_id,
+            ),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+    finally:
+        conn.close()
+
+
+def get_log(log_id: int) -> Optional[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT * FROM log_entries WHERE id = ?", (log_id,)).fetchone()
+        if not row:
+            return None
+        return _enrich(row, _subtasks_map(conn, [log_id]).get(log_id, []))
+    finally:
+        conn.close()
+
+
+def update_log(log_id: int, **fields: Any) -> bool:
+    allowed = {"title", "type", "detail", "project", "priority", "due_date", "link"}
+    updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    tags = fields.get("tags")
+    conn = get_connection()
+    try:
+        if tags is not None:
+            updates["tags"] = json.dumps(tags, ensure_ascii=False)
+        if not updates:
+            return conn.execute(
+                "SELECT 1 FROM log_entries WHERE id = ?", (log_id,)
+            ).fetchone() is not None
+        sets = ", ".join(f"{key} = ?" for key in updates)
+        cursor = conn.execute(
+            f"UPDATE log_entries SET {sets} WHERE id = ?", (*updates.values(), log_id)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def delete_log(log_id: int) -> bool:
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM subtasks WHERE log_id = ?", (log_id,))
+        cursor = conn.execute("DELETE FROM log_entries WHERE id = ?", (log_id,))
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def list_logs(
+    date_filter: Optional[str] = None,
+    type_filter: Optional[str] = None,
+    project: Optional[str] = None,
+    tag: Optional[str] = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM log_entries WHERE 1 = 1"
+    params: list[Any] = []
+    if date_filter:
+        sql += " AND date = ?"
+        params.append(date_filter)
+    if type_filter:
+        sql += " AND type = ?"
+        params.append(type_filter)
+    if project:
+        sql += " AND project LIKE ?"
+        params.append(f"%{project}%")
+    if tag:
+        sql += " AND tags LIKE ?"
+        params.append(f'%"{tag}"%')
+    sql += " ORDER BY date DESC, created_at DESC LIMIT ? OFFSET ?"
+    params.extend([limit, offset])
+    conn = get_connection()
+    try:
+        rows = conn.execute(sql, params).fetchall()
+        subs = _subtasks_map(conn, [r["id"] for r in rows])
+        return [_enrich(r, subs.get(r["id"], [])) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_today_logs() -> list[dict[str, Any]]:
+    return list_logs(date_filter=today_str(), limit=500)
+
+
+def get_recent_logs(limit: int = 50) -> list[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT date, type, title, detail FROM log_entries"
+            " ORDER BY date DESC, created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def get_open_logs(limit: int = 100) -> list[dict[str, Any]]:
+    """今日及更早的未完结事项（doing / todo / blocked），供晨间简报使用。"""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM log_entries WHERE date <= ? AND type IN ('doing', 'todo', 'blocked')"
+            " ORDER BY date ASC, created_at ASC LIMIT ?",
+            (today_str(), limit),
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+# ==========================================
+# 计时 / 专注时长
+# ==========================================
+def start_timer(log_id: int) -> bool:
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            "UPDATE log_entries SET start_time = ? WHERE id = ?", (_now_str(), log_id)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def stop_timer(log_id: int) -> Optional[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT start_time, duration_min FROM log_entries WHERE id = ?", (log_id,)
+        ).fetchone()
+        if not row or not row["start_time"]:
+            return None
+        try:
+            started = datetime.strptime(row["start_time"], "%Y-%m-%d %H:%M:%S")
+            minutes = max(1, round((datetime.now() - started).total_seconds() / 60))
+        except ValueError:
+            minutes = 0
+        conn.execute(
+            "UPDATE log_entries SET duration_min = COALESCE(duration_min, 0) + ?,"
+            " start_time = NULL, end_time = ? WHERE id = ?",
+            (minutes, _now_str(), log_id),
+        )
+        conn.commit()
+        return get_log(log_id)
+    finally:
+        conn.close()
+
+
+def add_focus(log_id: int, minutes: int) -> Optional[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            "UPDATE log_entries SET duration_min = COALESCE(duration_min, 0) + ? WHERE id = ?",
+            (minutes, log_id),
+        )
+        conn.commit()
+        return get_log(log_id) if cursor.rowcount else None
+    finally:
+        conn.close()
+
+
+# ==========================================
+# 统计
+# ==========================================
+def get_today_stats() -> dict[str, Any]:
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT type, COUNT(*) AS cnt FROM log_entries WHERE date = ? GROUP BY type",
+            (today_str(),),
+        ).fetchall()
+        by_type: dict[str, int] = {t: 0 for t in LOG_TYPES}
+        total = 0
+        for row in rows:
+            by_type[row["type"]] = row["cnt"]
+            total += row["cnt"]
+        focus = conn.execute(
+            "SELECT COALESCE(SUM(duration_min), 0) AS f FROM log_entries WHERE date = ?",
+            (today_str(),),
+        ).fetchone()["f"]
+        return {"total": total, "by_type": by_type, "focus_min": focus}
+    finally:
+        conn.close()
+
+
+def get_week_stats() -> dict[str, Any]:
+    conn = get_connection()
+    try:
+        days = []
+        for i in range(6, -1, -1):
+            d = (date.today() - timedelta(days=i)).strftime("%Y-%m-%d")
+            row = conn.execute(
+                "SELECT COUNT(*) AS total, SUM(type = 'done') AS done,"
+                " COALESCE(SUM(duration_min), 0) AS focus FROM log_entries WHERE date = ?",
+                (d,),
+            ).fetchone()
+            days.append(
+                {"date": d, "total": row["total"], "done": row["done"] or 0, "focus_min": row["focus"]}
+            )
+        week_start = (date.today() - timedelta(days=6)).strftime("%Y-%m-%d")
+        rows = conn.execute(
+            "SELECT type, COUNT(*) AS cnt FROM log_entries WHERE date >= ? GROUP BY type",
+            (week_start,),
+        ).fetchall()
+        by_type: dict[str, int] = {t: 0 for t in LOG_TYPES}
+        for row in rows:
+            by_type[row["type"]] = row["cnt"]
+        return {
+            "days": days,
+            "by_type": by_type,
+            "focus_total": sum(d["focus_min"] for d in days),
+        }
+    finally:
+        conn.close()
+
+
+# ==========================================
+# 重复任务模板
+# ==========================================
+def list_templates() -> list[dict[str, Any]]:
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT * FROM templates ORDER BY id").fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def add_template(
+    title: str,
+    recur: str,
+    log_type: str = "todo",
+    project: str = "",
+    priority: str = "normal",
+    weekday: Optional[int] = None,
+) -> int:
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            "INSERT INTO templates (title, type, project, priority, recur, weekday)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (title, log_type, project, priority, recur, weekday),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+    finally:
+        conn.close()
+
+
+def update_template(template_id: int, **fields: Any) -> bool:
+    allowed = {"title", "type", "project", "priority", "recur", "weekday", "active"}
+    updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    if not updates:
+        return False
+    sets = ", ".join(f"{key} = ?" for key in updates)
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            f"UPDATE templates SET {sets} WHERE id = ?", (*updates.values(), template_id)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def delete_template(template_id: int) -> bool:
+    conn = get_connection()
+    try:
+        cursor = conn.execute("DELETE FROM templates WHERE id = ?", (template_id,))
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def ensure_template_instances() -> int:
+    """按重复规则生成今日缺失的模板任务，返回新建数量。"""
+    today = today_str()
+    weekday = date.today().weekday()
+    created = 0
+    conn = get_connection()
+    try:
+        for tpl in list_templates():
+            if not tpl["active"]:
+                continue
+            if tpl["recur"] == "weekly" and tpl["weekday"] != weekday:
+                continue
+            exists = conn.execute(
+                "SELECT 1 FROM log_entries WHERE source_template_id = ? AND date = ?",
+                (tpl["id"], today),
+            ).fetchone()
+            if exists:
+                continue
+            add_log(
+                tpl["title"],
+                tpl["type"] or "todo",
+                project=tpl["project"] or "",
+                priority=tpl["priority"] or "normal",
+                source_template_id=tpl["id"],
+            )
+            created += 1
+        return created
+    finally:
+        conn.close()

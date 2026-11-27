@@ -1,0 +1,124 @@
+/* =========================================================
+   Design Tokens：双主题色板 / 圆角 / 渐变 / 语义色
+   主题切换：html[data-theme='dark' | 'light']
+   暗色为主视觉（白字高对比），亮色单独校准控件配色
+   ========================================================= */
+
+:root {
+  --font-sans: 'Inter', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei',
+    system-ui, sans-serif;
+
+  /* 圆角体系 */
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+
+  /* 品牌渐变 */
+  --grad-brand: linear-gradient(135deg, #22d3ee 0%, #6366f1 52%, #a78bfa 100%);
+  --grad-brand-soft: linear-gradient(
+    135deg,
+    rgba(34, 211, 238, 0.16),
+    rgba(99, 102, 241, 0.16),
+    rgba(167, 139, 250, 0.16)
+  );
+
+  /* 布局 */
+  --content-max: 1440px;
+  --sidebar-w: 248px;
+}
+
+/* ---------- 暗色主题（主视觉） ---------- */
+:root,
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  --primary: #22d3ee;
+  --primary-strong: #6366f1;
+  --accent: #a78bfa;
+
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #fb7185;
+  --info: #38bdf8;
+  --neutral: #94a3b8;
+
+  --bg-base: #05070f;
+  --bg-elev: #0b1020;
+
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.72);
+  --text-muted: rgba(255, 255, 255, 0.45);
+
+  --glass-bg-1: rgba(13, 19, 38, 0.35);
+  --glass-bg-2: rgba(13, 19, 38, 0.55);
+  --glass-bg-3: rgba(8, 12, 26, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-highlight: rgba(255, 255, 255, 0.09);
+  --glass-edge: linear-gradient(
+    135deg,
+    rgba(34, 211, 238, 0.4),
+    rgba(99, 102, 241, 0.12) 45%,
+    rgba(167, 139, 250, 0.4)
+  );
+
+  --field-bg: rgba(255, 255, 255, 0.04);
+  --field-border: rgba(255, 255, 255, 0.1);
+  --field-bg-focus: rgba(255, 255, 255, 0.07);
+
+  --shadow-card: 0 12px 40px rgba(2, 6, 23, 0.45);
+  --shadow-float: 0 24px 64px rgba(2, 6, 23, 0.6);
+  --glow-primary: rgba(34, 211, 238, 0.35);
+
+  --grid-line: rgba(255, 255, 255, 0.045);
+  --aurora-1: rgba(34, 211, 238, 0.16);
+  --aurora-2: rgba(99, 102, 241, 0.18);
+  --aurora-3: rgba(167, 139, 250, 0.14);
+}
+
+/* ---------- 亮色主题（按钮 / 徽章 / 步骤条单独校准） ---------- */
+html[data-theme='light'] {
+  color-scheme: light;
+
+  --primary: #0891b2;
+  --primary-strong: #4f46e5;
+  --accent: #7c3aed;
+
+  --success: #059669;
+  --warning: #d97706;
+  --danger: #e11d48;
+  --info: #0284c7;
+  --neutral: #64748b;
+
+  --bg-base: #eef2f9;
+  --bg-elev: #f8fafc;
+
+  --text-primary: #0f172a;
+  --text-secondary: rgba(15, 23, 42, 0.72);
+  --text-muted: rgba(15, 23, 42, 0.5);
+
+  --glass-bg-1: rgba(255, 255, 255, 0.42);
+  --glass-bg-2: rgba(255, 255, 255, 0.62);
+  --glass-bg-3: rgba(255, 255, 255, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.75);
+  --glass-highlight: rgba(255, 255, 255, 0.85);
+  --glass-edge: linear-gradient(
+    135deg,
+    rgba(8, 145, 178, 0.35),
+    rgba(79, 70, 229, 0.1) 45%,
+    rgba(124, 58, 237, 0.3)
+  );
+
+  --field-bg: rgba(255, 255, 255, 0.7);
+  --field-border: rgba(15, 23, 42, 0.12);
+  --field-bg-focus: #ffffff;
+
+  --shadow-card: 0 12px 32px rgba(15, 23, 42, 0.08);
+  --shadow-float: 0 24px 56px rgba(15, 23, 42, 0.14);
+  --glow-primary: rgba(8, 145, 178, 0.25);
+
+  --grid-line: rgba(15, 23, 42, 0.05);
+  --aurora-1: rgba(34, 211, 238, 0.18);
+  --aurora-2: rgba(99, 102, 241, 0.14);
+  --aurora-3: rgba(167, 139, 250, 0.16);
+}
