@@ -1,0 +1,18 @@
+# 依赖与构建产物（镜像内重新安装 / 构建）
+node_modules/
+dist/
+dev-dist/
+
+# Capacitor 生成的 Android 工程：体积大且镜像内不需要
+android/
+
+# 本地环境与密钥
+.env
+.env.*
+*.local
+
+# 杂项
+.DS_Store
+Thumbs.db
+Dockerfile
+.dockerignore

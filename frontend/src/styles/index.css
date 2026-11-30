@@ -1180,6 +1180,118 @@ select.field-input {
   white-space: nowrap;
 }
 
+/* =========================================================
+   自动化（工作流规则引擎）
+   ========================================================= */
+.auto-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.auto-last {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.rule-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+}
+
+.rule-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.action-kind {
+  width: 150px;
+  flex: none;
+}
+
+.action-type {
+  width: 104px;
+  flex: none;
+}
+
+.event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.event-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.event-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--grad-brand);
+  box-shadow: 0 0 8px var(--glow-primary);
+}
+
+.event-time {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dry-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+}
+
+.dry-ok {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 45%, transparent);
+}
+
+.dry-no {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent);
+}
+
+@media (max-width: 640px) {
+  .action-row {
+    flex-wrap: wrap;
+  }
+
+  .action-kind,
+  .action-type {
+    width: 100%;
+  }
+}
+
 @media (max-width: 1100px) {
   .kanban-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

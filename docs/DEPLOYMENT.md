@@ -1,0 +1,118 @@
+# 部署指南（DEPLOYMENT）
+
+WorkAi 支持四种运行形态：本地开发、Docker 一键部署、PWA 网页应用、Capacitor Android 包，外加 Electron 桌面精灵壳。本文覆盖前两种的服务端部署，客户端形态见各自 README。
+
+## 0. 组件与端口
+
+| 组件 | 技术 | 默认端口 | 说明 |
+| --- | --- | --- | --- |
+| backend | FastAPI + SQLite | 8000 | REST API，前缀 `/api/v1`，自带 `/docs` |
+| frontend | Vue 3 + Vite（静态产物） | 5173 开发 / 8080 容器 | 生产由 nginx 托管并反代 `/api` |
+| desktop | Electron 壳 | — | 加载 `frontend/dist/pet.html` 与主界面 |
+| mobile | Capacitor Android | — | 打包 `frontend/dist`，直连后端地址 |
+
+数据只有一个文件：`backend/data/worklog_data.db`（容器内为卷 `workai-data:/app/data`）。
+
+## 1. 本地开发（无需 Docker）
+
+```powershell
+# 后端：只绑本机回环，配置改动自动重载
+cd E:\WorkAi\backend
+& "$env:LOCALAPPDATA\Python\bin\python.exe" -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+# 前端：另开一个终端
+cd E:\WorkAi\frontend
+npm install
+npm run dev            # http://localhost:5173
+
+# 桌面精灵（生产模式自托管 dist；开发模式加 --dev 走 5173）
+cd E:\WorkAi\frontend; npm run build
+cd E:\WorkAi\desktop; npm install; npm start   # 等价于 npx electron .，末尾的点不能省
+
+# Android
+cd E:\WorkAi\frontend; npm run cap:sync; npx cap open android
+```
+
+后端可选配置：复制 `backend/.env.example` 为 `backend/.env`，填 `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL`。**不填也能跑**，AI 功能自动回退本地规则分析。
+
+## 2. Docker 一键部署
+
+前置条件：Docker Desktop（Windows 需启用 WSL2 后端）。首次构建会拉取 `python:3.12-slim`、`node:20-alpine`、`nginx:1.27-alpine` 三个基础镜像。
+
+```powershell
+cd E:\WorkAi
+
+# 构建并后台启动
+docker compose up -d --build
+
+# 查看状态与健康检查
+docker compose ps
+
+# 跟随日志
+docker compose logs -f backend
+```
+
+访问入口：
+
+- 前端（含 PWA）：http://127.0.0.1:8080
+- 后端健康检查：http://127.0.0.1:8000/api/v1/health
+- 接口文档：http://127.0.0.1:8000/docs
+- 桌面精灵入口页：http://127.0.0.1:8080/pet.html
+
+### 常用运维
+
+```powershell
+docker compose restart backend          # 重启单个服务
+docker compose down                     # 停止并删除容器（保留数据卷）
+docker compose up -d --build            # 代码更新后重建
+docker compose down -v                  # 危险：连同数据卷一起删除
+
+# 备份数据库到当前目录
+docker run --rm -v workai-data:/data -v ${PWD}:/backup alpine `
+  cp /data/worklog_data.db /backup/worklog_data.backup.db
+```
+
+### 数据持久化
+
+SQLite 落在命名卷 `workai-data`（挂载点 `/app/data`）。`docker compose down` 不会删除卷，只有 `down -v` 或 `docker volume rm workai-data` 才会。升级版本前建议先执行上面的备份命令。
+
+## 3. 安全与合规要点
+
+这一节是默认配置的设计依据，改动前请先读完。
+
+1. **端口只绑回环**：compose 里写的是 `127.0.0.1:8080:80` 与 `127.0.0.1:8000:8000`，宿主机之外（含局域网、公司网络）无法访问。确需共享给同事时再改成 `0.0.0.0`，并自行评估暴露面。
+2. **运行时零外网依赖**：不配置 `OPENAI_API_KEY` 时 AI 走本地规则分析；后端代码除 OpenAI 兼容 SDK 外没有任何出网调用，因此可在隔离网络中完整运行。
+3. **密钥不入镜像**：`backend/.dockerignore` 排除 `.env` 与 `data/`，`frontend/.dockerignore` 排除 `node_modules`、`dist`、`android`。密钥只通过 compose 的 `environment`（读取根目录 `.env` 或 shell 环境变量）注入，而 `.env` 已在 `.gitignore` 中。
+4. **公司代理环境**：容器与本机服务都只访问回环地址，不需要代理。若确需让后端调用外部大模型，请在 compose 的 `backend.environment` 中追加公司允许的 `HTTPS_PROXY`，不要修改系统级代理设置。
+5. **本机测试脚本不要走代理**：Windows 系统代理（WinINET）启用且未放行 localhost 时，Python `urllib` 会把 `127.0.0.1` 请求转发到公司代理。脚本内需显式禁用：
+   ```python
+   OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+   ```
+   `curl.exe` 只读 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量，浏览器隐式放行回环，二者一般不受影响。
+
+## 4. 生产化加强（可选）
+
+- **HTTPS**：PWA 安装与 Service Worker 要求安全上下文，`localhost` / `127.0.0.1` 天然豁免；若通过局域网 IP 或域名访问，需在前置反代（Caddy / Traefik / nginx）上终止 TLS。
+- **反向代理**：把 compose 的端口绑定改为仅内部网络，由前置反代统一暴露 443，并加上访问控制。
+- **数据库**：当前 SQLite 单文件足够个人使用。多用户并发写入时再迁 PostgreSQL——`repository.py` 已把 SQL 集中在仓储层，迁移面可控；注意 schema 约定「只加列不删列」（见 [RELEASE.md](RELEASE.md)）。
+- **备份策略**：定时任务执行第 2 节的备份命令，产物异地留存。
+
+## 5. 常见问题
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| nginx 启动报 `host not found in upstream "backend"` | 单独启动了 frontend。用 `docker compose up -d` 一起启动，`depends_on` 保证 backend 先起 |
+| 8080 / 8000 端口被占用 | 改 compose `ports` 的宿主侧端口，例如 `127.0.0.1:9080:80` |
+| 前端能开但接口 502 | backend 尚未就绪或已退出，看 `docker compose logs backend` |
+| 容器里数据是空的 | 卷是新建的。把本机 `backend/data/worklog_data.db` 拷进卷：`docker cp .\backend\data\worklog_data.db workai-backend:/app/data/` 后重启 |
+| 改了代码但容器没变化 | 需要 `docker compose up -d --build` 重新构建镜像 |
+| 桌面精灵打开是 Electron 默认欢迎页 | `npx electron` 少了应用路径，必须写 `npx electron .` 或用 `npm start` / `npm run start:dev` |
+| 桌面精灵窗口白屏 | 旧版用 `file://` 加载 dist 导致 `/assets/*` 404；v0.5.0 起生产模式改为回环自托管，重新 `npm run build` 后 `npm start` |
+| Android 真机连不上后端 | 手机与电脑需同网段，`capacitor.config.ts` / 应用内 API 地址要指向电脑的局域网 IP，且 compose 端口需改为 `0.0.0.0` 绑定 |
+
+## 相关文档
+
+- 版本迭代与发布流程：[RELEASE.md](RELEASE.md)
+- 路线图：[ROADMAP.md](ROADMAP.md)
+- 设计系统：[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
+- 变更历史：[../CHANGELOG.md](../CHANGELOG.md)

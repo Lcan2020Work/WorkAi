@@ -1,0 +1,53 @@
+# WorkAi 一键部署：docker compose up -d --build
+#
+# 安全默认值：
+#   1. 两个服务端口都绑定 127.0.0.1，只允许本机访问，不暴露到局域网 / 公司网络；
+#      如需让同网段其它设备访问，请自行改成 0.0.0.0 并评估风险。
+#   2. 运行时不依赖任何外网：未配置 OPENAI_API_KEY 时 AI 功能自动回退本地规则分析。
+#   3. 密钥通过环境变量或根目录 .env 注入，不会写入镜像（见各 .dockerignore）。
+
+services:
+  backend:
+    build:
+      context: ./backend
+    image: workai-backend:0.5.0
+    container_name: workai-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_PATH: data/worklog_data.db
+      # 可选：配置后启用真实大模型，留空则回退本地规则分析（无需外网）
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-3.5-turbo}
+    volumes:
+      - workai-data:/app/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # 同源相对路径，由 nginx 反代到 backend，避免跨域与硬编码地址
+        VITE_API_BASE_URL: /api/v1
+    image: workai-frontend:0.5.0
+    container_name: workai-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:8080:80"
+
+volumes:
+  workai-data:
+    name: workai-data

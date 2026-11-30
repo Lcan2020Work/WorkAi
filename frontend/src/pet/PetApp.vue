@@ -4,11 +4,13 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 /** 桌面精灵：Electron 透明窗口内运行；浏览器打开时降级为页内预览。 */
 const bridge = typeof window !== 'undefined' ? window.petBridge : undefined
 const isDesktop = Boolean(bridge)
+const isElectron = typeof navigator !== 'undefined' && navigator.userAgent.includes('Electron')
 
+// Electron / file:// 下没有同源反代，直连本机后端；其余场景走相对路径或显式配置
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL ||
-  (typeof location !== 'undefined' && location.protocol === 'file:'
-    ? 'http://localhost:8000/api/v1'
+  (isElectron || (typeof location !== 'undefined' && location.protocol === 'file:')
+    ? 'http://127.0.0.1:8000/api/v1'
     : '/api/v1')
 
 const menuOpen = ref(false)

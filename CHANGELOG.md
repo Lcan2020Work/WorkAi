@@ -2,7 +2,16 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## v0.4.0（当前 · W3 双端与离线 + 桌面精灵 + 旧代码清理）
+## v0.5.0（当前 · W4 工作流引擎 + Docker 一键部署）
+
+- **工作流规则引擎（自动化）**：触发器（记录创建 / 记录更新 / 状态流转 / 计时结束 / 专注写入）→ 条件（状态、优先级、标题包含、项目包含、标签、最小专注时长，多条 AND）→ 动作（设置状态、设置优先级、添加标签、添加子任务、创建新记录、发送提醒）
+- **接口与可观测性**：`/workflow/rules` 增删改查、`/workflow/dry-run` 用现有记录试运行（不落库）、`/workflow/events` 运行历史与清空；命中即时执行并累计 `run_count` / `last_run_at`，`create_log` 动作不再回灌引擎，天然避免递归
+- **前端自动化页**：新增 `/automation` 路由 + 侧栏导航 + 命令面板入口；规则编辑器（条件与动作动态增删）、概览统计（规则数 / 启用中 / 累计触发 / 最近运行）、试运行结果卡片、运行历史时间线
+- **Docker 一键部署**：`backend/Dockerfile`（python:3.12-slim）+ `frontend/Dockerfile`（node:20-alpine 构建 → nginx:1.27-alpine 托管）+ `frontend/nginx.conf`（SPA 回退、`/api` 反代、sw.js 与 manifest 禁缓存）+ `docker-compose.yml`（命名卷持久化、健康检查、端口默认只绑 `127.0.0.1`）+ 双 `.dockerignore`（`.env` 与构建产物不入镜像）
+- **部署文档**：新增 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)——本地开发、Docker 部署与运维备份、安全与合规要点（回环绑定 / 零外网依赖 / 密钥注入 / 代理环境注意事项）、生产化加强、FAQ
+- 数据库增量迁移：新增 `workflow_rules`、`workflow_events` 两张表，旧表结构未改动
+
+## v0.4.0（W3 双端与离线 + 桌面精灵 + 旧代码清理）
 
 - **PWA**：vite-plugin-pwa（manifest + Service Worker autoUpdate），应用可安装；静态壳离线缓存，GET 接口 NetworkFirst 兜底
 - **离线同步队列**：写操作断网自动存入 IndexedDB，联网后按序重放（4xx 丢弃防死循环）；侧栏实时显示「离线模式 / N 条待同步」
@@ -32,5 +41,6 @@
 
 ## 规划中
 
-- W4：SSE 流式对话、聊天历史持久化、工作流引擎（状态机）、提醒中心、Docker Compose 一键部署
+- W5：SSE 流式对话、聊天历史持久化、提醒中心（规则 `notify` 动作接入前端通知与每日推送）
 - 每日本地通知（APP 插件）、iOS 打包（待证书）
+- 规则引擎增强：OR / 分组条件、定时触发器、动作间条件分支、Webhook 出站动作

@@ -1,0 +1,30 @@
+# WorkAi 前端镜像：多阶段构建（Node 打包 → nginx 托管 + API 反向代理）
+# 构建上下文为 frontend/，配套 frontend/.dockerignore 排除 node_modules / dist / android
+
+# ---------- 阶段一：构建静态资源 ----------
+FROM node:20-alpine AS build
+
+WORKDIR /app
+
+# 先装依赖，利用构建缓存
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+
+# 容器内由 nginx 同源代理 /api，因此默认走相对路径
+ARG VITE_API_BASE_URL=/api/v1
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+
+RUN npm run build
+
+# ---------- 阶段二：nginx 托管 ----------
+FROM nginx:1.27-alpine
+
+COPY --from=build /app/dist /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
+EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1/ || exit 1

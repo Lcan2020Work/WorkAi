@@ -1,17 +1,27 @@
 # WorkAi · 智能工作流
 
-本地优先的智能工作流工具：工作记录、今日概览、AI 工作分析。前后端分离工程，Web（PWA 可安装）+ Android APP + 桌面精灵三端形态（见 [docs/ROADMAP.md](docs/ROADMAP.md)）。
+本地优先的智能工作流工具：工作记录、今日概览、自动化规则引擎、AI 工作分析。前后端分离工程，Web（PWA 可安装）+ Android APP + 桌面精灵三端形态，支持 Docker 一键部署（见 [docs/ROADMAP.md](docs/ROADMAP.md)）。
 
 ## 架构
 
 | 层 | 技术 | 位置 |
 | --- | --- | --- |
 | 前端 | Vue 3 + Vite + TypeScript + Tailwind CSS v4 + Pinia + Vue Router + PWA | `frontend/` |
-| 后端 | FastAPI + SQLite（repository 模式，无 ORM） | `backend/` |
+| 后端 | FastAPI + SQLite（repository 模式，无 ORM）+ 工作流规则引擎 | `backend/` |
 | APP | Capacitor Android 工程（已生成，APK 需 Android Studio） | `frontend/android/` |
 | 桌面 | Electron 壳：主窗口 + 可拖拽桌面精灵 + 托盘 | `desktop/` |
+| 部署 | Docker Compose：python-slim 后端 + node 构建/nginx 托管前端 | `docker-compose.yml` |
 
 ## 快速开始
+
+### 0. Docker 一键部署（推荐）
+
+```bash
+docker compose up -d --build
+```
+
+前端 http://127.0.0.1:8080 · 后端 http://127.0.0.1:8000/docs · 数据落在命名卷 `workai-data`。
+端口默认只绑定 `127.0.0.1`（不暴露到局域网），运维与备份命令见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
 
 ### 1. 后端（端口 8000）
 
@@ -22,7 +32,7 @@ copy .env.example .env        # 可选：配置 OPENAI_API_KEY 接入真实大�
 python -m uvicorn app.main:app --reload --port 8000
 ```
 
-接口前缀 `/api/v1`：`/logs`（CRUD + 过滤）、`/stats/today`、`/ai/chat`、`/health`。
+接口前缀 `/api/v1`：`/logs`（CRUD + 过滤 + 计时 / 专注 / 子任务）、`/stats/today|week`、`/templates`、`/workflow`（规则 CRUD / dry-run / events）、`/ai/chat`、`/health`。
 交互式文档：http://localhost:8000/docs
 
 ### 2. 前端（端口 5173，已代理 /api → 8000）
@@ -110,22 +120,42 @@ netsh interface ipv4 show excludedportrange protocol=tcp
 - **Android**：工程在 `frontend/android/`，构建流程见 [mobile/README.md](mobile/README.md)。
 - **桌面精灵**（类 QQ 宠物）：`cd desktop && npm install && npm run start:dev`，桌面右下角出现可拖拽的发光精灵，点击弹菜单/今日进度气泡，详见 [desktop/README.md](desktop/README.md)。
 
+## 自动化规则引擎（W4）
+
+侧栏「自动化规则」（`/automation`，命令面板 Ctrl+K 可直达）把重复的人工操作变成规则：
+
+| 环节 | 可选项 |
+| --- | --- |
+| 触发器 | 记录创建时 / 记录更新时 / 状态流转时 / 计时结束时 / 专注写入时 |
+| 条件（AND，留空即不限） | 状态 / 优先级 / 标题包含 / 项目包含 / 含标签 / 专注不少于 N 分钟 |
+| 动作（按顺序执行） | 设置状态 / 设置优先级 / 添加标签 / 添加子任务 / 创建新记录 / 发送提醒 |
+
+例子：「标题含 bug 的新记录 → 自动打 `auto-bug` 标签 + 发提醒」、「状态转为已完成 → 自动加一条『写复盘笔记』子任务」。
+
+- 规则由后端在业务节点同步评估并直接落库，命中后累计 `run_count` / `last_run_at` 并写入运行历史（页面可查可清空）
+- 保存前可点「试运行」：拿现有记录跑一遍条件与动作，**不写数据库**
+- `create_log` 动作直接走仓储层，不会再次触发引擎，因此不存在递归风暴
+- 规则与历史存在 `workflow_rules` / `workflow_events` 两张新表，旧表结构未变，升级无需数据迁移
+
 ## 目录结构
 
 ```
 WorkAi/
 ├── backend/            # FastAPI 后端
 │   ├── app/
-│   │   ├── api/v1/     # 路由：logs / stats / ai
+│   │   ├── api/v1/     # 路由：logs / stats / ai / templates / workflow
 │   │   ├── core/       # 配置（.env）
 │   │   ├── db/         # sqlite 连接 + repository
 │   │   ├── schemas/    # Pydantic 模型
-│   │   ├── services/   # AI provider 抽象
+│   │   ├── services/   # AI provider 抽象 + 工作流规则引擎
 │   │   └── main.py     # 入口
 │   ├── data/           # worklog_data.db
+│   ├── Dockerfile
 │   └── .env.example
 ├── frontend/           # Vue3 前端工程（PWA 多页：index.html + pet.html）
 │   ├── android/        # Capacitor Android 原生工程（cap add 生成）
+│   ├── nginx.conf      # 容器站点配置：SPA 回退 + /api 反代
+│   ├── Dockerfile      # node 构建 → nginx 托管（多阶段）
 │   └── src/
 │       ├── api/        # axios 客户端（含离线队列拦截）与接口封装
 │       ├── components/ # ui/ 基础组件 + business/ 业务组件
@@ -137,11 +167,12 @@ WorkAi/
 │       ├── styles/     # 设计系统：tokens / glass / effects / index
 │       ├── types/      # 与后端 schema 对齐的类型
 │       ├── utils/      # 日期 / 语义映射 / fx 事件总线 / idb 离线存储
-│       └── views/      # Dashboard / Logs / Ai / Settings
+│       └── views/      # Dashboard / Logs / Ai / Automation / Settings
 ├── desktop/            # Electron 壳：主窗口 + 桌面精灵 + 托盘
 ├── mobile/             # 说明文件（Android 工程已迁至 frontend/android）
+├── docker-compose.yml  # 一键部署：backend + frontend（端口只绑 127.0.0.1）
 ├── CHANGELOG.md        # 版本迭代史
-└── docs/               # ROADMAP / RELEASE（发布流程）/ DESIGN_SYSTEM
+└── docs/               # ROADMAP / RELEASE（发布流程）/ DEPLOYMENT（部署）/ DESIGN_SYSTEM
 ```
 
 ## AI 配置
@@ -154,8 +185,9 @@ WorkAi/
 
 ## 版本与迭代
 
-- 当前版本 **v0.4.0**（Web PWA + Android + 桌面精灵三端形态），历史条目见 [CHANGELOG.md](CHANGELOG.md)
+- 当前版本 **v0.5.0**（Web PWA + Android + 桌面精灵三端形态 + 自动化规则引擎 + Docker 部署），历史条目见 [CHANGELOG.md](CHANGELOG.md)
 - 迭代与发布流程（版本号同步位置、验证清单、打标、回滚约定）：[docs/RELEASE.md](docs/RELEASE.md)
+- 部署与运维（本地开发 / Docker / 安全合规 / FAQ）：[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - 四周路线图与完成状态：[docs/ROADMAP.md](docs/ROADMAP.md)
 - 设计系统（色板 / 玻璃层级 / 动效）：[docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)
 - 旧 Streamlit 源码已于 v0.4.0 删除；原始数据备份保留在 `backend/data/worklog_data.db.bak`，当前生产数据为 `backend/data/worklog_data.db`
