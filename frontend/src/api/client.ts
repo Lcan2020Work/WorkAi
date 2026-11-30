@@ -1,8 +1,13 @@
 import axios from 'axios'
 
+/** Electron 渲染进程：直连本机后端，后端未起时产生网络层失败以触发离线队列。 */
+const IS_ELECTRON = typeof navigator !== 'undefined' && navigator.userAgent.includes('Electron')
+
 /** 统一 API 客户端：开发期走 vite proxy，生产 / APP 期可用 VITE_API_BASE_URL 覆盖。 */
 const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
+  baseURL:
+    import.meta.env.VITE_API_BASE_URL ||
+    (IS_ELECTRON ? 'http://127.0.0.1:8000/api/v1' : '/api/v1'),
   timeout: 30000,
 })
 

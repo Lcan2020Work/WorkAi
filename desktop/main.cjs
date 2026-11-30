@@ -2,8 +2,12 @@
  * WorkAi 桌面壳：主窗口 + 桌面精灵（透明置顶可拖拽）+ 系统托盘。
  * 开发：先 `npm run dev`（frontend），再 `npm run start:dev`（desktop）。
  * 生产：先 `npm run build`（frontend），再 `npm start`（desktop）。
+ * 生产模式下本进程在 127.0.0.1 临时端口自托管 frontend/dist（Node 内置 http，
+ * 不装依赖、不访问外网）：file:// 下构建产物的绝对资源路径与 history 路由都会失效。
  */
 const path = require('node:path')
+const fs = require('node:fs')
+const http = require('node:http')
 const { app, BrowserWindow, Tray, Menu, ipcMain, screen } = require('electron')
 
 const DEV = process.argv.includes('--dev') || process.env.WORKAI_DEV === '1'
@@ -16,6 +20,55 @@ const PRELOAD = path.join(__dirname, 'preload.cjs')
 let mainWin = null
 let petWin = null
 let tray = null
+// 生产模式的自托管地址，whenReady 里启动静态服务后赋值
+let APP_BASE = ''
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.map': 'application/json',
+}
+
+/** 只绑回环、端口由系统分配的静态服务器：托管 dist 并做 SPA 回退。 */
+function startStaticServer() {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const pathname = new URL(req.url, 'http://127.0.0.1').pathname
+      let file = path.resolve(DIST, '.' + decodeURIComponent(pathname))
+      // 防路径穿越：解析后必须仍在 dist 内
+      if (file !== DIST && !file.startsWith(DIST + path.sep)) {
+        res.writeHead(403)
+        res.end('forbidden')
+        return
+      }
+      if (pathname === '/' || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+        // 带扩展名的缺失资源直接 404，其余按 SPA 回退到 index.html
+        if (pathname !== '/' && path.extname(pathname)) {
+          res.writeHead(404)
+          res.end('not found')
+          return
+        }
+        file = path.join(DIST, 'index.html')
+      }
+      res.writeHead(200, {
+        'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+      })
+      fs.createReadStream(file).pipe(res)
+    })
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => resolve(server.address().port))
+  })
+}
 
 function createMainWindow() {
   if (mainWin && !mainWin.isDestroyed()) {
@@ -36,7 +89,7 @@ function createMainWindow() {
   if (DEV) {
     mainWin.loadURL(`${DEV_URL}/`)
   } else {
-    mainWin.loadFile(path.join(DIST, 'index.html'))
+    mainWin.loadURL(`${APP_BASE}/`)
   }
   mainWin.on('closed', () => {
     mainWin = null
@@ -70,7 +123,7 @@ function createPetWindow() {
   if (DEV) {
     petWin.loadURL(`${DEV_URL}/pet.html`)
   } else {
-    petWin.loadFile(path.join(DIST, 'pet.html'))
+    petWin.loadURL(`${APP_BASE}/pet.html`)
   }
   petWin.on('closed', () => {
     petWin = null
@@ -116,7 +169,12 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => createMainWindow())
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (!DEV) {
+    const port = await startStaticServer()
+    APP_BASE = `http://127.0.0.1:${port}`
+    console.log(`[workai] 生产模式静态服务：${APP_BASE}（仅回环地址）`)
+  }
   createMainWindow()
   createPetWindow()
   createTray()

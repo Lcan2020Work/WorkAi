@@ -28,6 +28,12 @@ const router = createRouter({
           meta: { title: 'AI 助手' },
         },
         {
+          path: 'automation',
+          name: 'automation',
+          component: () => import('@/views/AutomationView.vue'),
+          meta: { title: '自动化规则' },
+        },
+        {
           path: 'settings',
           name: 'settings',
           component: () => import('@/views/SettingsView.vue'),

@@ -29,6 +29,13 @@ const commands = computed<Command[]>(() => [
   { id: 'nav-home', label: '前往：今日工作流', hint: '导航', icon: '▦', run: () => go('/') },
   { id: 'nav-logs', label: '前往：工作记录', hint: '导航', icon: '☰', run: () => go('/logs') },
   { id: 'nav-ai', label: '前往：AI 助手', hint: '导航', icon: '✦', run: () => go('/ai') },
+  {
+    id: 'nav-automation',
+    label: '前往：自动化规则',
+    hint: '导航',
+    icon: '⚡',
+    run: () => go('/automation'),
+  },
   { id: 'nav-settings', label: '前往：设置', hint: '导航', icon: '⚙', run: () => go('/settings') },
   {
     id: 'theme',

@@ -14,6 +14,7 @@ from app.schemas.log import (
     SubtaskOut,
     SubtaskUpdate,
 )
+from app.services import workflow as workflow_engine
 
 router = APIRouter(prefix="/logs", tags=["logs"])
 
@@ -49,13 +50,20 @@ def create_log(payload: LogCreate) -> dict:
         link=payload.link,
         tags=payload.tags,
     )
+    workflow_engine.evaluate("log_created", repo.get_log(log_id))
     return repo.get_log(log_id)
 
 
 @router.patch("/{log_id}", response_model=LogOut)
 def update_log(log_id: int, payload: LogUpdate) -> dict:
-    if not repo.update_log(log_id, **payload.model_dump(exclude_none=True)):
+    before = repo.get_log(log_id)
+    if before is None:
         raise HTTPException(status_code=404, detail="记录不存在")
+    repo.update_log(log_id, **payload.model_dump(exclude_none=True))
+    after = repo.get_log(log_id)
+    workflow_engine.evaluate("log_updated", after)
+    if before["type"] != after["type"]:
+        workflow_engine.evaluate("type_changed", after)
     return repo.get_log(log_id)
 
 
@@ -78,7 +86,8 @@ def stop_timer(log_id: int) -> dict:
     log = repo.stop_timer(log_id)
     if log is None:
         raise HTTPException(status_code=400, detail="没有进行中的计时")
-    return log
+    workflow_engine.evaluate("timer_stopped", log)
+    return repo.get_log(log_id)
 
 
 @router.post("/{log_id}/focus", response_model=LogOut)
@@ -86,7 +95,8 @@ def add_focus(log_id: int, payload: FocusAdd) -> dict:
     log = repo.add_focus(log_id, payload.minutes)
     if log is None:
         raise HTTPException(status_code=404, detail="记录不存在")
-    return log
+    workflow_engine.evaluate("focus_added", log)
+    return repo.get_log(log_id)
 
 
 # ---------- 子任务 ----------

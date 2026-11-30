@@ -1,0 +1,22 @@
+# 依赖与缓存
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 本地密钥与配置：绝不进入镜像层，运行时用环境变量或挂载 .env
+.env
+.env.*
+!.env.example
+
+# 本地数据库（用 compose 卷持久化，不打进镜像）
+data/
+*.db
+*.db.bak
+
+# 其它
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+Dockerfile
+.dockerignore
