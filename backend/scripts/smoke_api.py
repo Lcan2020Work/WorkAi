@@ -209,7 +209,77 @@ def main() -> int:
           and bool(sdata.get("server_time")), json.dumps(sdata, ensure_ascii=False)[:140])
     check("push 冲突计入 open_conflicts", sdata.get("open_conflicts", 0) >= 2, f"open={sdata.get('open_conflicts')}")
 
-    print("\n== 9. 旧接口回归 ==")
+    print("\n== 9. 双写桥（旧 /logs 写入必须进变更流） ==")
+    bridge_title = f"冒烟桥接-{uuid.uuid4().hex[:6]}"
+    st, before = call("GET", f"{api}/sync/state")
+    cursor_before = (before.get("data") or {}).get("server_cursor") or 0
+    st, log_row = call("POST", f"{api}/logs", {
+        "title": bridge_title, "type": "doing", "detail": "双写桥冒烟",
+        "project": "冒烟项目", "priority": "important", "tags": ["smoke", "bridge"],
+    }, dev)
+    bridge_log_id = log_row.get("id") if isinstance(log_row, dict) else None
+    check("POST /logs 建旧记录", st == 201 and bool(bridge_log_id), f"{st} id={bridge_log_id}")
+
+    def bridge_rows():
+        conn = sqlite3.connect(get_settings().sqlite_abspath)
+        try:
+            task = conn.execute(
+                "SELECT id, status, spent_min, version, deleted_at FROM tasks WHERE client_uuid = ?",
+                (f"legacy:{bridge_log_id}",),
+            ).fetchone()
+            subs = conn.execute(
+                "SELECT title, done FROM task_subtasks WHERE task_id = ? ORDER BY sort_order",
+                (task[0],),
+            ).fetchall() if task else []
+            ops = conn.execute(
+                "SELECT op, patch FROM change_log WHERE entity_type = 'task' AND entity_id = ? ORDER BY id",
+                (str(task[0]),),
+            ).fetchall() if task else []
+            return task, subs, ops
+        finally:
+            conn.close()
+
+    task, _, ops = bridge_rows()
+    check("旧建单已桥接成 task（client_uuid=legacy:<log_id>）",
+          task is not None and task[1] == "doing" and task[3] == 1, str(task))
+    bridge_task_id = task[0] if task else None
+    check("桥接写入进了变更流（对端能增量拉到）",
+          any(o[0] == "create" for o in ops), f"ops={[o[0] for o in ops]}")
+    st, changes = call("GET", f"{api}/sync/changes?since={cursor_before}&limit=500")
+    streamed = {
+        c["op"] for c in ((changes.get("data") or {}).get("changes") or [])
+        if c["entity_id"] == str(bridge_task_id)
+    }
+    check("GET /sync/changes 能看到这条旧写入", "create" in streamed, str(sorted(streamed)))
+
+    call("PATCH", f"{api}/logs/{bridge_log_id}", {"type": "done"}, dev)
+    task, _, _ = bridge_rows()
+    check("旧接口改状态 → task 跟随且 version 递增", task is not None and task[1] == "done" and task[3] >= 2, str(task))
+
+    call("POST", f"{api}/logs/{bridge_log_id}/focus", {"minutes": 20}, dev)
+    task, _, _ = bridge_rows()
+    check("旧接口专注 20 分钟 → spent_min 同步", task is not None and task[2] == 20, f"spent={task[2] if task else None}")
+
+    st, sub = call("POST", f"{api}/logs/{bridge_log_id}/subtasks", {"title": "桥接子项"}, dev)
+    sub_id = sub.get("id") if isinstance(sub, dict) else None
+    call("PATCH", f"{api}/logs/subtasks/{sub_id}", {"done": True}, dev)
+    _, subs, ops = bridge_rows()
+    check("旧子任务桥接为 task_subtasks 且勾选态同步",
+          len(subs) == 1 and subs[0][1] == 1, str(subs))
+    check("子任务变更单独进变更流", any("subtasks" in (o[1] or "") for o in ops), f"n_ops={len(ops)}")
+
+    version_before = bridge_rows()[0][3]
+    call("PATCH", f"{api}/logs/{bridge_log_id}", {"type": "done"}, dev)
+    check("无变化的旧写入不重复涨版本（桥接幂等）", bridge_rows()[0][3] == version_before,
+          f"{version_before} -> {bridge_rows()[0][3]}")
+
+    st, _ = call("DELETE", f"{api}/logs/{bridge_log_id}", None, dev)
+    task, _, ops = bridge_rows()
+    check("旧记录删除 → task 软删 + 墓碑变更（不硬删）",
+          st == 204 and task is not None and task[4] is not None and any(o[0] == "delete" for o in ops),
+          f"{st} ops={[o[0] for o in ops]}")
+
+    print("\n== 10. 旧接口回归 ==")
     st, legacy = call("GET", f"{api}/logs?limit=5")
     legacy_ok = st == 200 and (isinstance(legacy, list) or "data" in legacy or "items" in legacy)
     check("GET /logs 仍可用（旧表未受影响）", legacy_ok, f"{st} {str(legacy)[:80]}")
@@ -217,7 +287,7 @@ def main() -> int:
     check("OpenAPI 可生成", call("GET", f"{args.base}/openapi.json")[0] == 200)
 
     if not args.keep:
-        print("\n== 10. 清理冒烟数据 ==")
+        print("\n== 11. 清理冒烟数据 ==")
         cleanup()
 
     failed = [r for r in RESULTS if not r[1]]
@@ -231,7 +301,9 @@ def cleanup() -> None:
     """硬删冒烟数据，change_log 同步清掉——否则测试垃圾会被当成真变更同步到其它设备。"""
     conn = sqlite3.connect(get_settings().sqlite_abspath)
     try:
-        ids = [r[0] for r in conn.execute("SELECT id FROM tasks WHERE title LIKE '冒烟任务 %'")]
+        ids = [r[0] for r in conn.execute(
+            "SELECT id FROM tasks WHERE title LIKE '冒烟任务 %' OR title LIKE '冒烟桥接-%'"
+        )]
         ph = ",".join("?" * len(ids)) if ids else "NULL"
         for (tid,) in conn.execute(f"SELECT id FROM tasks WHERE id IN ({ph})", ids):
             s = str(tid)
@@ -246,11 +318,21 @@ def cleanup() -> None:
         conn.execute(f"DELETE FROM time_entries WHERE task_id IN ({ph})", ids)
         conn.execute(f"DELETE FROM tasks WHERE id IN ({ph})", ids)
         conn.execute("DELETE FROM projects WHERE name = '冒烟项目'")
-        conn.execute("DELETE FROM tags WHERE name IN ('smoke', 'm0')")
+        conn.execute("DELETE FROM tags WHERE name IN ('smoke', 'm0', 'bridge')")
+        # 旧表侧也得清：留着桥接会把它再搬回 tasks，等于给真库留测试垃圾
+        log_ids = [r[0] for r in conn.execute("SELECT id FROM log_entries WHERE title LIKE '冒烟桥接-%'")]
+        if log_ids:
+            lph = ",".join("?" * len(log_ids))
+            conn.execute(f"DELETE FROM subtasks WHERE log_id IN ({lph})", log_ids)
+            conn.execute(f"DELETE FROM log_entries WHERE id IN ({lph})", log_ids)
         conn.commit()
-        left = conn.execute("SELECT COUNT(*) FROM tasks WHERE title LIKE '冒烟任务 %'").fetchone()[0]
-        logs_left = conn.execute("SELECT COUNT(*) FROM change_log WHERE patch LIKE '%冒烟任务%'").fetchone()[0]
-        print(f"  已清理（冒烟 tasks {len(ids)} 条），残留 tasks={left} change_log={logs_left}")
+        left = conn.execute("SELECT COUNT(*) FROM tasks WHERE title LIKE '冒烟任务 %' OR title LIKE '冒烟桥接-%'").fetchone()[0]
+        logs_left = conn.execute(
+            "SELECT COUNT(*) FROM change_log WHERE patch LIKE '%冒烟任务%' OR patch LIKE '%冒烟桥接%'"
+        ).fetchone()[0]
+        legacy_left = conn.execute("SELECT COUNT(*) FROM log_entries WHERE title LIKE '冒烟桥接-%'").fetchone()[0]
+        print(f"  已清理（冒烟 tasks {len(ids)} / 旧记录 {len(log_ids)}），"
+              f"残留 tasks={left} change_log={logs_left} log_entries={legacy_left}")
     finally:
         conn.close()
 

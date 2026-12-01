@@ -101,6 +101,7 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 > 写入必须走独立短事务（`ConflictRepository.record_durable`）——409 会让外层 UoW 回滚，同事务写的冲突记录会跟着消失，重新变成"静默丢数据"。
 
 **`sync_devices`**：`device_key`(uniq) · `name` · `platform`(`web/electron/android/server`) · `user_id` · `last_cursor` · `last_pushed_at` · `last_seen_at`
+> **现状（2026-12-01 核对）**：表与模型已建，但**全仓无任何写入方**，也没有 `GET /sync/devices` 接口——`X-Device-Id` 目前只落到 `change_log.device_id`。设备清单与游标登记随 M1 多用户一起做（README 旧版本曾误列为已有接口，已修正）。
 **`notifications`**：`user_id` · `level`(`info/warn/success`) · `title` · `body` · `source_type/source_id` · `read_at`；索引 `(user_id,read_at)`
 > 这是自动化 `notify` 动作的真实落点（修 TD-07 空转）。
 
@@ -108,8 +109,11 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 
 `log_entries` · `subtasks` · `templates` · `workflow_rules` · `workflow_events`
 → 一律**只复制不删除**（ADR-006）。旧路由 `logs/stats/templates/workflow` 仍读它们，M1 起逐个切到新表，M6 转只读归档并移出主库。
+> **但写不是只读的**：旧写路径已通过**运行期双写桥**同步产出 `tasks` + `change_log`（见 §四之 4.2），所以 `change_log` 从 2026-12-01 起不再与真实使用分叉。
 
-## 四、旧数据桥接（0002_data_bridge）
+## 四、旧数据桥接（0002 一次性迁移 + 运行期双写桥）
+
+### 4.1 一次性迁移（`0002_data_bridge`）
 
 `log_entries` → 新模型字段映射：
 
@@ -121,10 +125,28 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 | `project`（字符串） | `projects.name` → `tasks.project_id`（不存在则建，重跑去重） |
 | `date` | `tasks.work_date`（NULL 时兜底为当前日期） |
 | `content` | `tasks.title`（空则 `（旧记录无标题）`，截断 300）+ `detail` |
-| `subtasks`（旧表） | **不迁移**（模型不同名，保留原表可对照） |
+| `id`（旧主键） | `tasks.sort_order` 与 `tasks.client_uuid = "legacy:<id>"`（**桥接唯一键**） |
+| `subtasks`（旧表） | **已迁移** → `task_subtasks`，`sort_order` 存旧 `subtasks.id` 作为幂等键（0002 第 176-190 行）。本文旧版写「不迁移」与代码不符，2026-12-01 核对修正 |
 
 桥接同时为每条搬运结果补写 `change_log`，且**可重跑**（先查存在再插，不产生重复项目）。
 实测结果（本机库）：3 条 `log_entries` → 3 `tasks` / 2 `projects` / 3 `change_log` / 1 `users(is_virtual)`，`PRAGMA quick_check` = ok。
+
+### 4.2 运行期双写桥（`services/log_bridge.py`，2026-12-01 交付）
+
+**为什么不能只有 4.1**：0002 只搬走当时那批数据，此后 UI 的主写入仍然只落 `log_entries`——于是「总览/统计/AI 看到的世界」与「同步协议看到的世界」当场分叉，跨设备与线上根本看不到用户每天真实写的那部分。
+
+| 项 | 口径 |
+| --- | --- |
+| 挂钩点 | `repository.py` 的 9 个写函数：`add_log` `update_log` `delete_log` `start_timer` `stop_timer` `add_focus` `add_subtask` `update_subtask` `delete_subtask` |
+| 时机 | 一律在旧表 `conn.commit()` **之后**，桥接走**另一个** `UnitOfWork`（避免 SQLite 写锁自相冲突） |
+| 幂等键 | `tasks.client_uuid = "legacy:<log_id>"`，与 4.1 **同一口径**，迁移搬过的行不会翻倍 |
+| 失败语义 | 桥接异常只记日志绝不让用户这次操作失败（宁可延迟一致，不回滚用户数据）；缺口由启动 `resync_links()` 或 `scripts/bridge_logs.py --all` 补齐 |
+| 版本保护 | `TaskRepository.patch()` 是无条件 `version += 1`，所以桥接**必须先自行 diff** 再决定是否下发 patch，否则每次写入都白涨版本 |
+| 子任务 | 旧 `subtasks.log_id` ↔ `task_subtasks.sort_order`；聚合内变更**单独记一条** `change_log`（patch 只带 `subtasks`），不混进字段 patch |
+| 删除 | 旧记录删除 → task 软删 + 墓碑变更（`op=delete`），绝不硬删 |
+| 对账 | `bridge_logs.py`（默认只报漂移，退出码 2 表示有漂移） / `--one` / `--all`（结构） / `--reconcile`（内容级全量） |
+
+已知取舍（登记在 [SYSTEM.md](SYSTEM.md) 技术债台账）：`time_entries` 只在新建时补一条 `manual` 明细，后续 `duration_min` 增长只更新 `tasks.spent_min`；内容级漂移不进启动路径，靠显式 `--reconcile`。
 
 ## 五、同步协议时序（ADR-004，M0-A 后端 + M0-C 前端已对齐）
 
@@ -150,6 +172,8 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
   │ GET /api/v1/sync/state → { server_cursor, open_conflicts, server_time }（游标对比）
   │ GET /api/v1/sync/changes?since=<cursor>&size=
   │ ◀── { changes:[...], next_cursor, has_more } → 本地按 entity_type upsert（回写缓存属 M1，TD-14）
+  │     ⚠ 内容未落地前**不得**推进本地游标：拉了却不应用又存档游标，等于把这批变更对本设备永久划掉。
+  │     M0-C 收口时已去掉空推进（只报差距），M1 做本地实体缓存后改成「逐条应用成功才写 cursor」。
 ```
 
 不变式（任何一条被破坏都算缺陷，不是"小问题"）：
@@ -161,6 +185,13 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 5. 任何情况下**不得**因同步失败清空本地数据（需求 13）。
 6. `push` **逐条独立事务且整批不 4xx**——一条坏数据回退整批会让客户端重放进入死循环，
    且会惩罚“诚实重发”；幂等靠不变式 2 保证，不靠拒绝整批。（M0-C 实现口径，路由因此不注入 `get_uow`）
+   > **落地约束（M0-B 补，已踩过）**：入参 schema 里的 `entity` / `op` **不得用 `Literal` 收窄**，
+   > 必须收为 `str` 再由服务端逐条判 `failed`。一个尚未接入的值（如 `entity: 'capture'`）只要
+   > 让 pydantic 校验失败，就是**整批 422**：客户端不敢丢（丢即丢数据）、重发又永远 422，
+   > 相当于在协议入口处把本条不变式重新破坏一次。
+   > 回归用例：`backend/tests/test_sync_push.py::test_unsupported_entity_and_op_fail_instead_of_422`。
+   > 区分：**批量上限**（>200）依旧返回 422 是可以的——它是客户端能识别、可拆批重试的显式错误，
+   > 不属于“单条脏数据卡死整批”。
 7. 前端**不得**因 HTTP 状态码（含 4xx）自动丢弃待处理操作——只能人推。旧实现已废除（D1）。
 
 ## 六、数据保留与增长

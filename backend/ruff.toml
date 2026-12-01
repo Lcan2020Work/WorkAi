@@ -1,0 +1,25 @@
+# ruff 配置（M0-B 第一步：只关「真会坏事的」，不做格式化清洗）
+#
+# 口径说明：仓库从未被 lint 过，一次性打开全量规则会产生几百条改动，
+# 把真正的缺陷埋在噪音里没人看。所以 M0-B 只钉住三类高信号规则：
+#   E9   语法/缩进错误（跑都跑不起来）
+#   F    pyflakes：未定义名、未使用导入、f-string 里没用到的占位（真实的静默 bug 来源）
+#   B006 可变默认参数（`def f(x=[])` 跨调用共享状态——同步与桥接都是按批处理，踩中就是丢数据）
+# 其余规则随 M1 逐条开（每开一条必须先把存量清干净，禁止长期挂 noqa）。
+#
+# 格式化：`ruff format`（与 black 行为兼容）。本轮**只做 --check 报告，不强制**，
+# 避免一次性重排全库 diff；等 M1 边界稳定再单独一个提交做全量格式化。
+
+line-length = 110
+target-version = "py312"
+
+[lint]
+select = ["E9", "F", "B006"]
+
+[lint.per-file-ignores]
+# 运维脚本都要手动把 backend/ 塞进 sys.path 才能 import app，E402 是这套写法的必然产物
+"scripts/*" = ["E402"]
+"tests/*" = ["E402"]
+
+[format]
+quote-style = "double"

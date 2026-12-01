@@ -115,6 +115,8 @@ GET /sync/state  {"server_cursor":12,"open_conflicts":3,"server_time":"2026-11-3
 | eslint `vue/attributes-order` | `<component>` 上 `:is` 必须排在 `v-for`、`:key` 之前 |
 | 基础类名不要凭直觉写 | 按钮是 `btn-glow btn-primary\|btn-ghost\|btn-danger btn-sm`（**没有 `.btn`**）；分段控件是 `.segmented button`（**没有 `.segmented-item`**）；`text-success/warning/danger` 本轮才补进 `index.css` |
 | 演练写在真库上 | `backend/data/worklog_data.db` 是生产数据。任何写入型演练都要**按可识别前缀**造数据并当场核验清理（本轮前缀 `离线演练-`），别指望事后手工找 |
+| **工作区会被 IDE 回退，不是 git 行为** | 本轮出现过一次：46 个已提交文件被删 + 5 个文件写回旧内容，而 `git reflog` 里**没有任何 reset/checkout**——说明是 IDE 层面的 rollback/local history，不是命令造成的。最危险的是 `.gitignore` 的 `backend/data/*` 保护被写回去，再 commit 一次就把真实库推进公开仓库。处置口径：先 `git diff <旧提交> -- <改动文件>` 证明工作区无独有内容 → 备份到仓库外 → `git restore .` → 重跑冒烟确认地基无损。**不要急着重新写代码** |
+| 内存副本会掩盖文件丢失 | uvicorn / vite 跑的是加载进内存的旧代码，文件被删了服务照样绿。发现异常先确认进程启动时间，必要时杀掉重启再测 |
 
 ## 七、遗留与下一步
 
@@ -129,30 +131,82 @@ GET /sync/state  {"server_cursor":12,"open_conflicts":3,"server_time":"2026-11-3
 | --- | --- | --- |
 | TD-12 | 前端 UI 仍以 `/logs` 为主，走的是 legacy 原样重放通道，协议化 push 只覆盖 `/tasks*` | M1 切 `tasks` 后旧通道降级为只读兼容（与 TD-05 同批） |
 | TD-13 | 离线新建的任务不会立刻出现在列表（无本地实体缓存），只保证不丢；`update/delete` 依赖已知 `entity_id` | M1 做 optimistic 本地缓存 + `ref_uuid` 间接寻址 |
-| TD-14 | `pull` 到的远端变更只推进游标与计数，未回写本地缓存 | M1 |
+| TD-14 | ~~`pull` 到的远端变更只推进游标与计数~~ → 已收口为「只报差距不推进游标」（内容未落地就存档游标 = 把这批变更对本设备永久划掉） | 埋雷已拆 ✅；增量应用仍属 M1 |
 | TD-15 | 冲突只有「以本地为准 / 用服务端」二选一，无字段级合并 UI | M1 面板内做，M4 移到数据管理页 |
 | TD-16 | 1000 条重放 < 15s 的 NFR 未实测（本轮只到 50 条） | M0-B 出压测脚本 |
-| TD-17 | `git rm --cached` 未提交，且 Git 历史/远端仍含真实库 | 提交待用户确认；清历史待单独授权 |
+| TD-17 | `git rm --cached` 未提交，且 Git 历史/远端仍含真实库 | **已提交并推送**（c5f9876）；清历史按拍板 1-A 不做 |
+| TD-18 | 双写桥只在**新建**时补一条 `time_entries`，后续增长只动 `tasks.spent_min` | M1 切 `/tasks` 后由 `/tasks/{id}/focus` 写明细 |
+| TD-19 | 内容级漂移不进启动路径，靠手动 `--reconcile`，无人报警 | M0-B 进发布检查单；M5 恢复流程带一次 |
+| TD-20 | `.env.example` 缺 19 个设置键，照模板配不出真实行为 | M0-B 做配置项单源检查 |
+| TD-21 | `sync_devices` 表已建但无写入方，README 曾把它列为已有接口 | 幻影接口已修；设备登记随 M1 多用户做 |
 
 **下一步（按用户拍板顺序）**
 
-1. **M0-B**：pytest 骨架（把冒烟里的核心判定下沉为 service 单测）+ lint/test 进 CI + `scripts/seed_demo.py` + 版本 bump 0.6.0（TD-10）+ kill -9 强杀演练（M0 红线用例 4）。
+1. **M0-B**：pytest 骨架（把冒烟里的核心判定下沉为 service 单测）+ ruff/black **进本地脚本与发布检查单**（用户拍板 3-A：**不建 `.github/`**，仓库里本来也没有 CI）+ `scripts/seed_demo.py` + 版本 bump 0.6.0（TD-10）+ kill -9 强杀演练（M0 红线用例 4）+ 1000 条重放压测（TD-16）。
 2. **M0 收尾**：红线用例 7「退出登录不清本地库」目前只有占位页与约束文案，M4 登录上线时锁成自动化用例。
 3. **M1**：工作总览 v2 + 工作中心闭环，顺带清 TD-12/13/14/15 与目录骨架。
 
-**需要用户拍板**
+**需要用户拍板**（2026-12-01 已全部拍板）
 
-| 事项 | 建议 |
+| 事项 | 结论 |
 | --- | --- |
-| 是否现在提交本轮变更（TD-09 的 `rm --cached` + M0-C 代码 + 文档） | 建议一个提交做 M0-C、一个提交做 git 索引变更，便于回滚 |
-| 是否清理 Git 历史里的真实库（1-A 明确**不做**，此处只作提醒） | 若 GitHub 仓库长期保留，建议至少把远端历史也清掉或改私有；需单独授权 |
-| M0-B 的 CI 落在哪 | 本地仓库先以「发布检查单 + 脚本」形式落地，GitHub Actions 视仓库是否公开再定 |
+| 是否现在提交本轮变更（TD-09 的 `rm --cached` + M0-C 代码 + 文档） | ✅ 已提交并推送（c5f9876 → origin/master）。遗留问题：commit message 复用了上一条文案，与实际内容不符，见 §九 |
+| 是否清理 Git 历史里的真实库 | ✅ 拍板 1-A：**不清**，只停跟踪；真要清需单独授权 |
+| M0-B 的 CI 落在哪 | ✅ 拍板：**本地脚本 + 发布检查单**，不建 `.github/`（与真实库仍在远端历史的现状匹配） |
+| 双写桥是现在做还是 M1 做 | ✅ 拍板：**现在做**，不留到 M1 补历史（越晚洗的分叉越多），见 §九 |
 
 ## 八、数据与发布动作
 
 - [ ] `CHANGELOG.md`：本轮记入「Unreleased · M0 地基」段落（版本号 bump 到 0.6.0 由 M0 收尾统一做，TD-10）
-- [ ] 版本号四处同步（见 [RELEASE.md](../RELEASE.md)）：M0 收尾时执行
+- [ ] 版本号同步按 [RELEASE.md](../RELEASE.md) 的 7 处落点清单：M0 收尾时执行（旧文案「四处」已修正）
 - [ ] 打 tag：M0 全部收工后 `v0.6.0`
 - [x] 备份：本轮无迁移，未改库结构；演练数据已按前缀精确清理（服务端复核 0 残留）
-- [x] 技术债台账已刷新：TD-09 状态更新 + 新增 TD-12~17
+- [x] 技术债台账已刷新：TD-09 状态更新 + 新增 TD-12~17（收口补丁又补登 TD-18~21，并刷新 TD-05/08/10/12/14/17）
 - [x] 文档已同步：MILESTONES / SYSTEM / ADR-004+015 / FEATURE-MATRIX / REQUIREMENTS / SECURITY / README / docs-README
+
+## 九、收口补丁（2026-12-01，提交 c5f9876 之后）
+
+提交后做了一次「代码 vs 手册」全量核对，发现三类问题并当场收口。
+
+### 9.1 核对结论：文档比代码乐观的地方
+
+| 手册说 | 代码实际 | 处置 |
+| --- | --- | --- |
+| README 有 `/sync/devices` | 无该路由，`sync_devices` 全仓无写入方 | 移除幻影接口，登记 TD-21 |
+| 0002 迁移「subtasks 不迁移」 | 0002 第 176-190 行**确实在搬**，`sort_order` 存旧 id | 修正 [DOMAIN-MODEL §4.1](../10-ARCHITECTURE/DOMAIN-MODEL.md) |
+| RELEASE 版本号「四处同步，改 main.py」 | 真源是 `config.py:app_version`，实际 **7 处**落点 | 重写清单并标注旧写法是错的 |
+| MILESTONES / 本文旧版都写「ruff/black 配置**进 CI**」 | `.github/` **从未存在**（`git log --all -S` 可证），全仓没有任何 CI 工作流 | 口径改为「本地脚本 + 发布检查单」（拍板 3-A） |
+| ADR-015 说 nav.ts 同时生成侧栏/路由/**命令面板** | CommandPalette 硬编码 5 条导航 | 已改为 `NAV_SECTIONS` 派生，ADR 不再超卖 |
+| 全仓测试 | **0 个测试文件，Git 历史从未有过** | TD-08 整项上提到 M0-B |
+
+### 9.2 双写桥（本轮唯一的功能级缺口，已补）
+
+0002 只搬走当时那批数据，此后 `/logs` 的所有写入仍只落 `log_entries`——`tasks`/`change_log` 不再增长，同步协议看到的世界从那天起就是空的。这直接违背需求 13「本地与线上一致」，所以按拍板现在就补。
+
+- 新增 `backend/app/services/log_bridge.py`：字段映射与 0002 **同口径**（`client_uuid = "legacy:<log_id>"`），先 diff 再下发 patch（`TaskRepository.patch()` 是无条件 `version += 1`）
+- `repository.py` 9 个写函数在 `commit()` 之后挂钩；桥接失败只记日志，绝不让用户这次操作报错
+- `main.py` lifespan 启动自愈 `resync_links()`（上限 500 条，超了提示跑脚本）
+- 新增 `backend/scripts/bridge_logs.py`：默认报漂移（退出码 2 = 有漂移），`--one` / `--all` / `--reconcile`
+- `smoke_api.py` 新增第 9 节 10 条断言：`POST /logs` 产出 task 且进 `change_log`、重跑幂等不涨版本、无变化 patch 不涨版本、子任务同步、删除产生墓碑、清理无残留
+
+### 9.3 前端游标埋雷（TD-14 收口）
+
+`refreshState()` 拉到远端变更后只 `metaSet('cursor')` 不落地任何内容——本次只拉 200 条，推进游标等于把剩下的变更对本设备永久划掉。已改为**只算差距不推进游标**，SyncPanel 增加说明性文案。
+
+### 9.4 验收
+
+| 项 | 结果 |
+| --- | --- |
+| `python scripts/smoke_api.py` | **51 / 51** 全通过，0 失败（原 41 项 + 双写桥 10 项） |
+| `python scripts/bridge_logs.py` | 待补桥 0 / 孤儿 0，退出码 0 |
+| 冒烟残留 | `tasks=0 change_log=0 log_entries=0`（按前缀 `冒烟桥接-` 精确清理） |
+| `npm run type-check` | 绿（无输出，exit 0） |
+| `npm run lint` / `npm run build` | 均绿（exit 0）；build 产物 dist/ 正常，PWA 预缓存 25 项 |
+| 浏览器回归（只读走查） | 命令面板 **20 条「前往：…」** 导航项（由 `NAV_SECTIONS` 派生，无重复），输入「今日/任务」过滤正常、↑↓ + 回车可跳转（`/overview` → `/tasks/today`）；SyncPanel 亮/暗双主题渲染正常，「落后 3」与「只报差距不推进游标」文案到位；**console error 0 条** |
+| 全仓相对链接审计 | 修 2 条断链（SYSTEM→PRINCIPLES、MILESTONES→TEMPLATE），其余全绿 |
+
+### 9.5 仍遗留
+
+- `c5f9876` 的 commit message 复用了上一条的 `feat(workflow): 添加工作流规则引擎与自动化管理页面`，与 M0-C 实际内容（67 files / +6135）不符。**已推远端，不做 force push**，本轮收口单独提交并在 message 里写清。
+- 本地游标不再推进 ⇒ 面板会长期显示「落后 N」（本机游标 0）——这是**故意诚实的**，真要实现增量应用要等 M1 本地实体缓存；若要它归零，只能等 M1，不能回到“默默推游标”的老路。
+- 双写桥的 `time_entries` 明细粒度（TD-18）与内容级漂移报警（TD-19）本轮不做，分别归 M1 / M0-B 检查单。

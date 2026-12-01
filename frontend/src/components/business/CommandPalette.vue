@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 
 import { useLogs } from '@/composables/useLogs'
 import { useTheme } from '@/composables/useTheme'
+import { NAV_SECTIONS, type NavItem } from '@/config/nav'
 import { useToastStore } from '@/stores/toast'
 import { openReport, openSyncPanel, PALETTE_OPEN_EVENT } from '@/utils/fx'
 
@@ -25,19 +26,69 @@ const query = ref('')
 const active = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
 
+/** 面板图标用字形，nav.ts 里的 icon 是 SVG path，两者不能共用。 */
+const NAV_GLYPHS: Record<string, string> = {
+  '/overview': '▦',
+  '/tasks/today': '☑',
+  '/projects': '▤',
+  '/schedule': '▧',
+  '/outcomes': '★',
+  '/inbox': '✎',
+  '/materials': '▣',
+  '/files': '▱',
+  '/search': '◎',
+  '/reviews/daily': '☑',
+  '/reports': '✍',
+  '/kb': '▥',
+  '/experience': '◆',
+  '/assistant': '✦',
+  '/automation': '⚡',
+  '/system/data': '⛁',
+  '/settings': '⚙',
+  '/me': '◉',
+  '/me/sync': '⟲',
+  '/logout': '⏏',
+}
+
+/**
+ * 导航项由 config/nav.ts 单源生成（ADR-015 第 1 条）。
+ * 之前这里手写了一份五个条的菜单，与侧栏双写——新增板块时面板注定漂移。
+ * 未落地的模块也进面板（带里程碑），点了进占位页：方向可见、不假装已能做。
+ */
+function navCommands(): Command[] {
+  return NAV_SECTIONS.flatMap((section) =>
+    section.items.map((item) => ({
+      id: `nav${item.to.replace(/[^a-z0-9]/gi, '-')}`,
+      label: `前往：${item.label}${item.ready || !item.milestone ? '' : `（${item.milestone}）`}`,
+      hint: section.label,
+      icon: NAV_GLYPHS[item.to] ?? '▸',
+      run: () => runNav(item),
+    })),
+  )
+}
+
+function runNav(item: NavItem) {
+  switch (item.action) {
+    case 'report':
+      openReport('day')
+      return
+    case 'sync':
+      openSyncPanel()
+      return
+    case 'logout':
+      go('/logout')
+      return
+    case 'palette':
+      // 面板本身就是当前唯一的检索入口，不能再“打开自己”
+      toast.push('跳任务 / 资料 / 知识库的全文搜索 M2 接入；当前面板只索引命令与导航', 'info')
+      return
+    default:
+      go(item.to)
+  }
+}
+
 const commands = computed<Command[]>(() => [
-  { id: 'nav-home', label: '前往：工作总览', hint: '导航', icon: '▦', run: () => go('/overview') },
-  { id: 'nav-tasks', label: '前往：今日任务', hint: '导航', icon: '☑', run: () => go('/tasks/today') },
-  { id: 'nav-ai', label: '前往：AI 工作助手', hint: '导航', icon: '✦', run: () => go('/assistant') },
-  {
-    id: 'nav-automation',
-    label: '前往：自动化规则',
-    hint: '导航',
-    icon: '⚡',
-    run: () => go('/automation'),
-  },
-  { id: 'nav-settings', label: '前往：设置中心', hint: '导航', icon: '⚙', run: () => go('/settings') },
-  { id: 'sync', label: '打开：同步状态与离线队列', hint: '数据', icon: '⟲', run: () => openSyncPanel() },
+  ...navCommands(),
   {
     id: 'theme',
     label: `切换为${theme.value === 'dark' ? '亮色' : '暗色'}主题`,

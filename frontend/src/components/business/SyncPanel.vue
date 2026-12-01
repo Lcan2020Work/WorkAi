@@ -115,6 +115,11 @@ defineExpose({ show })
 
       <div v-if="offline.lastError" class="sync-alert">{{ offline.lastError }}</div>
 
+      <div v-if="offline.behind" class="sync-note">
+        服务端有 {{ offline.behind }} 条变更本机尚未应用：M1 才做本地副本与增量应用，
+        现在只报差距不推进游标，所以不会抹掉任何变更。
+      </div>
+
       <div class="segmented sync-tabs">
         <button
           v-for="t in tabs"
