@@ -1,0 +1,133 @@
+"""任务接口（新规范样板：统一包裹 + 游标分页 + 幂等 + 冲突留存）。
+
+说明：现有路由文件平铺在 api/v1/ 下，M1 路由数超过 8 个时整体迁入 api/v1/routers/。
+"""
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, Query
+
+from app.core.deps import get_current_user_id, get_uow
+from app.db.uow import UnitOfWork
+from app.schemas.common import ApiResponse, decode_cursor, page_ok
+from app.schemas.task import TaskCreate, TaskListOut, TaskOut, TaskPatch
+from app.services import task_service
+
+router = APIRouter(prefix="/tasks", tags=["tasks"])
+
+
+@router.get("", response_model=TaskListOut)
+def list_tasks(
+    status: Optional[str] = Query(default=None, description="todo/doing/blocked/done/note/archived"),
+    priority: Optional[str] = Query(default=None),
+    project_id: Optional[int] = Query(default=None),
+    work_date: Optional[str] = Query(default=None, description="YYYY-MM-DD"),
+    q: Optional[str] = Query(default=None, description="标题/描述关键字"),
+    only_key: bool = Query(default=False, description="仅今日重点"),
+    cursor: Optional[str] = Query(default=None),
+    size: int = Query(default=50, ge=1, le=200),
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    items, next_cursor, total = task_service.list_tasks(
+        uow,
+        owner_id,
+        status=status,
+        priority=priority,
+        project_id=project_id,
+        work_date=work_date,
+        keyword=q,
+        only_key=only_key,
+        cursor=decode_cursor(cursor),
+        size=size,
+    )
+    return page_ok(items, total, next_cursor, size)
+
+
+@router.post("", response_model=ApiResponse[TaskOut], status_code=201)
+def create_task(
+    payload: TaskCreate,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    data = payload.model_dump(exclude_unset=True)
+    task = task_service.create_from_raw(
+        uow, owner_id, data, client_op_id=client_op_id, device_id=device_id
+    )
+    return {"data": task, "meta": None}
+
+
+@router.get("/{task_id}", response_model=ApiResponse[TaskOut])
+def get_task(
+    task_id: int,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    return {"data": task_service.get_task(uow, owner_id, task_id), "meta": None}
+
+
+@router.patch("/{task_id}", response_model=ApiResponse[TaskOut])
+def patch_task(
+    task_id: int,
+    payload: TaskPatch,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    patch = payload.model_dump(exclude_unset=True)  # 关键：保留显式 null
+    task = task_service.update_from_raw(
+        uow, owner_id, task_id, patch, client_op_id=client_op_id, device_id=device_id
+    )
+    return {"data": task, "meta": None}
+
+
+@router.delete("/{task_id}", response_model=None)
+def delete_task(
+    task_id: int,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    task_service.delete_task(
+        uow, owner_id, task_id, client_op_id=client_op_id, device_id=device_id
+    )
+    return {"data": None, "meta": None}
+
+
+@router.post("/{task_id}/restore", response_model=ApiResponse[TaskOut])
+def restore_task(
+    task_id: int,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    task = task_service.restore_task(
+        uow, owner_id, task_id, client_op_id=client_op_id, device_id=device_id
+    )
+    return {"data": task, "meta": None}
+
+
+@router.post("/{task_id}/focus", response_model=ApiResponse[TaskOut])
+def add_focus(
+    task_id: int,
+    minutes: float = Query(ge=1, le=1440),
+    kind: str = Query(default="focus"),
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    task = task_service.add_focus(
+        uow,
+        owner_id,
+        task_id,
+        minutes,
+        kind=kind,
+        client_op_id=client_op_id,
+        device_id=device_id,
+    )
+    return {"data": task, "meta": None}

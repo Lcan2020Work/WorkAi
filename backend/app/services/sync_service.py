@@ -1,0 +1,216 @@
+"""同步用例。
+
+pull：增量变更流 + 冲突可见性。
+push：把客户端 outbox 的批量操作逐条应用（**逐条独立事务**，幂等可重发）。
+"""
+import logging
+from typing import List, Optional
+
+from pydantic import ValidationError as PydanticValidationError
+
+from app.core.config import get_settings
+from app.core.errors import AppError, ConflictError, ValidationError
+from app.db.models.base import now_utc
+from app.db.uow import UnitOfWork
+from app.schemas.sync import PushOp
+from app.schemas.task import TaskCreate, TaskPatch
+from app.services import task_service
+
+logger = logging.getLogger("workai.sync")
+
+
+def pull_changes(
+    uow: UnitOfWork,
+    since: int = 0,
+    limit: Optional[int] = None,
+    entity_types: Optional[List[str]] = None,
+    owner_id: Optional[int] = None,
+) -> dict:
+    settings = get_settings()
+    size = min(max(1, limit or settings.sync_batch_limit), 2000)
+    changes = uow.changes.changes_since(max(0, since), size, entity_types, owner_id)
+    return {
+        "changes": changes,
+        "next_cursor": changes[-1]["cursor"] if changes else since,
+        "has_more": len(changes) == size,
+        "server_time": now_utc().isoformat(),
+    }
+
+
+def conflict_summary(uow: UnitOfWork, owner_id: Optional[int] = None) -> dict:
+    open_count = uow.conflicts.count_open(owner_id)
+    recent = uow.conflicts.open_items(owner_id, limit=20)
+    return {
+        "open": open_count,
+        "items": [
+            {
+                "id": c.id,
+                "entity_type": c.entity_type,
+                "entity_id": c.entity_id,
+                "reason": c.reason,
+                "base_version": c.base_version,
+                "device_id": c.device_id,
+                "created_at": c.created_at.isoformat() if c.created_at else None,
+            }
+            for c in recent
+        ],
+    }
+
+
+def sync_state(uow: UnitOfWork, owner_id: Optional[int] = None) -> dict:
+    """客户端开工前先问一句：服务端到哪了、有没有等我处理的冲突。"""
+    return {
+        "server_cursor": uow.changes.max_cursor(owner_id),
+        "open_conflicts": uow.conflicts.count_open(owner_id),
+        "server_time": now_utc().isoformat(),
+    }
+
+
+def push_ops(
+    ops: List[PushOp],
+    owner_id: Optional[int],
+    device_id: Optional[str] = None,
+) -> dict:
+    """逐条应用离线操作。
+
+    为什么不用一个大事务：一条坏数据会让整批回退，客户端重放就进入死循环；
+    而幂等键已经保证「重发不会重复生效」，所以逐条提交更安全。
+    """
+    results: List[dict] = []
+    tally = {"applied": 0, "duplicate": 0, "conflict": 0, "failed": 0}
+    for op in ops:
+        outcome = _apply_one(op, owner_id, device_id)
+        tally[outcome["status"]] = tally.get(outcome["status"], 0) + 1
+        results.append(outcome)
+
+    # 名称与 schema 对齐（duplicates/failures 是复数，applied/conflict 单数会写错）
+    with UnitOfWork() as uow:
+        state = sync_state(uow, owner_id)
+    return {
+        "results": results,
+        "applied": tally["applied"],
+        "duplicates": tally["duplicate"],
+        "conflicts": tally["conflict"],
+        "failures": tally["failed"],
+        **state,
+    }
+
+
+def _apply_one(op: PushOp, owner_id: Optional[int], device_id: Optional[str]) -> dict:
+    base = {"client_op_id": op.client_op_id, "entity": op.entity, "op": op.op, "ref_uuid": op.ref_uuid}
+    if op.entity != "task":
+        # 新实体接入前先明说，不假装成功
+        return {
+            **base,
+            "status": "failed",
+            "error": {"code": "SYNC_ENTITY_UNSUPPORTED", "message": f"实体 {op.entity} 尚未接入同步"},
+        }
+    try:
+        with UnitOfWork() as uow:
+            if uow.changes.exists_op(op.client_op_id):
+                return {**base, "status": "duplicate", **_locate(uow, op, owner_id)}
+            return {**base, "status": "applied", **_dispatch(uow, op, owner_id, device_id)}
+    except ConflictError as exc:
+        details = exc.details or {}
+        # 冲突记录已在独立事务落库（task_service._record_conflict），这里只回给客户端决策所需信息
+        return {
+            **base,
+            "status": "conflict",
+            "entity_id": details.get("task_id") or op.entity_id,
+            "server_version": details.get("server_version"),
+            "error": {"code": exc.code, "message": exc.message},
+        }
+    except AppError as exc:
+        return {
+            **base,
+            "status": "failed",
+            "entity_id": op.entity_id,
+            "error": {"code": exc.code, "message": exc.message},
+        }
+    except PydanticValidationError as exc:
+        errors = [{"loc": list(e.get("loc", ())), "msg": e.get("msg", "")} for e in exc.errors()[:3]]
+        return {
+            **base,
+            "status": "failed",
+            "entity_id": op.entity_id,
+            "error": {"code": "SYNC_OP_INVALID", "message": "操作内容校验失败"},
+            "details": {"errors": errors},
+        }
+    except Exception:  # noqa: BLE001 —— 不因一条异常打断整批，也不向客户端泄漏堆栈
+        logger.exception("同步操作处理失败 client_op_id=%s op=%s", op.client_op_id, op.op)
+        return {
+            **base,
+            "status": "failed",
+            "entity_id": op.entity_id,
+            "error": {"code": "SYNC_OP_INTERNAL", "message": "服务端处理失败，请稍后重试"},
+        }
+
+
+def _dispatch(uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: Optional[str]) -> dict:
+    payload = dict(op.payload or {})
+
+    if op.op == "create":
+        # 离线新建的本地引用写进 client_uuid，服务端回映射手动删除以外的引用关系（修 D2）
+        payload.setdefault("client_uuid", op.client_uuid or op.ref_uuid)
+        raw = TaskCreate(**payload).model_dump(exclude_unset=True)
+        task = task_service.create_from_raw(
+            uow, owner_id, raw, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": task["id"], "version": task["version"]}
+
+    if op.op == "update":
+        task_id = _require_target(op)
+        patch = TaskPatch(**payload).model_dump(exclude_unset=True)
+        if op.base_version is not None:
+            patch["base_version"] = op.base_version
+        task = task_service.update_from_raw(
+            uow, owner_id, task_id, patch, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": task["id"], "version": task["version"]}
+
+    if op.op == "delete":
+        task_id = _require_target(op)
+        task_service.delete_task(
+            uow, owner_id, task_id, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": task_id}
+
+    if op.op == "restore":
+        task_id = _require_target(op)
+        task = task_service.restore_task(
+            uow, owner_id, task_id, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": task["id"], "version": task["version"]}
+
+    if op.op == "focus":
+        task_id = _require_target(op)
+        minutes = op.minutes if op.minutes is not None else payload.get("minutes")
+        kind = op.kind or payload.get("kind") or "focus"
+        if not minutes:
+            raise ValidationError("focus 需要 minutes", code="FOCUS_MINUTES_INVALID")
+        task = task_service.add_focus(
+            uow, owner_id, task_id, float(minutes), kind=kind,
+            client_op_id=op.client_op_id, device_id=device_id,
+        )
+        return {"entity_id": task["id"], "version": task["version"]}
+
+    raise ValidationError(f"不支持的操作：{op.op}", code="SYNC_OP_UNSUPPORTED")
+
+
+def _require_target(op: PushOp) -> int:
+    if not op.entity_id:
+        raise ValidationError(f"{op.op} 缺少 entity_id", code="SYNC_OP_TARGET_MISSING")
+    return int(op.entity_id)
+
+
+def _locate(uow: UnitOfWork, op: PushOp, owner_id: Optional[int]) -> dict:
+    """幂等命中时尽量把客户端需要的 id / version 还给它的（重放安全但不让客户端盲）。"""
+    if op.entity_id:
+        task = uow.tasks.get(op.entity_id, owner_id)
+        return {"entity_id": op.entity_id, "version": task.version if task else None}
+    uuid = op.client_uuid or op.ref_uuid
+    if uuid:
+        task = uow.tasks.get_by_client_uuid(uuid, owner_id)
+        if task is not None:
+            return {"entity_id": task.id, "version": task.version}
+    return {"entity_id": None, "version": None}

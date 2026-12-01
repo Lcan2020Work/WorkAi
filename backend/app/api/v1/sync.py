@@ -1,0 +1,61 @@
+"""同步接口：push（批量应用离线操作）+ pull（增量变更流）+ 冲突可见性。
+
+协议约定（ADR-004 / DOMAIN-MODEL §五）：
+  - push 逐条独立事务，返回每条的 applied/duplicate/conflict/failed，绝不整批 4xx；
+  - 客户端可以安全重发整批（client_op_id 幂等），因此断网/崩溃后不需要「猜」哪些已生效；
+  - pull 以 change_log.id 为游标，单调不回退。
+"""
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, Query
+
+from app.core.deps import get_current_user_id, get_uow
+from app.db.uow import UnitOfWork
+from app.schemas.common import ApiResponse, ok
+from app.schemas.sync import PushRequest, PushResult, SyncState
+from app.services import sync_service
+
+router = APIRouter(prefix="/sync", tags=["sync"])
+
+
+@router.post("/push", response_model=ApiResponse[PushResult])
+async def push_ops(
+    payload: PushRequest,
+    owner_id: int = Depends(get_current_user_id),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+):
+    """把前端 outbox 里积压的离线操作推给服务端。
+
+    这里刻意不注入 get_uow：批量操作是逐条提交的，共用一个请求级事务会把
+    「已经落库的结果」挂在一个还没结束的读事务上，白占 SQLite 连接。
+    """
+    result = sync_service.push_ops(payload.ops, owner_id, device_id or payload.device_id)
+    return {"data": result, "meta": None}
+
+
+@router.get("/state", response_model=ApiResponse[SyncState])
+def get_state(
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    return ok(sync_service.sync_state(uow, owner_id))
+
+
+@router.get("/changes")
+def get_changes(
+    since: int = Query(default=0, ge=0, description="上次收到的游标，首次传 0"),
+    limit: Optional[int] = Query(default=None, ge=1, le=2000),
+    entities: Optional[str] = Query(default=None, description="逗号分隔的 entity_type 过滤"),
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    types = [e.strip() for e in entities.split(",") if e.strip()] if entities else None
+    return ok(sync_service.pull_changes(uow, since, limit, types, owner_id))
+
+
+@router.get("/conflicts")
+def get_conflicts(
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    return ok(sync_service.conflict_summary(uow, owner_id))
