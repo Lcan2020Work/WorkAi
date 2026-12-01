@@ -284,10 +284,11 @@ export const useOfflineStore = defineStore('offline', () => {
       const summary = await fetchConflicts()
       conflicts.value = summary.items
       if (state.server_cursor > localCursor.value) {
+        // 只算差距，**不推进游标**：此刻变更内容没有落地成任何本地状态，
+        // 推进游标等于把这批变更对本设备永久划掉（本次只拉 200 条，剩下的再也取不回）。
+        // M1 做本地实体缓存时，改成「逐条应用成功 → 才 metaSet('cursor', next_cursor)」。
         const pulled = await fetchChanges(localCursor.value, 200)
-        localCursor.value = pulled.next_cursor
         remoteChanges.value = pulled.changes.length
-        await idb.metaSet('cursor', pulled.next_cursor)
       }
     } catch (err) {
       lastError.value = (err as Error).message

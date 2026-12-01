@@ -1,4 +1,9 @@
-"""数据访问层：sqlite3 标准库实现，repository 模式。"""
+"""数据访问层：sqlite3 标准库实现，repository 模式。
+
+写函数末尾的 `_bridge_write` / `_bridge_delete` 是**双写桥挂钩**（需求 13）：
+旧表写完立刻把同一份状态映射进 `tasks` + `change_log`，否则跨设备/线上看到的
+是与总览完全不同的世界。实现见 `app/services/log_bridge.py`。
+"""
 import json
 import sqlite3
 from datetime import date, datetime, timedelta
@@ -134,14 +139,38 @@ def _enrich(row: sqlite3.Row, subtasks: list[dict]) -> dict[str, Any]:
     return log
 
 
+# ---------- 双写桥挂钩 ----------
+# 放在 repository 而不是路由层：模板生成、工作流动作、AI 落库都直接调这里，
+# 挂钩在唯一的写入口上才不会漏。
+# 调用时旧表已 commit（不持有写锁），桥接用自己的会话，失败只记日志不回滚用户操作。
+def _bridge_write(log_id: int) -> None:
+    from app.services.log_bridge import on_log_written  # 延迟导入：避开 repository ↔ services 环
+
+    on_log_written(int(log_id))
+
+
+def _bridge_delete(log_id: int) -> None:
+    from app.services.log_bridge import on_log_removed
+
+    on_log_removed(int(log_id))
+
+
+def _subtask_parent(conn: sqlite3.Connection, subtask_id: int) -> Optional[int]:
+    """改/删子任务前先拿到父记录 id，否则桥接不知道要同步哪条 task。"""
+    row = conn.execute("SELECT log_id FROM subtasks WHERE id = ?", (subtask_id,)).fetchone()
+    return int(row["log_id"]) if row else None
+
+
 def add_subtask(log_id: int, title: str) -> int:
     conn = get_connection()
     try:
         cursor = conn.execute(
             "INSERT INTO subtasks (log_id, title) VALUES (?, ?)", (log_id, title)
         )
+        subtask_id = int(cursor.lastrowid)
         conn.commit()
-        return int(cursor.lastrowid)
+        _bridge_write(log_id)
+        return subtask_id
     finally:
         conn.close()
 
@@ -157,10 +186,13 @@ def update_subtask(subtask_id: int, title: Optional[str] = None, done: Optional[
     sets = ", ".join(f"{key} = ?" for key in updates)
     conn = get_connection()
     try:
+        parent = _subtask_parent(conn, subtask_id)
         cursor = conn.execute(
             f"UPDATE subtasks SET {sets} WHERE id = ?", (*updates.values(), subtask_id)
         )
         conn.commit()
+        if parent is not None:
+            _bridge_write(parent)
         return cursor.rowcount > 0
     finally:
         conn.close()
@@ -169,8 +201,11 @@ def update_subtask(subtask_id: int, title: Optional[str] = None, done: Optional[
 def delete_subtask(subtask_id: int) -> bool:
     conn = get_connection()
     try:
+        parent = _subtask_parent(conn, subtask_id)
         cursor = conn.execute("DELETE FROM subtasks WHERE id = ?", (subtask_id,))
         conn.commit()
+        if parent is not None:
+            _bridge_write(parent)
         return cursor.rowcount > 0
     finally:
         conn.close()
@@ -209,8 +244,10 @@ def add_log(
                 source_template_id,
             ),
         )
+        log_id = int(cursor.lastrowid)
         conn.commit()
-        return int(cursor.lastrowid)
+        _bridge_write(log_id)
+        return log_id
     finally:
         conn.close()
 
@@ -243,6 +280,8 @@ def update_log(log_id: int, **fields: Any) -> bool:
             f"UPDATE log_entries SET {sets} WHERE id = ?", (*updates.values(), log_id)
         )
         conn.commit()
+        if cursor.rowcount > 0:
+            _bridge_write(log_id)
         return cursor.rowcount > 0
     finally:
         conn.close()
@@ -254,6 +293,8 @@ def delete_log(log_id: int) -> bool:
         conn.execute("DELETE FROM subtasks WHERE log_id = ?", (log_id,))
         cursor = conn.execute("DELETE FROM log_entries WHERE id = ?", (log_id,))
         conn.commit()
+        if cursor.rowcount > 0:
+            _bridge_delete(log_id)
         return cursor.rowcount > 0
     finally:
         conn.close()
@@ -333,6 +374,8 @@ def start_timer(log_id: int) -> bool:
             "UPDATE log_entries SET start_time = ? WHERE id = ?", (_now_str(), log_id)
         )
         conn.commit()
+        if cursor.rowcount > 0:
+            _bridge_write(log_id)
         return cursor.rowcount > 0
     finally:
         conn.close()
@@ -357,6 +400,7 @@ def stop_timer(log_id: int) -> Optional[dict[str, Any]]:
             (minutes, _now_str(), log_id),
         )
         conn.commit()
+        _bridge_write(log_id)
         return get_log(log_id)
     finally:
         conn.close()
@@ -370,6 +414,8 @@ def add_focus(log_id: int, minutes: int) -> Optional[dict[str, Any]]:
             (minutes, log_id),
         )
         conn.commit()
+        if cursor.rowcount:
+            _bridge_write(log_id)
         return get_log(log_id) if cursor.rowcount else None
     finally:
         conn.close()

@@ -10,7 +10,7 @@
 3. **怎么做、为什么这么做** → [10-ARCHITECTURE/ADR.md](10-ARCHITECTURE/ADR.md)（决策）+ [SYSTEM.md](10-ARCHITECTURE/SYSTEM.md)（架构与技术债台账）
 4. **数据长什么样** → [10-ARCHITECTURE/DOMAIN-MODEL.md](10-ARCHITECTURE/DOMAIN-MODEL.md)
 5. **谁能看什么** → [10-ARCHITECTURE/SECURITY.md](10-ARCHITECTURE/SECURITY.md)
-6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）
+6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）/ [iterations/M0-B.md](iterations/M0-B.md)（M0-B 质量体系，首批）
 7. **功能有没有漏** → [20-PLANNING/FEATURE-MATRIX.md](20-PLANNING/FEATURE-MATRIX.md)
 
 产品一句话：**把「工作计划 + 项目管控 + 资料收集 + 复盘成长」集中到一个人可长期使用的 AI 工作台**，减少翻盘与反复打开项目目录（需求 2 是灵魂，M2 兑现）。
@@ -35,10 +35,11 @@ docs/
 ├── iterations/                ← 迭代纪要（需求 16）
 │   ├── TEMPLATE.md              模板
 │   ├── M0.md                    M0-A 后端地基实录
-│   └── M0-C.md                  M0-C 前端地基 + outbox 协议对齐实录
+│   ├── M0-C.md                  M0-C 前端地基 + outbox 协议对齐实录
+│   └── M0-B.md                  M0-B 质量体系实录（首批，迭代未收工）
 ├── DESIGN_SYSTEM.md           设计系统 v1（M7 升级 v2）
 ├── DEPLOYMENT.md              部署（本地 / Docker）
-├── RELEASE.md                 发布检查单与版本号四处同步
+├── RELEASE.md                 发布检查单与版本号 7 处落点（真源只有一处）
 └── ROADMAP.md                 v0.5.0 的历史四周计划（保留作沿革，新排期看 MILESTONES.md）
 ```
 
@@ -53,7 +54,7 @@ docs/
 | 里程碑开工 | 建 `30-PRODUCT/<板块>.md`（要解决的问题、卡片数据契约、验收） |
 | 里程碑收工 | 建 `iterations/Mx.md`（用模板），刷新技术债台账，更新 `CHANGELOG.md` + tag |
 | 发现新缺陷 / 债 | **必须登记编号**（`TD-xx`）进 `SYSTEM.md §七`，不允许只写在代码注释里 |
-| 发布 | 走 `RELEASE.md` 检查单（版本号四处同步） |
+| 发布 | 走 `RELEASE.md` 检查单（版本号 **7 处落点**，真源只有 `backend/app/core/config.py`） |
 
 规则：
 
@@ -65,8 +66,11 @@ docs/
 
 | 断言 | 命令 |
 | --- | --- |
+| **一次跑完全部验证**（M0-B） | `python backend/scripts/quality_gate.py --frontend --smoke`（退出码 `0` = 可发布；内含 ruff / pytest / 漂移对账 / 库体检 / 冒烟 / 前端三项） |
+| 后端单测（临时库，不碰生产数据） | `cd backend; python -m pytest -q`（**28 例**：双写桥 16 + 同步协议 12） |
 | 迁移可回滚可重跑 | `cd backend; python -m alembic downgrade base; python -m alembic upgrade head` |
 | 库健康 | `python scripts/check_db.py`（journal_mode / quick_check / 行数） |
-| 接口行为与文档一致 | 起服务后 `python scripts/smoke_api.py`（**41 项断言**，含批量 push 与旧接口回归） |
+| 双写桥有没有漏数据 | `python scripts/bridge_logs.py`（退出码 2 = 有漂移；`--reconcile` 修内容漂移） |
+| 接口行为与文档一致 | 起服务后 `python scripts/smoke_api.py`（**51 项断言**，含批量 push、双写桥与旧接口回归。**会写真实库**并自清理） |
 | 离线不丢数据（需求 13） | 浏览器实跑：拦 `/api/*` 写 50 条 → reload 仍存 → 恢复后自动补传 → 服务端 `tasks=50 / duplicates=[]`（步骤见 [iterations/M0-C.md §三](iterations/M0-C.md)） |
 | 表结构速查 | `python scripts/ddl_dump.py`、`python scripts/sqlq.py "SELECT ..."`（只读连接） |

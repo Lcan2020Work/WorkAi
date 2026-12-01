@@ -1,0 +1,13 @@
+# WorkAi 后端开发/质量依赖（M0-B）
+# 安装：pip install -r requirements.txt -r requirements-dev.txt
+#
+# 为什么不进 requirements.txt：运行时镜像（backend/Dockerfile）只装 requirements.txt，
+# 测试与 lint 工具不该把几百 KB 塞进生产镜像。
+#
+# 落点口径（用户拍板 3-A）：本项目**没有 CI**（仓库无 .github/），这些工具由
+# scripts/quality_gate.py 在本地一键执行，并写进 docs/RELEASE.md 发布检查单的步骤 5。
+# （该闸门最初是 .ps1，因 PowerShell 5.1 的 GBK 解码问题改用 Python，见 .editorconfig 注释）
+
+pytest>=8.0,<10          # 已实测 9.2.0 通过；上界防止大版本行为变动无声破坏断言
+ruff>=0.8,<1             # lint + format 二合一（ruff format 与 black 行为兼容，故不再单装 black）
+# pytest-cov>=6,<7       # 覆盖率暂不强制：M0-B 先建立回归网，M1 再谈阈值

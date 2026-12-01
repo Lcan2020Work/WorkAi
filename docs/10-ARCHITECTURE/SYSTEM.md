@@ -50,7 +50,7 @@ HTTP ─▶ api/v1/*（路由：参数与 HTTP 语义，不写 SQL）
 | Review 复盘成长 | 日/周/月复盘、经验素材 | `reviews` `lessons` | `modules/review` | M3 |
 | Automation 自动化 | 规则引擎、定时作业 | `workflow_rules` `workflow_events` `jobs` | `modules/automation` | 已有，待接新事件 |
 | Assistant AI 助手 | 对话、上下文装配、工具调用 | `conversations` `messages` | `modules/assistant` | M1/M5 |
-| Sync 同步与可靠性 | 变更流、设备、冲突、备份 | `change_log` `sync_devices` `sync_conflicts` | `shared/sync` | M0✅ M5 |
+| Sync 同步与可靠性 | 变更流、设备、冲突、备份 | `change_log` `sync_conflicts`（`sync_devices` 表已建、暂无写入方，见 TD-21） | `shared/sync` | M0✅ M5 |
 | Workspace 本地工作区桥 | 目录白名单、打开路径、文件动作 | `workspaces`（+ Electron 侧 PathGuard） | `desktop/` + `modules/workspace` | M2 |
 
 跨上下文只通过 **领域事件 + 只读投影**，不互相直查表。
@@ -89,7 +89,7 @@ frontend/src/
                 └── 备份：每日快照 + sha256 + 异地/云副本 + 恢复演练
 ```
 
-内网虚拟机部署：仅回环/内网绑定 + nginx 反代，凭据走环境注入，不带真实库文件（见 [PRINCIPLES.md](PRINCIPLES.md) §二）。
+内网虚拟机部署：仅回环/内网绑定 + nginx 反代，凭据走环境注入，不带真实库文件（见 [PRINCIPLES.md](../00-CHARTER/PRINCIPLES.md) §二）。
 
 ## 六、NFR 指标（可验证，不写形容词）
 
@@ -103,7 +103,7 @@ frontend/src/
 | 内存 | 后端常驻 < 220MB，Electron < 320MB（24h） | 进程 RSS 曲线 |
 | 数据完整性 | `PRAGMA quick_check` = ok；备份 sha256 匹配 | `scripts/check_db.py` |
 
-## 七、技术债台账（M0 复核）
+## 七、技术债台账（M0 复核 · 2026-12-01 刷新）
 
 > 编号沿用架构评审时的标记：`D*` 为已在代码注释中引用的历史债；`TD*` 为 M0 复核新增项。
 
@@ -118,19 +118,23 @@ frontend/src/
 | TD-02 | NOT NULL 列只有 Python 端默认，raw SQL（迁移/导入/恢复）必崩 | `NOT NULL constraint failed: tasks.plan_min` | 全表补 `server_default`，迁移侧同时显式给值 | ✅ |
 | TD-03 | JSON 列写入 `date` 直接 500 | `Object of type date is not JSON serializable` | 引擎级 `json_serializer`（`ensure_ascii=False` + 兜底 default） | ✅ |
 | TD-04 | `sync_conflicts` 无 owner 维度，多人后互相可见 | M0 冒烟发现 | 加 `owner_id` + `(owner_id, resolved_at)` 索引 | ✅ |
-| TD-05 | 旧路由仍直连 `repository.py`（无 owner、无变更流） | `api/v1/logs.py` | M1 起 `tasks` 取代 `logs`，旧路由保留只读兼容并在 M6 标记 deprecated | ⏳ M1 |
+| TD-05 | 旧路由仍直连 `repository.py`，无 owner | `api/v1/logs.py` | **变更流部分已于 M0-C 收口**：旧写路径挂双写桥后，owner 与 `change_log` 已补齐（见 [DOMAIN-MODEL §4.2](DOMAIN-MODEL.md)）；剩下的是把旧路由本身切到 `tasks`，M6 标记 deprecated | 🟡 写路径 ✅ M0-C / 路由收敛 ⏳ M1 |
 | TD-06 | 前端无统一 API 契约层，路径/字段散落 | `frontend/src/api/*` | 随 `modules/<ctx>/api` 收敛并生成类型 | ⏳ M1 |
 | TD-07 | 自动化 `notify` 动作空转（只写运行历史） | `services/workflow.py` | 接 `notifications` 表 + 前端提醒中心 | ⏳ M2 |
-| TD-08 | 无测试（后端 0 用例） | 仓库无 tests/ | M1 起服务层单测 + 冒烟回归纳入发布检查 | ⏳ M1 |
+| TD-08 | 测试覆盖面仍窄（**已不再是「无测试」**） | `backend/tests/`（首批 28 例只覆盖 service 层与同步协议层） | 2026-12-01 已从零建起：`requirements-dev.txt` + `ruff.toml` + `pytest.ini` + `conftest.py`（三道闸隔离临时库，实测生产库零污染）。剩下两件：① `ruff format` **刻意未强制**——存量 **40/47** 文件需重排，塞进本轮会把功能 diff 冲得不可读，留到 M1 做单独一次纯格式化提交；② API 层端到端与前端单测随 M1 扩面 | 🟡 体系已建 ✅ M0-B / 覆盖面扩到 API+前端 ⏳ M1 |
 | TD-09 | `backend/data/*.db` 入仓（含真实数据） | `git ls-files backend/data` | **用户拍板 1-A**：`.gitignore` 取消注释 + `git rm --cached`（**不清历史**） | 🟡 已移出跟踪（提交待确认）；**历史与 GitHub 远端仍含真实库**，`filter-repo` 清洗需单独授权 |
-| TD-10 | 版本号漂移（后端 0.5.0，M0 应 bump） | `core/config.py` 注释 | M0 收尾统一 bump 0.6.0，同步 4 处（见 RELEASE.md） | ⏳ M0 收尾 |
+| TD-10 | 版本号漂移（后端 0.5.0，M0 应 bump） | `core/config.py` | M0 收尾统一 bump 0.6.0；真源只有 `core/config.py:app_version` 一处，其余 **6 处手抄**（见 [RELEASE.md](../RELEASE.md) 步骤 3 的 7 行清单）；旧文档写「改 main.py 的 `FastAPI(version=...)`」是错的，已修正 | ⏳ M0 收尾 |
 | TD-11 | `_local_user_id()` 用 `lru_cache(maxsize=1)` 缓存归属用户 id，换库/恢复备份后可能拿到陈旧 id → 新数据归属错人 | `core/deps.py:18-34` | M5 备份恢复流程必须显式清缓存（或改为“查库 + 短 TTL”），并在恢复用例里断言 owner 一致 | ⏳ M5 |
-| TD-12 | 前端 UI 仍以 `/logs` 为主，走的是 legacy **原样重放**通道；协议化 push 只覆盖 `/tasks*` | `stores/offline.ts` `opFromRequest` 对非 `/tasks` 标 `entity:'unknown'` | M1 把日志页切到 `tasks`，旧通道降级为只读兼容（与 TD-05 同批） | ⏳ M1（M0-C 新登） |
+| TD-12 | 前端 UI 仍以 `/logs` 为主，走的是 legacy **原样重放**通道；协议化 push 只覆盖 `/tasks*` | `stores/offline.ts` `opFromRequest` 对非 `/tasks` 标 `entity:'unknown'` | M1 把日志页切到 `tasks`，旧通道降级为只读兼容（与 TD-05 同批）。注：**服务端侧世界已不分叉**（双写桥），本条现在只是“客户端多一次 legacy 重放”的效率与口径问题，不再是丢数据问题 | ⏳ M1（M0-C 新登，2026-12-01 降低严重度） |
 | TD-13 | 离线新建的实体不会立刻出现在列表（无本地实体缓存），只保证不丢；`update/delete` 依赖已知 `entity_id` | `stores/offline.ts` 无实体投影 | M1 做 optimistic 本地缓存 + `ref_uuid` 间接寻址 | ⏳ M1（M0-C 新登） |
-| TD-14 | `pull` 到的远端变更只推进游标与计数，未回写本地缓存 | `refreshState()` | M1 随本地缓存一起做增量应用 | ⏳ M1（M0-C 新登） |
+| TD-14 | `pull` 到的远端变更未回写本地缓存 | `refreshState()` | **埋雷已拆**（2026-12-01）：原实现拉到变更后只 `metaSet('cursor')` 不落地内容，等于把这批变更对本设备永久划掉——已改为**只报差距不推进游标**，SyncPanel 同步说明；增量应用（逐条成功才写 cursor）仍属 M1 本地缓存 | 🟡 游标不再空推进 ✅ / 增量应用 ⏳ M1 |
 | TD-15 | 冲突只有「以本地为准 / 用服务端」二选一，无字段级合并 UI | `SyncPanel.vue` | M1 面板内做字段级选择，M4 移到数据管理页 | ⏳ M1/M4（M0-C 新登） |
 | TD-16 | NFR「1000 条重放 < 15s」未实测，本轮只跑到 50 条 | `iterations/M0-C.md §三` | M0-B 出重放压测脚本并进发布检查 | ⏳ M0-B（M0-C 新登） |
-| TD-17 | `git rm --cached` 变更尚未提交；Git 历史/远端仍含真实库 | `git status` / 远端 master | 确认后分两个提交（代码 / git 索引）；历史清洗单独授权 | ⏳ 待确认（M0-C 新登） |
+| TD-17 | `git rm --cached` 变更尚未提交；Git 历史/远端仍含真实库 | `git status` / 远端 master | **已提交并推送**（c5f9876 → origin/master，`git ls-files backend/data` 只剩 .gitkeep）；历史清洗按拍板 1-A 不做，如需做仍要单独授权 | 🟡 跟踪已停 ✅ / 历史与远端旧库 ⏳ 授权才动 |
+| TD-18 | 双写桥不补 `time_entries` 明细：只在**新建**时写一条 `manual`，后续 `duration_min` 增长只更新 `tasks.spent_min` | `services/log_bridge.py` 模块注释 | 不阻碍 M0（数字总量一致），但“专注分布/工时回放”类卡片在 M1 前不可信；M1 切 `/tasks` 后由 `POST /tasks/{id}/focus` 写明细，桥接保持现状 | ⏳ M1（M0-C 新登） |
+| TD-19 | 内容级漂移无报警：绕过接口直接改库、还原旧备份后，`tasks` 与 `log_entries` 会长期不一致且无人提醒 | `log_bridge.drift()` 只比结构，`reconcile()` 需手动跑 | **已进本地闸门**（2026-12-01）：`scripts/quality_gate.py` 默认路径就跑 `bridge_logs.py`（退出码 2 = 有漂移），已写进 [RELEASE.md](../RELEASE.md) 步骤 5 与 [MILESTONES.md §十一](../20-PLANNING/MILESTONES.md) 固定动作 | 🟡 闸门已接 ✅ M0-B / M5 恢复流程带 `--reconcile` ⏳ |
+| TD-20 | `.env.example` 与 `core/config.py` 脱节：19 个设置键未列（`sync_batch_limit` / `jwt_secret` / `backup_dir` 等），新人照模板配不出真实行为 | `backend/.env.example` vs `app/core/config.py` | M0-B 做“配置项单源”检查：从 `Settings` 反推模板，缺失则报失败（归入发布检查单或一个 pytest 用例） | ⏳ M0-B（2026-12-01 核对新增） |
+| TD-21 | `sync_devices` 表与设备接口不同步：表已建但**无写入方**，README 旧版曾把它列为已有接口 | `models/sync.py:77`；`git grep sync_devices` 仅模型/schema/注释命中 | 幻影接口已从 README 移除并在 DOMAIN-MODEL 标注现状；设备清单与游标登记随 M1 多用户一起做 | ⏳ M1（2026-12-01 核对新增） |
 
 ## 八、接口规范（新接口一律遵守）
 

@@ -52,10 +52,12 @@ python -m uvicorn app.main:app --reload --port 8000
 ```
 
 接口前缀 `/api/v1`：
-- **新规范（M0-A 起，M0-C 接完同步链路）**：`/tasks`（CRUD + 游标分页 + 幂等 + 乐观锁 + focus / restore）、`/sync/push`（批量变更集补传，逐条独立事务）、`/sync/state`（游标 + 待处理冲突）、`/sync/changes|conflicts|devices`、`/health`、`/health/ready`
+- **新规范（M0-A 起，M0-C 接完同步链路）**：`/tasks`（CRUD + 游标分页 + 幂等 + 乐观锁 + focus / restore）、`/sync/push`（批量变更集补传，逐条独立事务）、`/sync/state`（游标 + 待处理冲突）、`/sync/changes`（增量拉取）、`/sync/conflicts`（冲突列表 / 裁决）、`/health`、`/health/ready`
 - **旧接口（保留兼容，M1 起逐个切走）**：`/logs`、`/stats/today|week`、`/templates`、`/workflow`、`/ai/chat`
+  - 旧接口的**写路径已挂双写桥**（`services/log_bridge.py`）：`/logs` 及其计时/专注/子任务写入会同步产出 `tasks` + `change_log`，映射键 `tasks.client_uuid = "legacy:<log_id>"`，因此跨设备能看到每天真实写的那部分数据
+- 尚未实现（**文档里出现≠已有接口**）：`/sync/devices`——`sync_devices` 表已建但全仓无写入方，设备登记随 M1 多用户一起做
 
-交互式文档：http://localhost:8000/docs · 冒烟回归：`python scripts/smoke_api.py`（**41 项断言**）· 库体检：`python scripts/check_db.py`
+交互式文档：http://localhost:8000/docs · 冒烟回归：`python scripts/smoke_api.py`（**51 项断言**，含双写桥一节）· 库体检：`python scripts/check_db.py` · 桥接对账：`python scripts/bridge_logs.py`
 
 ### 2. 前端（端口 5173，已代理 /api → 8000）
 
@@ -173,7 +175,7 @@ WorkAi/
 │   │   ├── schemas/    # Pydantic 模型（含 ApiResponse 包裹与游标分页）
 │   │   ├── services/   # task / sync / ai provider / 工作流规则引擎
 │   │   └── main.py     # 入口
-│   ├── scripts/        # check_db / smoke_api / ddl_dump / sqlq（迁移用 python -m alembic）
+│   ├── scripts/        # check_db / smoke_api / ddl_dump / sqlq / bridge_logs（迁移用 python -m alembic）
 │   ├── data/           # worklog_data.db（**已不再被 Git 跟踪**：.gitignore + git rm --cached，仅留 .gitkeep）
 │   ├── Dockerfile
 │   └── .env.example

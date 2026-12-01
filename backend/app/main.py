@@ -18,13 +18,24 @@ logging.basicConfig(
 )
 
 settings = get_settings()
+logger = logging.getLogger("workai.startup")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # 顺序：旧表 DDL（过渡期）→ 新模型建表 → 就绪
+    # 顺序：旧表 DDL（过渡期）→ 新模型建表 → 双写桥自愈 → 就绪
     repo.init_db()
     init_models()
+    # 只补结构性漂移（有 log 没 task / log 已删但桥还在），毫秒级；
+    # 内容级全量比对慢，留给 scripts/bridge_logs.py --reconcile 显式跑。
+    try:
+        from app.services.log_bridge import resync_links
+
+        fixed = resync_links()
+        if fixed["created"] or fixed["deleted"]:
+            logger.info("双写桥自愈：补桥 %s 条、墓碑 %s 条", fixed["created"], fixed["deleted"])
+    except Exception:  # noqa: BLE001 —— 自愈失败不能挡住启动
+        logger.exception("双写桥自愈失败，请稍后跑 scripts/bridge_logs.py --all")
     yield
 
 

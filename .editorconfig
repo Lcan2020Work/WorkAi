@@ -1,0 +1,25 @@
+# EditorConfig（https://editorconfig.org）——IDE 会读它，WebStorm / VSCode 都支持
+#
+# 这里**刻意只管一件真会咬人的事**，不做风格统一：
+#   Windows PowerShell 5.1 读 .ps1 时，没有 UTF-8 BOM 就按系统 ANSI（GBK）解码——
+#   中文注释会变成乱码，而且乱码里若撞上半角引号会直接把脚本解析打断。
+#   IDE 默认存无 BOM 的 UTF-8，常见编辑工具重写文件时又会把 BOM 吃掉，所以必须显式钉住。
+#   教训来自质量闸门：它最初写成 .ps1，第一次跑就死在这里，改用 Python 重写后才可用
+#   （见 backend/scripts/quality_gate.py）。
+#
+# 为什么没写 end_of_line / indent_size：仓库现在是 LF + git autocrlf，
+# 贸然定行尾会让每次保存都产出一堆与功能无关的 diff。缩进/引号交给各自工具链
+# （前端 Prettier 见 frontend/.prettierrc，后端 Ruff 见 backend/ruff.toml）。
+
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+
+[*.ps1]
+charset = utf-8-bom
+
+[*.md]
+# Markdown 里行尾两个空格是「硬换行」语法，不能被裁掉
+trim_trailing_whitespace = false

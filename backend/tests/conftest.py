@@ -1,0 +1,116 @@
+"""测试基座：**任何情况下都不允许碰生产库** `backend/data/worklog_data.db`。
+
+为什么这个文件比测试本身重要：
+本机 `backend/data/worklog_data.db` 是**真实工作数据**（现有的 `scripts/smoke_api.py`
+就是直接写在它上面的，靠前缀 + 事后清理自证）。pytest 一旦误连同一个文件，
+并发/异常/半途中断都可能污染用户真实记录，而这类事故**没有回滚点**。
+所以这里的策略是「默认就指向临时目录」，而不是「记得传 fixture」。
+
+三道闸：
+  1. conftest **导入时**（早于任何测试模块 import app）就把 `DATABASE_PATH` 顶到
+     一个会话级临时目录 → 忘记用 fixture 也写不到真库；
+  2. 每个用例再换成独立文件，用例之间互不可见，也不必担心清理顺序；
+  3. `_assert_not_production_db()` 在拿到设置后硬校验一次，命中生产路径直接 fail，
+     而不是静默地往真库里写。
+
+需要重置的进程态一共三处（少重置一个就会出现「上一个用例的数据还在」的假绿）：
+  - `app.db.engine._engine` / `_session_factory`（模块级单例，绑着旧文件的连接池）
+  - `app.core.config.get_settings`（`@lru_cache`）
+  - `app.core.deps._local_user_id`（`@lru_cache(maxsize=1)`，见 TD-11）
+"""
+import atexit
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+import pytest
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+PRODUCTION_DB = (BACKEND_ROOT / "data" / "worklog_data.db").resolve()
+
+# ── 闸门 1：conftest 导入时就劫持默认库路径（pytest 保证 conftest 先于测试模块被导入）──
+_SESSION_TMP = Path(tempfile.mkdtemp(prefix="workai-pytest-"))
+atexit.register(shutil.rmtree, _SESSION_TMP, ignore_errors=True)
+os.environ["DATABASE_PATH"] = str(_SESSION_TMP / "default.db")
+os.environ.pop("DATABASE_URL", None)  # 显式 URL 优先级更高，留着会让测试连到真实后端
+
+
+def _reset_process_state() -> None:
+    """清掉所有绑库的进程级缓存（见模块 docstring 的三处清单）。"""
+    from app.core import config as config_mod
+    from app.core import deps as deps_mod
+    from app.db import engine as engine_mod
+
+    stale_engine = engine_mod._engine
+    engine_mod._engine = None
+    engine_mod._session_factory = None
+    if stale_engine is not None:
+        stale_engine.dispose()          # 不 dispose 会留着旧文件的连接（Windows 上文件删不掉）
+    config_mod.get_settings.cache_clear()
+    deps_mod._local_user_id.cache_clear()
+
+
+def _assert_not_production_db() -> Path:
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    path = Path(settings.sqlite_abspath)
+    if settings.database_url and not settings.database_url.startswith("sqlite"):
+        raise RuntimeError(f"测试禁止连接非 SQLite 后端：{settings.database_url}")
+    if path.resolve() == PRODUCTION_DB:
+        raise RuntimeError(f"测试即将写入生产库，已拦截：{path}")
+    return path
+
+
+@pytest.fixture
+def db_file(tmp_path, monkeypatch):
+    """一个用例 = 一个全新的空库文件。"""
+    path = tmp_path / "workai_test.db"
+    monkeypatch.setenv("DATABASE_PATH", str(path))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    _reset_process_state()
+    resolved = _assert_not_production_db()
+    assert resolved == path, f"DATABASE_PATH 未生效，实际指向 {resolved}"
+    yield path
+    _reset_process_state()
+
+
+@pytest.fixture
+def db(db_file):
+    """建好全套表结构（旧 legacy 表 + SQLAlchemy 新表）的库，供 service 层单测直接用。
+
+    刻意**不走 alembic**：迁移链本身由 M0 红线用例 5（downgrade base → upgrade head）
+    和 smoke 覆盖；单测要的是「每个用例 30ms 拿到一张白纸」，不是每次都跑迁移。
+    legacy 表不在 SQLAlchemy 模型里（env.py 已屏蔽），所以必须由 repository 自己建。
+    """
+    from app.db import repository as repo
+    from app.db.engine import init_models
+
+    repo.init_db()
+    init_models()
+    return db_file
+
+
+@pytest.fixture
+def client(db_file):
+    """跑完整 ASGI 栈的 TestClient（含 lifespan：建表 + 双写桥启动自愈都会执行）。
+
+    用 `with TestClient(app)` 而不是 `TestClient(app)`：lifespan 里挂着
+    `init_db()` / `init_models()` / `log_bridge.resync_links()`，不进上下文管理器就不跑。
+    """
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    _assert_not_production_db()
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def owner_id(db):
+    """当前归属用户 id（M0/M1 是虚拟用户 `local`，与线上口径一致）。"""
+    from app.core.deps import get_current_user_id
+
+    return get_current_user_id()

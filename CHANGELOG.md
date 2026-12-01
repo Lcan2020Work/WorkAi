@@ -5,7 +5,7 @@
 ## Unreleased（M0 地基，尚未 bump 版本，暂定下一版 v0.6.0）
 
 > M0 拆为 M0-A（后端）/ M0-B（质量与 CI）/ M0-C（前端），执行顺序按用户拍板为 A → C → B。
-> 详录：[docs/iterations/M0.md](docs/iterations/M0.md)（M0-A）、[docs/iterations/M0-C.md](docs/iterations/M0-C.md)（M0-C）。
+> 详录：[docs/iterations/M0.md](docs/iterations/M0.md)（M0-A）、[docs/iterations/M0-C.md](docs/iterations/M0-C.md)（M0-C）、[docs/iterations/M0-B.md](docs/iterations/M0-B.md)（M0-B，首批）。
 
 - **后端地基（M0-A）**：SQLAlchemy 2 + Alembic 基线（`0001_baseline` / `0002_data_bridge` 旧数据桥接，旧表不删）、单 Engine + WAL + `session_scope` / `UnitOfWork`、统一 `ApiResponse[T]` 包裹与 `{DOMAIN}_{REASON}` 错误码、`/tasks` 新规范路由（游标分页 / 幂等 / 乐观锁 / 软删与恢复 / focus 工时）
 - **同步协议 v2**：`change_log` 作为唯一事实流（自增 id 即游标）、`client_op_id` 幂等、`client_uuid` 离线映射、`base_version` 乐观锁、409 冲突在**独立短事务**落 `sync_conflicts`（外层回滚也不丢）
@@ -13,8 +13,15 @@
 - **离线队列重写（M0-C，需求 13 的关键闭环）**：IndexedDB 升级到 v2（`ops` 变更集 + `meta` 游标，**旧队列无损迁移**）；前端不再「重放 HTTP + 4xx 丢弃」，改为状态机批量补传，失败与冲突**留在队列等人处理**；同步自身请求标 `__noQueue` 避免自指排队；退避不拦手动“立即同步”
 - **六板块 IA（M0-C，ADR-015）**：`src/config/nav.ts` 作为导航单一来源，同时驱动侧栏分组、路由生成与命令面板；未就绪页统一挂占位页并标里程碑；`/` → `/overview`，旧路径 `/logs` → `/tasks/today`、`/ai` → `/assistant` 重定向不砍
 - **同步状态面板**：`SyncPanel.vue` + 侧栏/顶栏入口（带待处理角标），展示连接态、本机/服务端游标、待同步 / 失败 / 冲突，逐条可重试 / 丢弃 / 以本地为准 / 用服务端
-- **回归与验证**：`scripts/smoke_api.py` 29 → **41 项断言**（新增批量 push 分桶、部分失败不回滚整批、整批重发幂等、`/sync/state`）；前端 type-check / lint / build 全绿；浏览器实跑断网 50 条 → 刷新不丢 → 恢复后自动补传 → 服务端 50 条无重复
+- **旧写路径双写桥（2026-12-01 收口，需求 13）**：`services/log_bridge.py` 把 `/logs` 及其计时 / 专注 / 子任务写入同步产出 `tasks` + `change_log`，映射键与 0002 迁移同口径（`tasks.client_uuid = "legacy:<log_id>"`）；`repository.py` 9 个写函数在 `commit()` 后挂钩，桥接失败只记日志不影响用户操作；启动时 `resync_links()` 自愈结构性漂移；新增 `scripts/bridge_logs.py`（报漂移 / `--one` / `--all` / `--reconcile`）。修前状态：0002 之后 `tasks`/`change_log` 不再增长，同步世界与真实使用分叉
+- **游标不再空推进（TD-14）**：`refreshState()` 拉到远端变更但未落地内容时只报差距、不推进本地游标（原实现会把这批变更对本设备永久划掉）；SyncPanel 补对应说明
+- **命令面板导航单源化**：`CommandPalette.vue` 的导航项改为由 `config/nav.ts` 的 `NAV_SECTIONS` 派生，不再硬编码（ADR-015 真正落地）
+- **回归与验证**：`scripts/smoke_api.py` 29 → 41 → **51 项断言**（新增批量 push 分桶、部分失败不回滚整批、整批重发幂等、`/sync/state`，以及双写桥 10 项：产出 task / 进 change_log / 重跑幂等不涨版本 / 子任务同步 / 删除墓碑 / 清理无残留）；前端 type-check / lint / build 全绿；浏览器实跑断网 50 条 → 刷新不丢 → 恢复后自动补传 → 服务端 50 条无重复
 - **仓库卫生（TD-09，用户拍板 1-A）**：`backend/data/*.db` 移出 Git 跟踪（`.gitignore` 取消注释 + `git rm --cached`，仅留 `.gitkeep`）；**不清 Git 历史**，历史提交与远端仍含旧库文件，彻底清洗需单独授权
+- **质量体系（M0-B 首批 · 2026-12-01 从零建起）**：动手前实测**全仓 0 个测试文件、Git 历史从未有过**，唯一回归网是冒烟脚本。新建 `requirements-dev.txt` + `ruff.toml`（只钉 `E9/F/B006`，一次开全量会把真缺陷埋进噪音）+ `pytest.ini` + `tests/conftest.py`（**三道闸隔离临时库**：导入即劫持 `DATABASE_PATH`、写前断言非生产库、每用例重置 engine 单例与 `get_settings`/`_local_user_id` 两处 `lru_cache`）；首批 **28 例** = 双写桥 16（幂等重跑不涨版本 / 原地保存不留变更 / 墓碑不被复活 / 桥接抛错不影响主写且可自愈 / 漂移与 reconcile / 5 组状态映射对齐迁移）+ 同步协议 12（跨批与同批幂等 / 非法 payload 只 fail 自己 / 陈旧 `base_version` 落冲突且外层回滚不丢 / 游标单调不空推进 / 批量上限不丢数据 / 50 条批量重放全 `duplicate`）；实测生产库零污染
+- **修协议级缺陷（M0-B 建测时逼出）**：`schemas/sync.py` 的 `entity`/`op` 原用 `Literal` 收窄 → 传一个未接入值即**整批 422**，客户端不敢丢（丢即丢数据）、重发又永远 422，等于在协议入口处重新破坏 DOMAIN-MODEL 不变式 6。改为 `str` + 服务端逐条判 `failed`；批量上限 >200 的 422 保留（那是可拆批重试的显式错误）。已固化为回归用例并写进 [DOMAIN-MODEL §五](docs/10-ARCHITECTURE/DOMAIN-MODEL.md)
+- **本地质量闸门（M0-B）**：新增 `backend/scripts/quality_gate.py`（ruff → pytest → 漂移对账 → 库体检 →〔可选冒烟〕→ 前端三项），**刻意不遇错即停**、结尾给 PASS/FAIL 表并以退出码表态；`--quick` 供提交前自查，`--smoke` 需显式点上（会写真实库并自清理）。已替代 [docs/RELEASE.md](docs/RELEASE.md) 步骤 5 原先手抄四条命令的写法。附带修两个 Windows 坑：`subprocess` 传裸名 `npm` 必 `FileNotFoundError`（实为 `npm.CMD`）、无 BOM 的 `.ps1` 被 PowerShell 5.1 按 GBK 解码打断解析 → 改用 Python 重写，并把 `[*.ps1] charset = utf-8-bom` 固化进新增的 `.editorconfig`
+- **手册与代码对齐（收口核对）**：移除 README 幻影接口 `/sync/devices`；修正 0002 迁移对 `subtasks` 的错误描述（实际会迁移，`sort_order` 存旧 id）；RELEASE 版本号清单改为 **config.py 单源 + 7 处落点**（旧文案指向 `main.py` 是错的）；M0-B 的 CI 口径改为「本地脚本 + 发布检查单」（仓库无 `.github/`）；修 2 条悬空链接；技术债台账新增 TD-18~21
 
 ## v0.5.0（当前 · W4 工作流引擎 + Docker 一键部署）
 
