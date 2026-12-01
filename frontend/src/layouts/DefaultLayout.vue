@@ -1,28 +1,33 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 
 import CommandPalette from '@/components/business/CommandPalette.vue'
 import ReportModal from '@/components/business/ReportModal.vue'
+import SyncPanel from '@/components/business/SyncPanel.vue'
 import ConfettiHost from '@/components/ui/ConfettiHost.vue'
 import ThemeToggle from '@/components/ui/ThemeToggle.vue'
 import ToastHost from '@/components/ui/ToastHost.vue'
+import { NAV_SECTIONS, type NavItem } from '@/config/nav'
 import { useOfflineStore } from '@/stores/offline'
 import { prettyDate, todayStr } from '@/utils/date'
-import { openPalette } from '@/utils/fx'
+import { openPalette, openReport, openSyncPanel } from '@/utils/fx'
 
 const route = useRoute()
+const router = useRouter()
 const offline = useOfflineStore()
 const title = computed(() => (route.meta.title as string) ?? 'WorkAi')
 const subtitle = computed(() => `${prettyDate(todayStr())} · 本地优先的智能工作流`)
+const sections = NAV_SECTIONS
 
-const navItems = [
-  { to: '/', label: '今日工作流', icon: 'M4 5h7v7H4zM13 5h7v4h-7zM13 13h7v6h-7zM4 16h7v3H4z' },
-  { to: '/logs', label: '工作记录', icon: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01' },
-  { to: '/ai', label: 'AI 助手', icon: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3zM19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8L19 17z' },
-  { to: '/automation', label: '自动化规则', icon: 'M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z' },
-  { to: '/settings', label: '设置', icon: 'M21 6h-7M10 6H3M21 12h-9M8 12H3M21 18h-5M12 18H3M12 4v4M6 10v4M14 16v4' },
-]
+/** 部分导航项是动作（命令面板 / 报告 / 同步面板），不是路由。 */
+function onNavClick(item: NavItem) {
+  if (item.action === 'palette') return openPalette()
+  if (item.action === 'report') return openReport('day')
+  if (item.action === 'sync') return openSyncPanel()
+  if (item.action === 'logout') return router.push('/logout')
+  return undefined
+}
 </script>
 
 <template>
@@ -45,33 +50,44 @@ const navItems = [
       </div>
 
       <nav class="side-nav">
-        <RouterLink v-for="item in navItems" :key="item.to" :to="item.to" class="nav-link">
-          <svg
-            width="17"
-            height="17"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
+        <div v-for="section in sections" :key="section.key" class="nav-group">
+          <div class="nav-group-label">{{ section.label }}</div>
+          <component
+            :is="item.action ? 'button' : RouterLink"
+            v-for="item in section.items"
+            :key="item.to"
+            v-bind="item.action ? { type: 'button' } : { to: item.to }"
+            class="nav-link"
+            @click="onNavClick(item)"
           >
-            <path :d="item.icon" />
-          </svg>
-          {{ item.label }}
-        </RouterLink>
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path :d="item.icon" />
+            </svg>
+            <span class="flex-1 truncate">{{ item.label }}</span>
+            <span v-if="item.milestone" class="nav-milestone">{{ item.milestone }}</span>
+          </component>
+        </div>
       </nav>
 
       <div class="side-status">
         <div class="flex items-center gap-2">
           <span :class="['status-dot', !offline.online && 'status-dot-off']"></span>
-          {{ offline.online ? '数据库已连接' : '离线模式' }}
+          {{ offline.online ? '后端已连接' : '离线模式（数据仍在本机）' }}
         </div>
-        <div v-if="offline.pending" class="side-sync">
-          {{ offline.pending }} 条待同步 · 联网后自动重放
-        </div>
-        <div v-else>v0.5.0 · Web + APP + 桌面精灵 + 自动化</div>
+        <button v-if="offline.pending || offline.needsAttention" class="side-sync" type="button" @click="openSyncPanel">
+          {{ offline.pending }} 条待补传<template v-if="offline.needsAttention"> · {{ offline.needsAttention }} 条待处理</template>
+        </button>
+        <div v-else>v0.5.0 · 变更集同步已就位（outbox 已对齐 /sync/push）</div>
       </div>
     </aside>
 
@@ -82,6 +98,24 @@ const navItems = [
           <p class="topbar-sub">{{ subtitle }}</p>
         </div>
         <div class="flex items-center gap-3">
+          <button class="sync-pill" type="button" title="同步状态" @click="openSyncPanel">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4 12a8 8 0 0 1 13.7-5.7L20 8M20 12a8 8 0 0 1-13.7 5.7L4 16" />
+            </svg>
+            同步
+            <span v-if="offline.pending + offline.needsAttention" class="sync-badge">
+              {{ offline.pending + offline.needsAttention }}
+            </span>
+          </button>
           <button class="kbd-chip" type="button" title="命令面板" @click="openPalette">
             Ctrl K
           </button>
@@ -97,6 +131,7 @@ const navItems = [
     <ToastHost />
     <CommandPalette />
     <ReportModal />
+    <SyncPanel />
     <ConfettiHost />
   </div>
 </template>

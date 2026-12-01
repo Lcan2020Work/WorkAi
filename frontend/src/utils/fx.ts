@@ -1,8 +1,9 @@
-/** 全局特效事件总线：confetti 礼花 / 报告弹窗 / 命令面板。 */
+/** 全局特效事件总线：confetti 礼花 / 报告弹窗 / 命令面板 / 同步面板。 */
 
 export const CONFETTI_EVENT = 'workai:confetti'
 export const REPORT_OPEN_EVENT = 'workai:open-report'
 export const PALETTE_OPEN_EVENT = 'workai:open-palette'
+export const SYNC_OPEN_EVENT = 'workai:open-sync'
 
 /** 触发一次全屏礼花（由 ConfettiHost 接收）。 */
 export function fireConfetti() {
@@ -17,4 +18,9 @@ export function openReport(range: 'day' | 'week' = 'day') {
 /** 打开命令面板（顶栏按钮触发）。 */
 export function openPalette() {
   window.dispatchEvent(new CustomEvent(PALETTE_OPEN_EVENT))
+}
+
+/** 打开同步面板：离线队列、失败与冲突都在这里看得见、处理得掉。 */
+export function openSyncPanel() {
+  window.dispatchEvent(new CustomEvent(SYNC_OPEN_EVENT))
 }

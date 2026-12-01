@@ -1,0 +1,106 @@
+# 权限、安全与隐私（Architecture · Security）
+
+> 对应需求 9（五类账户与组长视角）与需求 14（安全红线）。
+> 原则版本见 [PRINCIPLES.md §二](../00-CHARTER/PRINCIPLES.md)；本文是**可实现的权限模型与安全设计**。
+> 现状：M0–M3 为单用户本地形态（数据归属虚拟用户 `local`，`is_virtual=True` / `role=super_admin`），**当前无登录与鉴权开关**；但**表结构与判定逻辑从第一天就按本文设计**（ADR-007），M4 只换身份来源（引入 `AUTH_ENABLED` + JWT），不改 `get_current_user_id()` 签名。
+
+## 一、三层模型：平台角色 × 数据范围 × 权限点
+
+```
+permission = "<domain>:<action>"      例：task:read / kb:publish / backup:restore / member:read
+data_scope ∈ { self, group, all }     决定同一条查询能看到谁的 owner_id 集合
+```
+
+- 权限点决定「能不能做这个动作」；
+- 数据范围决定「能看到谁的数据」；
+- 两者**正交**，不允许用角色名在业务代码里做 `if role == "leader"` 分支（必须走 `depends("task:read")` + `scope_filter()`）。
+
+## 二、五类账户矩阵（需求 9）
+
+| 角色 | 数据范围 | 代表权限点 | 明确不能做 |
+| --- | --- | --- | --- |
+| `member` 普通用户 | self | `task:*` `material:*` `capture:*` `kb:write` `review:write` `outcome:read` `ai:use` | 看他人数据、改组织、改系统配置 |
+| `leader` 组长 | group | member 的全部 + `member:read(group)` `task:read(group)` `task:assign(group)` `report:review(group)` `kb:read(group)` `insight:view(group)` `notify:send(group)` | 跨组访问、删库、角色分配、AI 全局配置 |
+| `boss` BOSS | all（只读为主） | `*:read(all)` `ranking:view` `ops:dashboard` `report:read(all)` `kb:read(published)` `insight:view(all)` | 编辑他人任务、任何系统写操作 |
+| `admin` | all（管理面） | `user:manage` `group:manage` `role:assign` `backup:*` `settings:*` `audit:read` `rule:manage` | 物理删库、超管专属（密钥轮换 / 注册开关 / VM 编排） |
+| `super_admin` | all + 危险 | 以上全部 + `db:reset` `secret:rotate` `registration:toggle` `vm:provision` | 无，但危险操作需**二次确认 + 强制审计 + （M5 起）双人复核** |
+
+落地位置（M4）：`app/modules/identity/{policies.py, deps.py}` 提供
+`require(permission)` 依赖 + `scope_owner_ids(user) -> list[int] | None`（None = all）。
+M0 阶段 `get_current_user_id()` 已存在于 `app/core/deps.py`，签名不变即可扩展为返回 user 对象。
+
+## 三、组长视角具体功能化（需求 9 后半句）
+
+> **排期口径（2026-11-30 用户拍板 3-A）**：下表六项**整体保持在 M4（其中组内贡献榜归 M6），不提前实现**。
+> M0-C 只在导航里把「个人中心 / 退出登录」标为 M4，让用户在界面上看得见方向；未写任何组内看板、聚合与权限判定代码。
+
+「管理组内成员每日任务完成情况、工作记录分析、动态提示建议」不是模糊描述，落成六项：
+
+| 功能 | 触发/频率 | 呈现与依赖 | 里程碑 |
+| --- | --- | --- | --- |
+| 组内今日完成概览 | 实时（`GET /group/members/today`） | 成员卡片：完成率、逾期数、专注时长、最后活动时间；数据来自 `tasks` + `time_entries` 聚合 | M4 |
+| 逾期/无进展预警 | 每日 09:30 定时作业 | 写 `notifications`（不弹窗骚扰），如「张三 3 项逾期 / 李四 2 天未更新任务」 | M4 |
+| 负载不均衡提示 | 每周 | 任务分布对比 + AI 建议「可把 X 转给 Y」；只建议不自动改归属 | M4/M5 |
+| 未写复盘/日报提醒 | 每日 18:30 | 组内名单 + 一键温和提醒（站内信） | M4 |
+| 组员周报审阅与批注 | 提交时 | 批注流；标记亮点可一键入经验库 | M3/M4 |
+| 组内贡献榜 | 每周 | 完成量 / 沉淀量 / 资料共享量三维，权重可配可关闭 | M6 |
+
+**隐私边界（重要，且写进验收）**：组长看到的是组员的**工作事实**（任务状态、时长、是否逾期、已提交的周报），**看不到**标记为 `private` 的复盘正文与个人笔记（`visibility` 字段）。这既符合「记录分析」而非「监控窥私」的定位，也降低公司内部合规风险。
+
+## 四、退出登录语义（需求 13 的直接约束）
+
+`/logout` **只清会话凭据（token / cookie / 内存态）**，绝不清：
+- SQLite 本地库
+- IndexedDB（outbox、游标、缓存）
+- 已下载的资料正文
+
+理由：断网/误退出后用户数据必须仍在，重新登录即继续同步。旧实现里「退出即 reset 本地状态」的路径必须禁止复活，并在 M4 用自动化用例锁定（退出前后行数与游标不变）。
+可选动作：退出前「先同步并备份」，失败**不阻塞退出**（只提示）。
+
+**现状（M0-C）**：`/logout` 已作为一级导航项 + 占位页入 IA；[config/nav.ts](../../frontend/src/config/nav.ts) 导出的 `LOGOUT_HINT` 就是本节口径的文本形式（退出只清理令牌与界面缓存，本地 SQLite 与 IndexedDB 一律保留），占位页与以后的真实退出按钮共用这一个常量；当前无登录体系，真正的退出逻辑与「退出前后行数与游标不变」的自动化用例在 M4 锁定。
+
+## 五、本地工作区桥的安全设计（需求 2 + 需求 14 的交叉点）
+
+| 控制 | 做法 |
+| --- | --- |
+| 特权唯一入口 | 只有 Electron 主进程能碰文件系统；Web/APP 通过 IPC 桥调 `openPath` / `showItemInFolder` |
+| 白名单 | 根目录必须由用户显式登记（`file_roots`），未登记路径一律拒绝 |
+| 路径守卫 `PathGuard` | 拒绝 `..` 穿越、符号链接逃逸（`realpath` 后必须仍在白名单内）、UNC 路径（`\\server\share`）、设备路径（`\\.\`）、非盘符协议 |
+| 数据最小化 | 库里只存**路径引用**（`projects.root_path`、`file_refs`），不复制文件内容 |
+| 索引范围 | 默认只索引文件名；内容索引是显式开关，可一键清除 |
+| 审计 | 每次打开/定位动作写 `audit_logs(action="fs.open", result=ok/denied)`，**不记正文与完整路径**（记 hash 或相对片段） |
+| 命令执行 | `projects.open_command` 默认禁用；启用需用户确认且走固定参数白名单，禁止 shell 拼接 |
+
+## 六、网络与服务暴露
+
+1. 默认只监听 `127.0.0.1`（`docker-compose` 端口映射同样先绑回环）。
+2. 需要对外（M5 线上 / M6 内网 VM）时，在 `docs/20-PLANNING/MILESTONES.md` 对应章节显式记录**开放理由、端口、防火墙放行清单**。
+3. 不做端口扫描、不做并发探测、不爆破任何认证接口（包括自己的）；登录失败只做延迟 + 计数锁定。
+4. CORS 白名单显式配置，M5 前收紧到同源（技术债 D16）。
+5. 不引入任何遥测/埋点/自动更新拉取；前端「勉励的话语」等文案一律本地语录库，**不外网拉取**。
+
+## 七、凭据与密钥
+
+- 只从 `backend/.env` / 环境变量读取（`app/core/config.py` 是唯一入口）。
+- **绝不**写入代码、迁移脚本、日志、Git；`.env` 必须在 `.gitignore` 内。
+- 响应与日志脱敏：错误不带堆栈/SQL/绝对路径；`AI provider key` 只写后端，前端只读掩码。
+- 密码：`users.password_hash` 用强哈希（Argon2id 优先，退而 bcrypt），M4 落地；禁止可逆加密与明文日志。
+
+## 八、当前已知风险与处置
+
+| 风险 | 严重度 | 状态 |
+| --- | --- | --- |
+| `backend/data/worklog_data.db`（真实工作记录）被 Git 跟踪并已推到 GitHub | **高** | 🟡 **用户拍板 1-A（2026-11-30）已执行**：`.gitignore` 取消注释 + `git rm --cached` 移出跟踪（提交待确认）。**残留风险：历史提交与 GitHub 远端仍含真实库**；`filter-repo` + 强推属破坏操作，**仍需单独授权** |
+| `backend/.env` 是否入库 | 已核查 | ✅ **未入库**：根 `.gitignore` 有 `.env`（对子目录同样生效），仓库内只有 `backend/.env.example` |
+| `backend/data/*.db*` 的忽略规则被注释 | 高 | ✅ **已处理**（1-A）：根 `.gitignore` 取消注释并保留 `backend/data/.gitkeep` 占位 |
+| 无认证即全量读写（本地形态） | 中（阶段可接受） | M4 上 JWT + 权限点；本地阶段靠只绑回环降低暴露面 |
+| 冲突/审计记录含业务正文 | 中 | `sync_conflicts.server_snapshot` 保留正文（用户自有数据，需要可还原），`audit_logs.detail` 强制脱敏 |
+| 备份文件与主库同盘 | 中 | M5 做异地/云副本（3-2-1），本地阶段至少每日快照 + `sha256` 清单 |
+
+## 九、评审卡点（代码审查时逐条问）
+
+1. 这条查询有没有按 `owner_id` / 数据范围过滤？
+2. 这个动作有没有对应权限点，越权是否落 `audit_logs`？
+3. 日志/响应/审计里有没有正文、完整路径、密钥？
+4. 新增依赖是否说明用途、维护活跃度、有无外连行为？
+5. 涉及文件系统的代码，是否只在 Electron 特权层且过了 `PathGuard`？

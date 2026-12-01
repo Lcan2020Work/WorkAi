@@ -1,0 +1,72 @@
+# WorkAi 文档体系
+
+> **这里是项目的方向基线。** 需求、架构、决策、里程碑全部落盘在仓库里，不依赖任何对话记忆。
+> 每次开工前先读「30 秒找回方向」，收工前按「什么时候改哪份文档」更新。
+
+## 一、30 秒找回方向
+
+1. **要做什么** → [00-CHARTER/REQUIREMENTS.md](00-CHARTER/REQUIREMENTS.md)：17 条需求原文 + 追溯矩阵（含每条的落点、里程碑、状态）
+2. **不能让步什么** → [00-CHARTER/PRINCIPLES.md](00-CHARTER/PRINCIPLES.md)：数据不丢、安全红线、资源不泄漏、工程化约定
+3. **怎么做、为什么这么做** → [10-ARCHITECTURE/ADR.md](10-ARCHITECTURE/ADR.md)（决策）+ [SYSTEM.md](10-ARCHITECTURE/SYSTEM.md)（架构与技术债台账）
+4. **数据长什么样** → [10-ARCHITECTURE/DOMAIN-MODEL.md](10-ARCHITECTURE/DOMAIN-MODEL.md)
+5. **谁能看什么** → [10-ARCHITECTURE/SECURITY.md](10-ARCHITECTURE/SECURITY.md)
+6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）
+7. **功能有没有漏** → [20-PLANNING/FEATURE-MATRIX.md](20-PLANNING/FEATURE-MATRIX.md)
+
+产品一句话：**把「工作计划 + 项目管控 + 资料收集 + 复盘成长」集中到一个人可长期使用的 AI 工作台**，减少翻盘与反复打开项目目录（需求 2 是灵魂，M2 兑现）。
+
+## 二、目录结构
+
+```
+docs/
+├── README.md                  ← 本索引（新增文档必须在这里登记）
+├── 00-CHARTER/                ← 契约层：几乎不改，改要写明「谁/何时/为什么」
+│   ├── REQUIREMENTS.md          17 条需求追溯矩阵（Single Source of Truth）
+│   └── PRINCIPLES.md            长期原则与安全红线
+├── 10-ARCHITECTURE/           ← 架构层：每次技术决策都要留痕
+│   ├── SYSTEM.md                选型、分层、上下文、目录、NFR、技术债台账
+│   ├── ADR.md                   架构决策记录（编号只增不改）
+│   ├── DOMAIN-MODEL.md          数据字典、同步协议不变式、旧数据映射
+│   └── SECURITY.md              角色×数据范围×权限点、本地文件桥、网络姿态
+├── 20-PLANNING/               ← 计划层
+│   ├── MILESTONES.md            M0–M7 排期、验收口径、风险登记册
+│   └── FEATURE-MATRIX.md        六大板块 × P0/P1/P2 完备性矩阵
+├── 30-PRODUCT/                ← 板块级 PRD（M1 起按需创建，一个板块一份）
+├── iterations/                ← 迭代纪要（需求 16）
+│   ├── TEMPLATE.md              模板
+│   ├── M0.md                    M0-A 后端地基实录
+│   └── M0-C.md                  M0-C 前端地基 + outbox 协议对齐实录
+├── DESIGN_SYSTEM.md           设计系统 v1（M7 升级 v2）
+├── DEPLOYMENT.md              部署（本地 / Docker）
+├── RELEASE.md                 发布检查单与版本号四处同步
+└── ROADMAP.md                 v0.5.0 的历史四周计划（保留作沿革，新排期看 MILESTONES.md）
+```
+
+## 三、什么时候改哪份文档（需求 16 的机制部分）
+
+| 时机 | 动作 |
+| --- | --- |
+| 需求理解发生变化 | 改 `00-CHARTER/REQUIREMENTS.md`，在迭代纪要里说明改动原因 |
+| 做技术选型或推翻旧选型 | **新增** ADR（不复用旧编号），并更新 `SYSTEM.md` 对应章节 |
+| 加表 / 改字段 / 改同步协议 | 先改 `DOMAIN-MODEL.md`（与代码同一次提交），再写迁移 |
+| 加角色 / 改权限边界 | 改 `SECURITY.md`，并把越权用例加进冒烟或单测 |
+| 里程碑开工 | 建 `30-PRODUCT/<板块>.md`（要解决的问题、卡片数据契约、验收） |
+| 里程碑收工 | 建 `iterations/Mx.md`（用模板），刷新技术债台账，更新 `CHANGELOG.md` + tag |
+| 发现新缺陷 / 债 | **必须登记编号**（`TD-xx`）进 `SYSTEM.md §七`，不允许只写在代码注释里 |
+| 发布 | 走 `RELEASE.md` 检查单（版本号四处同步） |
+
+规则：
+
+- **文档先于代码半步**：新板块先有矩阵与 ADR，再动手（`PRINCIPLES.md §四`）。
+- 文档与代码不一致时，**以代码为准并立即修订文档**——过期文档比没有文档更危险。
+- 每份文档开头写「对应需求第几点」，保证可追溯。
+
+## 四、代码侧的验证入口（文档说「已实现」时，看这些）
+
+| 断言 | 命令 |
+| --- | --- |
+| 迁移可回滚可重跑 | `cd backend; python -m alembic downgrade base; python -m alembic upgrade head` |
+| 库健康 | `python scripts/check_db.py`（journal_mode / quick_check / 行数） |
+| 接口行为与文档一致 | 起服务后 `python scripts/smoke_api.py`（**41 项断言**，含批量 push 与旧接口回归） |
+| 离线不丢数据（需求 13） | 浏览器实跑：拦 `/api/*` 写 50 条 → reload 仍存 → 恢复后自动补传 → 服务端 `tasks=50 / duplicates=[]`（步骤见 [iterations/M0-C.md §三](iterations/M0-C.md)） |
+| 表结构速查 | `python scripts/ddl_dump.py`、`python scripts/sqlq.py "SELECT ..."`（只读连接） |

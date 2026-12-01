@@ -5,3 +5,11 @@ fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
 pydantic-settings>=2.3.0
 openai>=1.40.0
+
+# ── M0 数据层地基（ADR-002 / ADR-003）──
+# 运行时要求 Python 3.12：3.14 尚无 greenlet / SQLAlchemy 预编译轮子
+sqlalchemy>=2.0.30,<2.1
+alembic>=1.13,<2
+greenlet>=3.0,<4
+# PostgreSQL 驱动：本地/内网默认 SQLite，M5 上线按需启用
+# psycopg[binary]>=3.1,<4
