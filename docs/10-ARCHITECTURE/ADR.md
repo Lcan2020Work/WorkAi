@@ -1,0 +1,133 @@
+# 架构决策记录（ADR）
+
+> 编号被代码注释引用（`ADR-003/004/007/011/012`），**只增不改号**。
+> 推翻既有决策请新增一条并写 `Supersedes ADR-xxx`，旧条目状态改为 `Superseded`。
+
+| ID | 决策 | 状态 |
+| --- | --- | --- |
+| 001 | 前端保留 Vue 3，不迁移 React | Accepted |
+| 002 | 内部模块化 `modules/ + shared/`，顶层目录名不动 | Accepted |
+| 003 | SQLAlchemy 2 + Alembic；SQLite(WAL) 为主、PG 可切换 | Accepted |
+| 004 | 同步 = 变更流 + 幂等 + 乐观锁 + 冲突留存 | Accepted（**M0-A 后端 + M0-C 前端已全链路对齐**） |
+| 005 | 一个用例 = 一个 UnitOfWork = 一个事务；单 Engine 连接池 | Accepted |
+| 006 | 迁移只复制不删除 + legacy 护栏，旧表 M6 退役 | Accepted |
+| 007 | 身份表先就位，真实登录 M4 启用 | Accepted |
+| 008 | 本地工作区桥以 Electron 为唯一特权层 | Proposed（M2） |
+| 009 | AI = 上下文装配 + 工具调用 + provider 抽象 | Proposed（M1/M5） |
+| 010 | 离线 outbox + 3-2-1 备份 + 恢复演练 | Accepted（协议 + 前端 outbox，M0-C 实跑）/ Proposed（备份执行 M5） |
+| 011 | 模型基线与时间/patch/JSON 约定 | Accepted |
+| 012 | 统一响应包裹 + 结构化错误码（`detail` 过渡兼容） | Accepted |
+| 013 | M0 冻结新功能一周专打地基（拆 M0-A/B/C） | Accepted（执行顺序按用户拍板 2-B：A → C → B） |
+| 014 | 冒烟脚本即回归基线；M1 起强制后端测试 | Accepted |
+| 015 | 配置驱动 IA：导航/路由/命令面板同源于 `config/nav.ts`，未就绪页面走占位 | Accepted（M0-C 落地） |
+
+---
+
+## ADR-001 前端保留 Vue 3
+
+- **背景**：需求 17 要求重新决策 Vue3 vs React。现有 5 视图、设计系统（tokens/glass/effects）、桌面精灵、Capacitor 工程全部基于 Vue 3.5 + Vite。
+- **决策**：继续 Vue 3，不重写为 React；把工程能力（模块化、类型化 API 层、测试）补上而不是换框架。
+- **代价**：团队若未来引入 React 生态组件需要包装层。
+- **复评条件**：出现必须依赖 React 独有能力（如某编辑器内核）的板块时。
+
+## ADR-002 内部模块化，顶层不动
+
+- **决策**：`backend/app/modules/<上下文>` + `shared/`；`frontend/src/modules/<上下文>` + `shared/`。顶层 `backend/ frontend/ desktop/ docs/` 目录名保持不变。
+- **理由**：Docker/CI/部署脚本与已有文档都引用顶层路径；重构风险要可控（需求 1、15）。
+- **执行边界**：路由文件数 >8 时才把 `api/v1/*.py` 迁入 `api/v1/routers/`；M1 只做 work/sync 两个模块的迁移作为样板。
+
+## ADR-003 数据层：SQLite(WAL) 为主，PG 可切换
+
+- **决策**：`DATABASE_URL` 为空时用 `sqlite:///backend/data/worklog_data.db` 并强制 `journal_mode=WAL / synchronous=NORMAL / foreign_keys=ON / busy_timeout=5000`；上云直接切 PostgreSQL，模型不使用任何方言私有语法。
+- **理由**：本地优先（需求 12）+ 零运维；同时满足需求 13 的崩溃安全（WAL 保证断电后库可打开）。
+- **代价**：SQLite 单写者，高并发写需短事务与重试。
+- **注意**：`alembic.ini` 必须纯 ASCII（中文 Windows 以 GBK 读 ini 会 `UnicodeDecodeError`）。
+
+## ADR-004 同步协议 v2
+
+- **决策**：
+  1. `change_log` 是**唯一事实流**，自增 id 即游标，业务写与变更写同事务；
+  2. 客户端 push 带 `Idempotency-Key`(=`client_op_id`，唯一约束) + `base_version`(乐观锁) + `client_uuid`(离线新建映射)；
+  3. pull 用 `GET /sync/changes?since=<cursor>`；
+  4. 版本不符 → 409 **且**在独立短事务落 `sync_conflicts`（回滚也不能丢），由用户在「数据管理」选择 保留本地/采用服务器/合并。
+- **理由**：根治需求 13「断网不清数据」与旧实现的静默丢弃（D1/D2）。
+- **代价**：每次写多一行变更，需定期压缩（保留删除标记 + 最新全量快照）。
+- **落地现状（M0-C，2026-12-01）**：
+  1. `POST /sync/push` 已接路由，**逐条独立事务**（坏数据不连累整批，避免客户端重放进死循环），整批永远返回 200，逐条给 `applied/duplicate/conflict/failed + details`；
+  2. `GET /sync/state` 提供 `server_cursor / open_conflicts / server_time` 供游标对比；
+  3. 前端 `IndexedDB` 升到 v2（`ops` + `meta`），**旧 `queue` 无损迁移**（升级不能清空用户手上未补传的写）；
+  4. 前端旧语义「重放 HTTP + 4xx 丢弃」**已废除**，改为变更集状态机，`conflict/failed` 残留在面板等人处理；
+  5. 已知边界：只有 `/tasks*` 完成协议化，其它实体走 legacy 原样重放（TD-12）。
+
+## ADR-005 事务与连接
+
+- **决策**：`get_uow()` 依赖提供请求级 `UnitOfWork`（tasks/projects/changes/conflicts 仓储共享同一 Session）；`session_scope()` 用于后台作业与独立写入；进程内单 Engine + 连接池。
+- **理由**：修 D3（多步写半途失败）与 D4（每请求新建连接）。
+
+## ADR-006 迁移与旧数据桥接
+
+- **决策**：`0001_baseline` 用 `create_all` 建领域表；`0002_data_bridge` 把 `log_entries` → `projects/tasks/task_subtasks/time_entries` 并补写 change_log；**旧表一律保留不删**；`env.py` 的 `include_object` 屏蔽 legacy 表且禁止对「库里有、模型没有」的表生成 DROP。
+- **理由**：迁移必须可回滚、可随时对照旧数据（需求 13）。
+- **旧列映射**：`type→status`、`duration_min→spent_min`（明细进 `time_entries`）、`start/end_time→started_at/ended_at`、`project(串)→project_id`、`date→work_date`。
+- **退役计划**：M6 确认无引用后，旧表转只读归档并移出主库。
+
+## ADR-007 身份后置但不缺位
+
+- **决策**：M0 建好 `users/groups/group_members/audit_logs` 与全部 `owner_id`；未开启鉴权前统一归属虚拟用户 `local`（`is_virtual=True`，角色 `super_admin`，由 `core/deps._local_user_id()` 惰性写入）。M4 引入 `AUTH_ENABLED` + JWT 换真实登录，`get_current_user_id()` 签名不变，路由零改动。
+- **理由**：避免后期补 owner 造成历史数据无法归属；同时不阻塞本地阶段进度。
+- **权限模型**：平台角色（member/leader/boss/admin/super_admin）× 数据范围（self/group/all）× 细粒度权限点；组长的「组内成员每日任务完成情况 / 工作记录分析 / 动态提示建议」= `data_scope=group` + 分析类权限点（需求 9）。
+
+## ADR-008 本地工作区桥（需求 2 的核心）
+
+- **状态**：Proposed，M2 实施。
+- **决策**：只有 Electron 主进程持有文件系统特权（`shell.openPath` / `showItemInFolder` / 受控读取），Web 端通过 IPC 桥调用；根目录白名单由用户显式登记；`PathGuard` 拒绝 `..`、符号链接逃逸、UNC 路径；数据库只存**路径引用**（`projects.root_path`、`file_refs`），绝不复制文件内容；每次打开动作写 `audit_logs`（不记正文与完整路径）。
+- **理由**：把「集中电脑操作」做在工作台内，同时守住需求 14 的安全边界。
+
+## ADR-009 AI 架构 v2
+
+- **状态**：Proposed，M1 起步（上下文装配）、M5 完整（工具调用）。
+- **决策**：`assistant` 上下文负责把「今日任务 + 项目 + 复盘 + 资料摘要」装配成受控上下文；provider 层保持 mock/真实透明切换；长任务走 SSE 流式；工具调用只能调用已注册的只读/低风险用例；AI 产出的建议落 `notifications` 或草稿，不直接改用户数据（除非用户确认）。
+- **理由**：避免"AI 只是聊天框"，且不引入不可控写操作。
+
+## ADR-010 离线与备份
+
+- **决策**：前端 outbox（IndexedDB）承载断网写操作，恢复后按序重放并携带 `Idempotency-Key`；后端每日快照 + `sha256` 清单 + 异地/云副本（3-2-1）；每季度做一次**恢复演练**并记录到 `docs/iterations/`。
+- **禁止**：任何「清空本地数据重新同步」的逻辑；冲突时以合并为主、覆盖为辅且需用户确认。
+- **落地现状（M0-C）**：outbox 侧已实现并实跑证明（断网 50 条 → reload 不丢 → 恢复后自动补传 → 服务端 50 条无重复）；备份与恢复演练仍属 M5。
+
+## ADR-011 模型与数据约定
+
+- **基线 Mixin**：`TimestampMixin`（created/updated）+ `OwnerMixin` + `SoftDeleteMixin` + `VersionMixin` + `ExtMixin` = `Baseline`，业务表一律继承。
+- **时间**：时间戳存 **UTC naive**（SQLite 不支持 tz-aware）；业务日历日存 `Date` 不做时区换算。
+- **patch 语义**：字段出现即赋值，`null` = 显式清空；`NOT_NULLABLE` 集合内的字段禁止清空并报错（修 D8）。
+- **NOT NULL 列必须同时有 `server_default`**：Python 端 `default` 只在走 ORM 时生效，迁移/导入/恢复走 raw SQL 必崩（M0 实跑踩坑，`tasks.plan_min`）。
+- **JSON 列**：统一由 `create_engine(json_serializer=...)` 序列化，`ensure_ascii=False` 且 date/datetime/Decimal/UUID/set 全部兜底可落盘。
+- **命名避让**：新表不得与 legacy 表同名 —— 子任务表因此命名为 `task_subtasks`（旧库已有 `subtasks`）。
+
+## ADR-012 API 与错误规范
+
+- **决策**：新接口统一 `ApiResponse[T]`（`data/meta/detail/error`）；错误走 `AppError` 家族 → 结构化 `{code:"{DOMAIN}_{REASON}", message, details}`，同时保留 `detail` 字段兼容旧 `api/client.ts`（M1 前端切完移除）。
+- **理由**：改造期间新旧路由共存，不能让前端拦截器失明。
+
+## ADR-013 M0 冻结新功能
+
+- **决策**：M0 一周不新增业务功能，拆成 M0-A 后端地基（数据层/模型/仓储/服务/路由规范/迁移）、M0-B 质量与规范（lint/type/测试骨架/文档基线）、M0-C 前端地基（模块化骨架 + outbox 协议对齐）。
+- **理由**：地基不稳时叠加六大板块会指数级放大返工（需求 12 的「先本地」阶段就是用来打地基的）。
+- **执行顺序调整（2026-11-30 用户拍板 2-B）**：实际按 **M0-A → M0-C → M0-B** 推进。理由：M0-A 只堵住了服务端丢数据，前端 outbox 仍是旧语义（重放 HTTP + 4xx 丢弃），需求 13 的缺口只修了一半；先把不可逆的数据风险关掉，再补测试与 CI。本 ADR 的「冻结新功能」约束仍然成立。
+
+## ADR-014 质量与可观测
+
+- **决策**：`/health`（存活）与 `/health/ready`（真实 `SELECT 1` + journal_mode）；结构化日志 `workai.<domain>`；`scripts/smoke_api.py` 作为**每次发布的回归基线**（覆盖幂等/冲突/软删/变更流/旧接口回归）；`scripts/check_db.py` 作为迁移后体检；M1 起新服务层必须带单测。
+- **理由**：本地长期运行形态下，问题只能靠自检发现，没有人盯着控制台。
+
+## ADR-015 配置驱动 IA（M0-C 落地）
+
+- **背景**：需求 3 定了六大板块，但现有侧栏、路由表、命令面板是三份手写的列表。新 IA 一旦上纸，三处很容易失同步；而未实现的板块如果不出现在导航里，用户看不清产品方向。
+- **决策**：
+  1. `frontend/src/config/nav.ts` 是**唯一来源**：`NAV_SECTIONS` 同时生成侧栏、路由表与命令面板导航项；
+  2. 每项声明 `ready / milestone / planned / action`：已就绪的挂真视图，未就绪的统一挂 `PlaceholderView`（写明所属板块、里程碑与 P0/P1 清单），操作类（命令面板、报告、同步面板）走 `action` 而不是路由；
+  3. 旧路径（`/logs`、`/ai`）以 `LEGACY_REDIRECTS` 重定向，**不砍**；
+  4. 新增/改导航只能改 `nav.ts`，不允许在组件里再写一份菜单（评审卡点）。
+- **理由**：把「需求 3 的六大板块」从文档约定变成代码里可执行的单一事实源；占位页让方向可见，又不伪装成功能已完成。
+- **代价**：菜单多一层间接；`planned` 文案需随矩阵刷（已与 [FEATURE-MATRIX.md](../20-PLANNING/FEATURE-MATRIX.md) 路径对齐）。
+- **复评条件**：M1 目录重组到 `modules/` 时，`nav.ts` 应随上下文拆分（每模块导出自己的入口）。

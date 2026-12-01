@@ -1,0 +1,174 @@
+# 领域模型与数据字典（Architecture · Domain）
+
+> 对应需求 3–10、13。决策依据见 [ADR-003/006/011](ADR.md)。
+> 代码即事实：模型在 `backend/app/db/models/`，迁移在 `backend/app/db/migrations/versions/`。
+> 本文与代码不一致时**以代码为准并立即修订本文**。
+
+## 一、边界与现状
+
+M0-A 只落了三个上下文的最小必要表（Identity 结构、Execution 主体、Sync 协议），其余上下文按里程碑补：
+
+| 上下文 | 已就位 | 计划新增（里程碑） |
+| --- | --- | --- |
+| Identity | `users` `groups` `group_members` `audit_logs` | `refresh_tokens`（M4）、`settings`（M4） |
+| Execution | `projects` `tasks` `task_subtasks` `tags` `task_tags` `time_entries` | `outcomes`（M1，或先由 `tasks.outcome_flags` 投影） |
+| Sync | `change_log` `sync_conflicts` `sync_devices` `notifications` | `backup_snapshots`（M5） |
+| Schedule | — | `events` `recurrences`（M2） |
+| Capture | — | `captures`（M2） |
+| Knowledge | — | `materials` `file_roots` `file_nodes` `documents` `document_revisions` `document_shares` `document_stats`（M2/M3/M6） |
+| Review | — | `reviews` `reports` `experiences`（M3） |
+| Assistant | — | `conversations` `messages`（M1 起，M5 完整） |
+| Automation | legacy `workflow_rules` `workflow_events` | 迁入 `jobs`（M4 引擎 v2） |
+| Workspace | `projects.root_path/open_command` | `file_roots` 白名单表（M2） |
+
+当前库内共 21 张表（含 5 张 legacy：`log_entries` `subtasks` `templates` `workflow_rules` `workflow_events`）。
+
+## 二、Baseline：所有业务表的统一骨架
+
+```python
+class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMixin): ...
+```
+
+| 字段 | 类型 | 为什么必须有 |
+| --- | --- | --- |
+| `created_at` / `updated_at` | DateTime（UTC naive，`server_default=CURRENT_TIMESTAMP`） | 增量同步与排序；UTC 统一避免多端时区错乱 |
+| `owner_id` | FK→users.id（SET NULL） | 需求 9 的多用户隔离；**第一张表就带**，避免历史数据无法归属（ADR-007） |
+| `deleted_at` | DateTime，可空 | 软删除 → 撤销、回收站、同步墓碑；删除也是"变更"而非消失（需求 13） |
+| `version` | Integer，默认 1 | 乐观锁 → 冲突检测（`base_version` 不符即 409） |
+| `ext` | JSON | 模块私有扩展位，避免小字段频繁改表 |
+
+非 Baseline 表（`tags` `users` `groups` `group_members` `audit_logs` `sync_*` `change_log` `notifications`）只继承 `TimestampMixin` 或裸 `Base`，因为它们不是用户拥有的可同步业务实体（或本身是基础设施流水）。
+
+### 三条硬约定（M0 实跑换来的）
+
+1. **NOT NULL 列必须同时有 `server_default`**。Python 端 `default` 只在走 ORM 时生效；迁移/导入/备份恢复走 raw SQL 会直接崩（`NOT NULL constraint failed: tasks.plan_min`）。
+2. **JSON 列统一由引擎级 `json_serializer=json_dumps` 序列化**（`ensure_ascii=False`，date/datetime/Decimal/UUID/set 全部兜底）。SQLAlchemy 2.0 已把 serializer 从类型构造参数移到引擎级，写在 `JSON(...)` 上会 `TypeError`。
+3. **新表不得与 legacy 表同名**。旧库已有 `subtasks(log_id)`，新子任务表叫 `task_subtasks`；`env.py` 的 `include_object` 屏蔽 legacy 表，且禁止对「库里有、模型没有」的表生成 DROP。
+
+## 三、表清单与关键字段
+
+### 3.1 执行域
+
+**`projects`**（Project）
+`name`(120,idx) · `code`(32,uniq) · `description` · `status`(idx,默认 active) · `color` · `start_date`/`target_date` · **`root_path`(500) / `open_command`(300) / `owner_name`** ← 需求 2 的落点：只存路径引用，绝不复制文件内容 · +Baseline
+
+**`tasks`**（Task）——取代 `log_entries`
+| 字段 | 说明 |
+| --- | --- |
+| `title`(300,NN) · `detail` | 正文 |
+| `status` | `todo/doing/blocked/done/note/archived`（NN，默认 todo） |
+| `priority` | `urgent/important/normal/low`（NN，默认 normal） |
+| `work_date`(NN) / `due_date` | 归属工作日 / 截止日；`Date` 存日历日不做时区换算 |
+| `project_id` | FK→projects（SET NULL） |
+| `source` / `source_ref` / `link` / `external_ref` | `manual/template/ai/capture/recur`；`external_ref` 是文件/URL/目录引用 |
+| `plan_min` / `spent_min` / `started_at` / `ended_at` / `completed_at` | 计划与实际工时（明细另存 `time_entries`） |
+| `is_key` / `sort_order` | 今日重点（总览卡片）/ 手动排序 |
+| `outcome_flags` | JSON，如 `{"report": true, "customer": false}` → 驱动「今日工作成果」聚合 |
+| `client_uuid`(36,idx) | 离线创建的本地 id ↔ 服务端 id 映射（修 D2） |
+| 索引 | `(owner_id,status)` `(owner_id,work_date)` `(owner_id,completed_at)` `(project_id)` `(due_date)` |
+
+**`task_subtasks`**：`task_id`(CASCADE) · `title` · `done` · `sort_order` · `completed_at` · +Baseline
+**`tags`**：`name`(40) · `color` · `kind` · `owner_id`；唯一约束 `(owner_id,name)`
+**`task_tags`**：复合主键 `(task_id,tag_id)`，纯关联表
+**`time_entries`**：`task_id` · `kind`(`timer/focus/pomodoro/manual`) · `minutes`(Float) · `day`(NN) · `started_at`/`ended_at` · `note` · +Baseline；索引 `(owner_id,day)`
+> 工时不再只是 `log_entries.duration_min` 一个数字，而是可审计、可回放、可算专注分布的明细流。
+
+### 3.2 身份与组织
+
+**`users`**：`username`(uniq) · `display_name` · `email` · `phone` · `password_hash` · `role`(idx) · `job_title` · `primary_group_id` · `avatar` · `is_active` · **`is_virtual`**（M0/M1 的本地占位账号 `local`，M4 换真实登录时不改表） · `last_login_at`
+**`groups`**：`name`(uniq) · `code`(uniq) · `leader_id` · `description` · `is_active`
+**`group_members`**：`group_id` × `user_id`（唯一） · `role_in_group`
+**`audit_logs`**：`actor_id` · `actor_name` · `action`(idx) · `target_type` · `target_id` · `result`(`ok/denied/error`) · `detail`(≤500，**必须脱敏**：不存正文与完整本地路径) · `ip`
+
+角色枚举 `Role`：`member / leader / boss / admin / super_admin`
+数据范围 `DATA_SCOPE`：`self / group / all`（映射见 [SECURITY.md](SECURITY.md)）
+
+### 3.3 同步与可靠性
+
+**`change_log`**——唯一事实流
+| 字段 | 说明 |
+| --- | --- |
+| `id` | **自增即同步游标**，客户端持久化它做增量拉取 |
+| `entity_type` / `entity_id` / `op` | `create/update/delete/restore` |
+| `owner_id` / `actor_id` | 数据归属 / 实际操作人（多人后区分代填） |
+| `patch` | JSON 增量；**删除只写摘要，不写正文**（避免正文随同步扩散） |
+| `version_after` | 与服务端实体版本对齐，供客户端判定新旧 |
+| `device_id` / `client_op_id` | 来源设备 / 幂等键（**唯一约束 `uq_change_log_client_op`**，NULL 互不冲突） |
+| `ts` | UTC，idx |
+| 索引 | `(entity_type,entity_id)` `(owner_id,id)` |
+
+**`sync_conflicts`**：`entity_type` · `entity_id` · **`owner_id`**（TD-04：冲突必须按人隔离） · `device_id` · `client_op_id` · `reason`(默认 `version_mismatch`) · `base_version` · `local_patch` · `server_snapshot` · `resolution`(`local/remote/merged/discarded`) · `resolved_at`；索引 `(owner_id,resolved_at)`
+> 写入必须走独立短事务（`ConflictRepository.record_durable`）——409 会让外层 UoW 回滚，同事务写的冲突记录会跟着消失，重新变成"静默丢数据"。
+
+**`sync_devices`**：`device_key`(uniq) · `name` · `platform`(`web/electron/android/server`) · `user_id` · `last_cursor` · `last_pushed_at` · `last_seen_at`
+**`notifications`**：`user_id` · `level`(`info/warn/success`) · `title` · `body` · `source_type/source_id` · `read_at`；索引 `(user_id,read_at)`
+> 这是自动化 `notify` 动作的真实落点（修 TD-07 空转）。
+
+### 3.4 legacy 表（只读共存，M6 退役）
+
+`log_entries` · `subtasks` · `templates` · `workflow_rules` · `workflow_events`
+→ 一律**只复制不删除**（ADR-006）。旧路由 `logs/stats/templates/workflow` 仍读它们，M1 起逐个切到新表，M6 转只读归档并移出主库。
+
+## 四、旧数据桥接（0002_data_bridge）
+
+`log_entries` → 新模型字段映射：
+
+| 旧列 | 新落点 |
+| --- | --- |
+| `type` | `tasks.status` |
+| `duration_min` | `tasks.spent_min` + 一条 `time_entries(kind=manual)` |
+| `start_time` / `end_time` | `tasks.started_at` / `ended_at` |
+| `project`（字符串） | `projects.name` → `tasks.project_id`（不存在则建，重跑去重） |
+| `date` | `tasks.work_date`（NULL 时兜底为当前日期） |
+| `content` | `tasks.title`（空则 `（旧记录无标题）`，截断 300）+ `detail` |
+| `subtasks`（旧表） | **不迁移**（模型不同名，保留原表可对照） |
+
+桥接同时为每条搬运结果补写 `change_log`，且**可重跑**（先查存在再插，不产生重复项目）。
+实测结果（本机库）：3 条 `log_entries` → 3 `tasks` / 2 `projects` / 3 `change_log` / 1 `users(is_virtual)`，`PRAGMA quick_check` = ok。
+
+## 五、同步协议时序（ADR-004，M0-A 后端 + M0-C 前端已对齐）
+
+```
+客户端（离线）                         服务端
+  │ 用户操作 → 写 IndexedDB ops（client_op_id / ref_uuid / entity / op / payload）
+  │ 网络恢复，按实体批量 push（单批 ≤ 200 条）
+  ├─▶ POST /api/v1/sync/push
+  │     { ops:[{client_op_id, entity, op, entity_id|ref_uuid, client_uuid,
+  │             base_version, payload, minutes, kind}], device_id? }
+  │     Header: X-Device-Id（可选，也可放 body.device_id）
+  │     服务端**逐条独立事务**：
+  │       1) client_op_id 已存在于 change_log → status=duplicate，回发既有 entity_id/version（幂等）
+  │       2) base_version != 当前 version → 独立短事务写 sync_conflicts(owner_id,...) → status=conflict（**不算 failed**）
+  │       3) 字段不合法 / 未接入的实体 → status=failed + error.code(SYNC_OP_INVALID / SYNC_OP_INTERNAL)
+  │       4) 其余 → 业务写 + change_log 同事务提交 → status=applied
+  │ ◀── 200（**整批永远 200，绝不因为一条坏数据整体 4xx/5xx**）
+  │     { results:[{client_op_id,status,entity_id,version,error?,details?}],
+  │       applied, duplicates, conflicts, failures,
+  │       server_cursor, open_conflicts, server_time }
+  │ 客户端按结果结算：applied/duplicate 出队并把 ref_uuid → entity_id 回填；
+  │ conflict/failed **留在队列**等人在同步面板处理（重试/丢弃/以本地为准/用服务端）
+  │ GET /api/v1/sync/state → { server_cursor, open_conflicts, server_time }（游标对比）
+  │ GET /api/v1/sync/changes?since=<cursor>&size=
+  │ ◀── { changes:[...], next_cursor, has_more } → 本地按 entity_type upsert（回写缓存属 M1，TD-14）
+```
+
+不变式（任何一条被破坏都算缺陷，不是"小问题"）：
+
+1. 业务写与 `change_log` **同事务**——否则其它端增量拉取漏数据。
+2. 同一 `client_op_id` 重放 **结果相同**——否则断网重连后重复成堆。
+3. 版本不符 **既不覆盖也不丢弃**——必须留冲突并交给用户裁决。
+4. 删除产生**墓碑变更**（`op=delete`，tombstone，patch 只带摘要）——否则下游永远删不掉。
+5. 任何情况下**不得**因同步失败清空本地数据（需求 13）。
+6. `push` **逐条独立事务且整批不 4xx**——一条坏数据回退整批会让客户端重放进入死循环，
+   且会惩罚“诚实重发”；幂等靠不变式 2 保证，不靠拒绝整批。（M0-C 实现口径，路由因此不注入 `get_uow`）
+7. 前端**不得**因 HTTP 状态码（含 4xx）自动丢弃待处理操作——只能人推。旧实现已废除（D1）。
+
+## 六、数据保留与增长
+
+| 项 | 策略 | 状态 |
+| --- | --- | --- |
+| `change_log` | 保留全部 create/update；定期压缩为「每实体最新全量快照 + 未同步墓碑」，压缩前必须先落快照 | ⏳ M5（TD 已登记） |
+| `sync_conflicts` | 已解决保留 90 天 | ⏳ M5 |
+| `audit_logs` | 保留 180 天，越权/危险操作类不删 | ⏳ M4 |
+| 软删数据 | 30 天后可物理清理（回收站） | ⏳ M4 |
+| 附件/正文 | 不入 `change_log.patch`；正文只在实体表 | ✅ 约定 |

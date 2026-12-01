@@ -1,0 +1,110 @@
+"""身份与组织：表先就位，真实登录在 M4 启用（ADR-007）。"""
+import enum
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+    false,
+    text,
+    true,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.models.base import Base, TimestampMixin
+
+
+class Role(str, enum.Enum):
+    MEMBER = "member"
+    LEADER = "leader"
+    BOSS = "boss"
+    ADMIN = "admin"
+    SUPER_ADMIN = "super_admin"
+
+
+class Visibility(str, enum.Enum):
+    PRIVATE = "private"
+    GROUP = "group"
+    PUBLIC = "public"
+
+
+# 角色 → 数据范围（组长/老板/管理员的可见边界，M4 在查询层落地）
+DATA_SCOPE = {
+    Role.MEMBER.value: "self",
+    Role.LEADER.value: "group",
+    Role.BOSS.value: "all",
+    Role.ADMIN.value: "all",
+    Role.SUPER_ADMIN.value: "all",
+}
+
+
+class User(Base, TimestampMixin):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"))
+    email: Mapped[Optional[str]] = mapped_column(String(160))
+    phone: Mapped[Optional[str]] = mapped_column(String(32))
+    password_hash: Mapped[Optional[str]] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(
+        String(24), default=Role.MEMBER.value, server_default=text("'member'"), index=True
+    )
+    job_title: Mapped[Optional[str]] = mapped_column(String(64))
+    primary_group_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("groups.id", ondelete="SET NULL"), index=True
+    )
+    avatar: Mapped[Optional[str]] = mapped_column(String(32))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # 本地单用户占位账号：M0/M1 阶段数据都归属它，M4 换真实登录
+    is_virtual: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+
+class Group(Base, TimestampMixin):
+    __tablename__ = "groups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    code: Mapped[Optional[str]] = mapped_column(String(32), unique=True)
+    leader_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    description: Mapped[Optional[str]] = mapped_column(String(300))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+
+
+class GroupMember(Base, TimestampMixin):
+    __tablename__ = "group_members"
+    __table_args__ = (UniqueConstraint("group_id", "user_id", name="uq_group_member"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role_in_group: Mapped[str] = mapped_column(
+        String(24), default=Role.MEMBER.value, server_default=text("'member'")
+    )
+
+
+class AuditLog(Base, TimestampMixin):
+    """审计：越权尝试、危险操作、本地文件打开动作都留痕。"""
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    actor_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    actor_name: Mapped[Optional[str]] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(64), index=True)
+    target_type: Mapped[Optional[str]] = mapped_column(String(32))
+    target_id: Mapped[Optional[str]] = mapped_column(String(64))
+    result: Mapped[str] = mapped_column(
+        String(16), default="ok", server_default=text("'ok'")
+    )  # ok / denied / error
+    # 必须脱敏：不存正文、不存完整本地路径
+    detail: Mapped[Optional[str]] = mapped_column(String(500))
+    ip: Mapped[Optional[str]] = mapped_column(String(45))

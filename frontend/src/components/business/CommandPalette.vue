@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { useLogs } from '@/composables/useLogs'
 import { useTheme } from '@/composables/useTheme'
 import { useToastStore } from '@/stores/toast'
-import { openReport, PALETTE_OPEN_EVENT } from '@/utils/fx'
+import { openReport, openSyncPanel, PALETTE_OPEN_EVENT } from '@/utils/fx'
 
 interface Command {
   id: string
@@ -26,9 +26,9 @@ const active = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
 
 const commands = computed<Command[]>(() => [
-  { id: 'nav-home', label: '前往：今日工作流', hint: '导航', icon: '▦', run: () => go('/') },
-  { id: 'nav-logs', label: '前往：工作记录', hint: '导航', icon: '☰', run: () => go('/logs') },
-  { id: 'nav-ai', label: '前往：AI 助手', hint: '导航', icon: '✦', run: () => go('/ai') },
+  { id: 'nav-home', label: '前往：工作总览', hint: '导航', icon: '▦', run: () => go('/overview') },
+  { id: 'nav-tasks', label: '前往：今日任务', hint: '导航', icon: '☑', run: () => go('/tasks/today') },
+  { id: 'nav-ai', label: '前往：AI 工作助手', hint: '导航', icon: '✦', run: () => go('/assistant') },
   {
     id: 'nav-automation',
     label: '前往：自动化规则',
@@ -36,7 +36,8 @@ const commands = computed<Command[]>(() => [
     icon: '⚡',
     run: () => go('/automation'),
   },
-  { id: 'nav-settings', label: '前往：设置', hint: '导航', icon: '⚙', run: () => go('/settings') },
+  { id: 'nav-settings', label: '前往：设置中心', hint: '导航', icon: '⚙', run: () => go('/settings') },
+  { id: 'sync', label: '打开：同步状态与离线队列', hint: '数据', icon: '⟲', run: () => openSyncPanel() },
   {
     id: 'theme',
     label: `切换为${theme.value === 'dark' ? '亮色' : '暗色'}主题`,

@@ -2,6 +2,20 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
+## Unreleased（M0 地基，尚未 bump 版本，暂定下一版 v0.6.0）
+
+> M0 拆为 M0-A（后端）/ M0-B（质量与 CI）/ M0-C（前端），执行顺序按用户拍板为 A → C → B。
+> 详录：[docs/iterations/M0.md](docs/iterations/M0.md)（M0-A）、[docs/iterations/M0-C.md](docs/iterations/M0-C.md)（M0-C）。
+
+- **后端地基（M0-A）**：SQLAlchemy 2 + Alembic 基线（`0001_baseline` / `0002_data_bridge` 旧数据桥接，旧表不删）、单 Engine + WAL + `session_scope` / `UnitOfWork`、统一 `ApiResponse[T]` 包裹与 `{DOMAIN}_{REASON}` 错误码、`/tasks` 新规范路由（游标分页 / 幂等 / 乐观锁 / 软删与恢复 / focus 工时）
+- **同步协议 v2**：`change_log` 作为唯一事实流（自增 id 即游标）、`client_op_id` 幂等、`client_uuid` 离线映射、`base_version` 乐观锁、409 冲突在**独立短事务**落 `sync_conflicts`（外层回滚也不丢）
+- **批量补传接口（M0-C）**：`POST /sync/push`（变更集批量，**逐条独立事务**，坏数据不连累整批，整批永远 200 并逐条给 `applied/duplicate/conflict/failed + details`）、`GET /sync/state`（`server_cursor / open_conflicts / server_time`）
+- **离线队列重写（M0-C，需求 13 的关键闭环）**：IndexedDB 升级到 v2（`ops` 变更集 + `meta` 游标，**旧队列无损迁移**）；前端不再「重放 HTTP + 4xx 丢弃」，改为状态机批量补传，失败与冲突**留在队列等人处理**；同步自身请求标 `__noQueue` 避免自指排队；退避不拦手动“立即同步”
+- **六板块 IA（M0-C，ADR-015）**：`src/config/nav.ts` 作为导航单一来源，同时驱动侧栏分组、路由生成与命令面板；未就绪页统一挂占位页并标里程碑；`/` → `/overview`，旧路径 `/logs` → `/tasks/today`、`/ai` → `/assistant` 重定向不砍
+- **同步状态面板**：`SyncPanel.vue` + 侧栏/顶栏入口（带待处理角标），展示连接态、本机/服务端游标、待同步 / 失败 / 冲突，逐条可重试 / 丢弃 / 以本地为准 / 用服务端
+- **回归与验证**：`scripts/smoke_api.py` 29 → **41 项断言**（新增批量 push 分桶、部分失败不回滚整批、整批重发幂等、`/sync/state`）；前端 type-check / lint / build 全绿；浏览器实跑断网 50 条 → 刷新不丢 → 恢复后自动补传 → 服务端 50 条无重复
+- **仓库卫生（TD-09，用户拍板 1-A）**：`backend/data/*.db` 移出 Git 跟踪（`.gitignore` 取消注释 + `git rm --cached`，仅留 `.gitkeep`）；**不清 Git 历史**，历史提交与远端仍含旧库文件，彻底清洗需单独授权
+
 ## v0.5.0（当前 · W4 工作流引擎 + Docker 一键部署）
 
 - **工作流规则引擎（自动化）**：触发器（记录创建 / 记录更新 / 状态流转 / 计时结束 / 专注写入）→ 条件（状态、优先级、标题包含、项目包含、标签、最小专注时长，多条 AND）→ 动作（设置状态、设置优先级、添加标签、添加子任务、创建新记录、发送提醒）

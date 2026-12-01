@@ -1,0 +1,55 @@
+"""Unit of Work：一个用例 = 一个事务，仓储共享同一会话。
+
+用法（路由依赖）：
+    @router.post("")
+    def create(payload: X, uow: UnitOfWork = Depends(get_uow)):
+        ...   # 正常返回即 commit，抛异常即 rollback
+"""
+from types import TracebackType
+from typing import Optional, Type
+
+from sqlalchemy.orm import Session
+
+from app.db.engine import new_session
+from app.repositories.changelog_repo import ChangeLogRepository
+from app.repositories.conflict_repo import ConflictRepository
+from app.repositories.project_repo import ProjectRepository
+from app.repositories.task_repo import TaskRepository
+
+
+class UnitOfWork:
+    def __init__(self, session: Optional[Session] = None) -> None:
+        self._external = session is not None
+        self.session: Session = session or new_session()
+        self.tasks = TaskRepository(self.session)
+        self.projects = ProjectRepository(self.session)
+        self.changes = ChangeLogRepository(self.session)
+        self.conflicts = ConflictRepository(self.session)
+
+    def commit(self) -> None:
+        self.session.commit()
+
+    def rollback(self) -> None:
+        self.session.rollback()
+
+    def close(self) -> None:
+        if not self._external:
+            self.session.close()
+
+    def __enter__(self) -> "UnitOfWork":
+        return self
+
+    def __exit__(
+        self,
+        exc_type: Optional[Type[BaseException]],
+        exc: Optional[BaseException],
+        tb: Optional[TracebackType],
+    ) -> bool:
+        try:
+            if exc_type is None:
+                self.commit()
+            else:
+                self.rollback()
+        finally:
+            self.close()
+        return False  # 不吞异常，交给上层错误处理器

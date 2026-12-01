@@ -1,4 +1,12 @@
 import axios from 'axios'
+import type { InternalAxiosRequestConfig } from 'axios'
+
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    /** 同步自身的请求不进离线队列，避免「把同步请求排队再触发同步」的自指循环。 */
+    __noQueue?: boolean
+  }
+}
 
 /** Electron 渲染进程：直连本机后端，后端未起时产生网络层失败以触发离线队列。 */
 const IS_ELECTRON = typeof navigator !== 'undefined' && navigator.userAgent.includes('Electron')
@@ -18,16 +26,34 @@ export function isQueuedError(err: unknown): boolean {
   return Boolean((err as { queued?: boolean } | null)?.queued)
 }
 
+/** 每个安装一个稳定设备号：服务端据此区分写入来源（sync_devices / change_log.device_id）。 */
+let deviceId = ''
+
+export function getDeviceId(): string {
+  return deviceId
+}
+
+export function setDeviceId(id: string): void {
+  deviceId = id
+}
+
+client.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  if (deviceId) config.headers.set('X-Device-Id', deviceId)
+  return config
+})
+
 client.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const detail = error?.response?.data?.detail
-    error.message = typeof detail === 'string' ? detail : (error.message ?? '网络请求失败')
+    // 新接口给 error.code，旧接口给 detail；优先展示服务端原因，别让离线提示盖住真实错误
+    const data = error?.response?.data
+    const serverMsg = typeof data?.detail === 'string' ? data.detail : data?.error?.message
+    error.message = typeof serverMsg === 'string' ? serverMsg : (error.message ?? '网络请求失败')
 
     const method = String(error.config?.method ?? '').toLowerCase()
     const url = String(error.config?.url ?? '')
-    if (!error.response && MUTATIONS.has(method) && url.startsWith('/')) {
-      // 网络层失败（离线 / 后端未启动）：写操作进入离线队列，联网后自动重放
+    if (!error.response && MUTATIONS.has(method) && url.startsWith('/') && !error.config?.__noQueue) {
+      // 网络层失败（离线 / 后端未启动）：记成变更集入队，联网后整批补传（ADR-004）
       try {
         const [{ useOfflineStore }, { useToastStore }] = await Promise.all([
           import('@/stores/offline'),
@@ -41,9 +67,9 @@ client.interceptors.response.use(
             data = undefined
           }
         }
-        await useOfflineStore().enqueue(method, url, data)
+        await useOfflineStore().enqueueRequest(method, url, data)
         error.queued = true
-        useToastStore().push('网络不可用：已存入离线队列，联网后自动同步', 'info')
+        useToastStore().push('网络不可用：操作已存入本地队列，联网后自动补传（不会丢）', 'info')
       } catch {
         /* pinia 未就绪或本地存储不可用时保持原错误 */
       }
