@@ -5,8 +5,8 @@
    ========================================================= */
 
 :root {
-  --font-sans: 'Inter', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei',
-    system-ui, sans-serif;
+  --font-sans:
+    'Inter', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 
   /* 圆角体系 */
   --radius-sm: 12px;

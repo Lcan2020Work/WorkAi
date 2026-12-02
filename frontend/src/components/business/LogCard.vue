@@ -82,11 +82,7 @@ function submitSub() {
       </div>
 
       <div v-if="log.subtasks.length || expanded" class="mt-3 subtask-box">
-        <button
-          class="subtask-toggle"
-          type="button"
-          @click="expanded = !expanded"
-        >
+        <button class="subtask-toggle" type="button" @click="expanded = !expanded">
           <span class="subtask-caret" :class="{ open: expanded }">▸</span>
           子任务 {{ doneCount }}/{{ log.subtasks.length }}
         </button>

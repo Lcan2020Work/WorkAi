@@ -52,7 +52,10 @@ function openDb(): Promise<IDBDatabase> {
         const db = req.result
         const tx = req.transaction
         if (!db.objectStoreNames.contains(STORE_OPS)) {
-          db.createObjectStore(STORE_OPS, { keyPath: 'client_op_id' }).createIndex('by_state', 'state')
+          db.createObjectStore(STORE_OPS, { keyPath: 'client_op_id' }).createIndex(
+            'by_state',
+            'state',
+          )
         }
         if (!db.objectStoreNames.contains(STORE_META)) {
           db.createObjectStore(STORE_META, { keyPath: 'key' })
@@ -80,14 +83,20 @@ function openDb(): Promise<IDBDatabase> {
   return dbPromise
 }
 
-function tx(store: string, mode: IDBTransactionMode): Promise<{ store: IDBObjectStore; done: Promise<void> }> {
+function tx(
+  store: string,
+  mode: IDBTransactionMode,
+): Promise<{ store: IDBObjectStore; done: Promise<void> }> {
   return openDb().then((db) => {
     const t = db.transaction(store, mode)
-    return { store: t.objectStore(store), done: new Promise<void>((res, rej) => {
-      t.oncomplete = () => res()
-      t.onerror = () => rej(t.error)
-      t.onabort = () => rej(t.error)
-    }) }
+    return {
+      store: t.objectStore(store),
+      done: new Promise<void>((res, rej) => {
+        t.oncomplete = () => res()
+        t.onerror = () => rej(t.error)
+        t.onabort = () => rej(t.error)
+      }),
+    }
   })
 }
 

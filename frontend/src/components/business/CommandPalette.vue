@@ -7,6 +7,7 @@ import { useTheme } from '@/composables/useTheme'
 import { NAV_SECTIONS, type NavItem } from '@/config/nav'
 import { useToastStore } from '@/stores/toast'
 import { openReport, openSyncPanel, PALETTE_OPEN_EVENT } from '@/utils/fx'
+import { modalEnter, modalLeave } from '@/utils/motion'
 
 interface Command {
   id: string
@@ -96,8 +97,20 @@ const commands = computed<Command[]>(() => [
     icon: '◐',
     run: () => setTheme(theme.value === 'dark' ? 'light' : 'dark'),
   },
-  { id: 'report-day', label: '生成今日工作报告', hint: 'AI', icon: '✍', run: () => openReport('day') },
-  { id: 'report-week', label: '生成本周工作报告', hint: 'AI', icon: '✍', run: () => openReport('week') },
+  {
+    id: 'report-day',
+    label: '生成今日工作报告',
+    hint: 'AI',
+    icon: '✍',
+    run: () => openReport('day'),
+  },
+  {
+    id: 'report-week',
+    label: '生成本周工作报告',
+    hint: 'AI',
+    icon: '✍',
+    run: () => openReport('week'),
+  },
   {
     id: 'refresh',
     label: '刷新今日数据',
@@ -114,7 +127,9 @@ const commands = computed<Command[]>(() => [
     hint: '模板',
     icon: '↻',
     run: () => {
-      void runTemplates().then((n) => toast.push(n ? `已生成 ${n} 条重复任务` : '今日重复任务已存在', 'info'))
+      void runTemplates().then((n) =>
+        toast.push(n ? `已生成 ${n} 条重复任务` : '今日重复任务已存在', 'info'),
+      )
     },
   },
 ])
@@ -188,30 +203,32 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="open" class="modal-mask palette-mask" @click.self="close">
-    <div class="palette glass-3" role="dialog" aria-label="命令面板">
-      <input
-        ref="inputEl"
-        v-model="query"
-        class="palette-input"
-        placeholder="输入命令或目的地…"
-        @keydown="onInputKeydown"
-      />
-      <ul class="palette-list m-0">
-        <li
-          v-for="(cmd, i) in filtered"
-          :key="cmd.id"
-          :class="['palette-item', i === active ? 'active' : '']"
-          @click="runCommand(cmd)"
-          @mouseenter="active = i"
-        >
-          <span class="palette-icon" aria-hidden="true">{{ cmd.icon }}</span>
-          <span class="flex-1 truncate">{{ cmd.label }}</span>
-          <span class="palette-hint">{{ cmd.hint }}</span>
-        </li>
-        <li v-if="!filtered.length" class="palette-empty">没有匹配的命令</li>
-      </ul>
-      <div class="palette-foot">Ctrl + K 开关 · ↑ ↓ 选择 · Enter 执行 · Esc 关闭</div>
+  <Transition :css="false" appear @enter="modalEnter" @leave="modalLeave">
+    <div v-if="open" class="modal-mask palette-mask" @click.self="close">
+      <div class="palette glass-3" role="dialog" aria-label="命令面板">
+        <input
+          ref="inputEl"
+          v-model="query"
+          class="palette-input"
+          placeholder="输入命令或目的地…"
+          @keydown="onInputKeydown"
+        />
+        <ul class="palette-list m-0">
+          <li
+            v-for="(cmd, i) in filtered"
+            :key="cmd.id"
+            :class="['palette-item', i === active ? 'active' : '']"
+            @click="runCommand(cmd)"
+            @mouseenter="active = i"
+          >
+            <span class="palette-icon" aria-hidden="true">{{ cmd.icon }}</span>
+            <span class="flex-1 truncate">{{ cmd.label }}</span>
+            <span class="palette-hint">{{ cmd.hint }}</span>
+          </li>
+          <li v-if="!filtered.length" class="palette-empty">没有匹配的命令</li>
+        </ul>
+        <div class="palette-foot">Ctrl + K 开关 · ↑ ↓ 选择 · Enter 执行 · Esc 关闭</div>
+      </div>
     </div>
-  </div>
+  </Transition>
 </template>

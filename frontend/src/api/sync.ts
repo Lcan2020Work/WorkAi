@@ -16,7 +16,11 @@ export function pushOps(ops: PushOp[], deviceId?: string): Promise<PushResult> {
     .post<Envelope<PushResult>>(
       '/sync/push',
       { ops, device_id: deviceId },
-      { __noQueue: true, timeout: 60000, headers: deviceId ? { 'X-Device-Id': deviceId } : undefined },
+      {
+        __noQueue: true,
+        timeout: 60000,
+        headers: deviceId ? { 'X-Device-Id': deviceId } : undefined,
+      },
     )
     .then((r) => r.data.data)
 }

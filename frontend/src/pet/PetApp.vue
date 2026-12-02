@@ -48,7 +48,11 @@ async function refreshStats(greet = false) {
     const done = data.by_type?.done ?? 0
     const focus = data.focus_min ?? 0
     if (greet) {
-      say(done ? `今天已完成 ${done} 件事，专注 ${focus} 分钟，继续保持！` : '新的一天，从一条快速记录开始吧～')
+      say(
+        done
+          ? `今天已完成 ${done} 件事，专注 ${focus} 分钟，继续保持！`
+          : '新的一天，从一条快速记录开始吧～',
+      )
     } else {
       say(`今日进度：完成 ${done} · 共 ${data.total ?? 0} 条 · 专注 ${focus}m`)
     }
@@ -132,7 +136,9 @@ onBeforeUnmount(() => {
       <button type="button" @click="act('open-main')">🖥️ 打开主界面</button>
       <button type="button" @click="act('refresh')">🔄 刷新今日进度</button>
       <button v-if="isDesktop" type="button" @click="act('hide-pet')">👻 隐藏精灵</button>
-      <button v-if="isDesktop" type="button" class="danger" @click="act('quit')">✕ 退出桌面精灵</button>
+      <button v-if="isDesktop" type="button" class="danger" @click="act('quit')">
+        ✕ 退出桌面精灵
+      </button>
     </div>
 
     <div

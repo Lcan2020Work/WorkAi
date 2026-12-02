@@ -47,7 +47,12 @@ export const NAV_SECTIONS: NavSection[] = [
         label: '项目管理',
         milestone: 'M1',
         icon: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z',
-        planned: ['项目 CRUD 与归档', '任务归属聚合 / 进度与投入时长', '目录绑定 + 一键打开项目目录', '关联资料与知识计数'],
+        planned: [
+          '项目 CRUD 与归档',
+          '任务归属聚合 / 进度与投入时长',
+          '目录绑定 + 一键打开项目目录',
+          '关联资料与知识计数',
+        ],
       },
       {
         to: '/schedule',
@@ -61,7 +66,11 @@ export const NAV_SECTIONS: NavSection[] = [
         label: '工作成果',
         milestone: 'M1',
         icon: 'M12 3l2.6 5.5 6 .8-4.4 4.1 1.1 6-5.3-2.9L6.7 19.4l1.1-6L3.4 9.3l6-.8L12 3z',
-        planned: ['汇报 / 资料 / 内容 / 客户 / 沉淀 五类成果', '由各功能统一投递事件驱动更新（需求 10）', '按周月汇总并可导出为周报素材'],
+        planned: [
+          '汇报 / 资料 / 内容 / 客户 / 沉淀 五类成果',
+          '由各功能统一投递事件驱动更新（需求 10）',
+          '按周月汇总并可导出为周报素材',
+        ],
       },
     ],
   },
@@ -88,14 +97,21 @@ export const NAV_SECTIONS: NavSection[] = [
         label: '文件管理',
         milestone: 'M2',
         icon: 'M6 3h7l4 4v14H6zM13 3v4h4',
-        planned: ['目录白名单授权（PathGuard）', '目录树浏览 + 打开目录 / 定位文件', 'Pin 常用目录、最近打开'],
+        planned: [
+          '目录白名单授权（PathGuard）',
+          '目录树浏览 + 打开目录 / 定位文件',
+          'Pin 常用目录、最近打开',
+        ],
       },
       {
         to: '/search',
         label: '全局搜索',
         action: 'palette',
         icon: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2',
-        planned: ['跨任务 / 资料 / 知识库 / 复盘 / 文件名统一搜索（FTS5）', '当前已可用：Ctrl+K 命令面板'],
+        planned: [
+          '跨任务 / 资料 / 知识库 / 复盘 / 文件名统一搜索（FTS5）',
+          '当前已可用：Ctrl+K 命令面板',
+        ],
       },
     ],
   },
@@ -108,7 +124,11 @@ export const NAV_SECTIONS: NavSection[] = [
         label: '每日复盘',
         milestone: 'M3',
         icon: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h5',
-        planned: ['自动拉取当天任务 / 成果 / 专注时长生成草稿', '做对了 / 待改进 / 明日计划 / 一句话', '隐私分级：private 复盘组长不可见（SECURITY §三）'],
+        planned: [
+          '自动拉取当天任务 / 成果 / 专注时长生成草稿',
+          '做对了 / 待改进 / 明日计划 / 一句话',
+          '隐私分级：private 复盘组长不可见（SECURITY §三）',
+        ],
       },
       {
         to: '/reports',
@@ -123,7 +143,10 @@ export const NAV_SECTIONS: NavSection[] = [
         label: '个人知识库',
         milestone: 'M3',
         icon: 'M4 5a2 2 0 0 1 2-2h5v18H6a2 2 0 0 1-2-2V5zM16 3h4v18h-4zM11 3v18',
-        planned: ['Markdown 编辑 + 分类树 + 版本历史', '发布短链与阅览 / 下载 / 分享计数（需求 10）'],
+        planned: [
+          'Markdown 编辑 + 分类树 + 版本历史',
+          '发布短链与阅览 / 下载 / 分享计数（需求 10）',
+        ],
       },
       {
         to: '/experience',
@@ -155,7 +178,11 @@ export const NAV_SECTIONS: NavSection[] = [
         label: '数据管理',
         milestone: 'M1',
         icon: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
-        planned: ['导出 / 导入（JSON、CSV）', '手动备份 + 快照列表 + 一键恢复（需求 13）', '同步状态与冲突人工处理、存储占用分析'],
+        planned: [
+          '导出 / 导入（JSON、CSV）',
+          '手动备份 + 快照列表 + 一键恢复（需求 13）',
+          '同步状态与冲突人工处理、存储占用分析',
+        ],
       },
       {
         to: '/settings',
@@ -174,7 +201,11 @@ export const NAV_SECTIONS: NavSection[] = [
         label: '我的档案与偏好',
         milestone: 'M4',
         icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c0-3.6 3.6-6 8-6s8 2.4 8 6',
-        planned: ['档案（头像 / 职位 / 所在组）', '偏好（默认首屏、卡片排序、提醒时段）', '我的成就与用量'],
+        planned: [
+          '档案（头像 / 职位 / 所在组）',
+          '偏好（默认首屏、卡片排序、提醒时段）',
+          '我的成就与用量',
+        ],
       },
       {
         to: '/me/sync',

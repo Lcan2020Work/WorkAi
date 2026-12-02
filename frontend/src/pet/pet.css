@@ -14,12 +14,7 @@ body.pet-body {
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
-  font-family:
-    'Inter',
-    'PingFang SC',
-    'Microsoft YaHei',
-    system-ui,
-    sans-serif;
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
 
 #pet {

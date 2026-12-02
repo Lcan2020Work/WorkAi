@@ -30,9 +30,10 @@ function onDrop(type: LogType) {
 <template>
   <div class="kanban-grid">
     <div
-      v-for="col in columns"
+      v-for="(col, ci) in columns"
       :key="col.type"
-      :class="['kanban-col', overCol === col.type ? 'drag-over' : '']"
+      :class="['kanban-col', 'stagger-in', overCol === col.type ? 'drag-over' : '']"
+      :style="{ '--i': ci }"
       @dragover.prevent="overCol = col.type"
       @dragleave="overCol = overCol === col.type ? null : overCol"
       @drop.prevent="onDrop(col.type)"
@@ -47,9 +48,10 @@ function onDrop(type: LogType) {
 
       <div class="kanban-body">
         <div
-          v-for="log in col.items"
+          v-for="(log, i) in col.items"
           :key="log.id"
-          class="kanban-card glass-2"
+          class="kanban-card glass-2 stagger-in"
+          :style="{ '--i': Math.min(i + 1, 8) }"
           draggable="true"
           @dragstart="dragId = log.id"
           @dragend="dragId = null"
@@ -63,7 +65,9 @@ function onDrop(type: LogType) {
             >
               {{ PRIORITY_META[log.priority as Priority].icon }}
             </span>
-            <span class="min-w-0 flex-1 text-[13px] font-semibold leading-snug">{{ log.title }}</span>
+            <span class="min-w-0 flex-1 text-[13px] font-semibold leading-snug">{{
+              log.title
+            }}</span>
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-1.5">
             <span v-for="tag in log.tags.slice(0, 2)" :key="tag" class="tag-chip"># {{ tag }}</span>

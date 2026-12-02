@@ -2,19 +2,10 @@
 import type { LogType, Priority } from './log'
 
 export type TriggerType =
-  | 'log_created'
-  | 'log_updated'
-  | 'type_changed'
-  | 'timer_stopped'
-  | 'focus_added'
+  'log_created' | 'log_updated' | 'type_changed' | 'timer_stopped' | 'focus_added'
 
 export type ActionKind =
-  | 'set_type'
-  | 'set_priority'
-  | 'add_tag'
-  | 'add_subtask'
-  | 'create_log'
-  | 'notify'
+  'set_type' | 'set_priority' | 'add_tag' | 'add_subtask' | 'create_log' | 'notify'
 
 /** 条件之间为 AND 关系，留空表示不限制。 */
 export interface RuleConditions {

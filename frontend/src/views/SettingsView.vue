@@ -10,10 +10,19 @@ import type { ThemeMode } from '@/stores/theme'
 import type { LogType, Recur, Template } from '@/types/log'
 import { LOG_TYPES } from '@/types/log'
 import { LOG_TYPE_META } from '@/utils/logMeta'
+import { getFxTierSetting, setFxTier, type FxTierSetting } from '@/utils/motion'
 
 const { theme, setTheme } = useTheme()
-const { stats, refresh, templates, refreshTemplates, addTemplate, setTemplateActive, removeTemplate, runTemplates } =
-  useLogs()
+const {
+  stats,
+  refresh,
+  templates,
+  refreshTemplates,
+  addTemplate,
+  setTemplateActive,
+  removeTemplate,
+  runTemplates,
+} = useLogs()
 const toast = useToastStore()
 
 onMounted(() => {
@@ -25,6 +34,21 @@ const themeOptions: { value: ThemeMode; label: string }[] = [
   { value: 'dark', label: '暗色（主视觉）' },
   { value: 'light', label: '亮色' },
 ]
+
+/* 特效等级：自动按设备性能/系统减弱动效判级，手动覆盖存 localStorage */
+const fxSetting = ref<FxTierSetting>(getFxTierSetting())
+const fxOptions: { value: FxTierSetting; label: string }[] = [
+  { value: 'auto', label: '自动' },
+  { value: 'full', label: '全特效' },
+  { value: 'lite', label: '轻量' },
+  { value: 'off', label: '关闭' },
+]
+
+function onFxChange(v: FxTierSetting) {
+  fxSetting.value = v
+  setFxTier(v)
+  toast.push('特效等级已切换：背景即时生效，其余特效下次进入页面生效', 'info')
+}
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 
@@ -122,6 +146,15 @@ async function onRun() {
     </GlassCard>
 
     <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 2">
+      <h3 class="mt-0 text-base font-semibold">视觉特效</h3>
+      <p class="settings-desc">
+        全特效：粒子星云背景 + GSAP 动画 + 图表动效；轻量：保留动画编排，背景回落 CSS 极光；
+        关闭：静止界面。自动模式按设备性能与系统「减弱动态效果」设置判级。
+      </p>
+      <Segmented :model-value="fxSetting" :options="fxOptions" @update:model-value="onFxChange" />
+    </GlassCard>
+
+    <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 3">
       <div class="mb-4 flex items-center justify-between">
         <h3 class="m-0 text-base font-semibold">重复任务模板</h3>
         <button class="btn-glow btn-ghost btn-sm" type="button" @click="onRun">
@@ -135,7 +168,12 @@ async function onRun() {
       <div class="mb-5 grid gap-4 md:grid-cols-[1.4fr_auto_auto_auto]">
         <div>
           <label class="field-label" for="tpl-title">模板标题</label>
-          <input id="tpl-title" v-model="tplTitle" class="field-input" placeholder="例如：每日站会" />
+          <input
+            id="tpl-title"
+            v-model="tplTitle"
+            class="field-input"
+            placeholder="例如：每日站会"
+          />
         </div>
         <div>
           <span class="field-label">重复规则</span>
@@ -181,15 +219,15 @@ async function onRun() {
       </div>
     </GlassCard>
 
-    <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 3">
+    <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 4">
       <h3 class="mt-0 text-base font-semibold">关于</h3>
       <p class="settings-desc">
         WorkAi v0.6.0 · Vue 3 + Vite + TypeScript + Tailwind CSS v4 / FastAPI + SQLite。
         已内置：计时与专注统计、优先级与截止日、标签与链接、子任务、看板拖拽、时间轴、
-        重复任务模板、自动化规则引擎（触发器 → 条件 → 动作，支持试运行与运行历史）、
-        AI 简报 / 建议 / 报告、命令面板（Ctrl+K）、PWA 安装与离线同步队列、
-        Android（Capacitor）、桌面精灵（Electron）与 Docker 一键部署。
-        版本历史见 CHANGELOG.md，迭代流程见 docs/RELEASE.md，部署运维见 docs/DEPLOYMENT.md。
+        重复任务模板、自动化规则引擎（触发器 → 条件 → 动作，支持试运行与运行历史）、 AI 简报 / 建议
+        / 报告、命令面板（Ctrl+K）、PWA 安装与离线同步队列、
+        Android（Capacitor）、桌面精灵（Electron）与 Docker 一键部署。 版本历史见
+        CHANGELOG.md，迭代流程见 docs/RELEASE.md，部署运维见 docs/DEPLOYMENT.md。
       </p>
     </GlassCard>
   </div>

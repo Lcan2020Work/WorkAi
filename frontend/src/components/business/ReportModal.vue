@@ -7,6 +7,7 @@ import Skeleton from '@/components/ui/Skeleton.vue'
 import { fetchReport } from '@/api/ai'
 import type { ChatSource } from '@/types/chat'
 import { REPORT_OPEN_EVENT } from '@/utils/fx'
+import { modalEnter, modalLeave } from '@/utils/motion'
 import { speak, stopSpeaking } from '@/utils/speech'
 import { useToastStore } from '@/stores/toast'
 
@@ -38,7 +39,10 @@ function render(md: string) {
     .split('\n')
     .filter((l) => l.trim())
     .map((raw) => {
-      const text = raw.trim().replace(/^#+\s*/, '').replace(/^[-*]\s*/, '')
+      const text = raw
+        .trim()
+        .replace(/^#+\s*/, '')
+        .replace(/^[-*]\s*/, '')
       const parts: ReportPart[] = []
       let last = 0
       for (const m of text.matchAll(/\*\*(.+?)\*\*/g)) {
@@ -49,7 +53,11 @@ function render(md: string) {
       }
       if (last < text.length) parts.push({ text: text.slice(last), strong: false })
       const trimmed = raw.trim()
-      const kind = trimmed.startsWith('#') ? 'h' : trimmed.startsWith('-') || trimmed.startsWith('*') ? 'li' : 'p'
+      const kind = trimmed.startsWith('#')
+        ? 'h'
+        : trimmed.startsWith('-') || trimmed.startsWith('*')
+          ? 'li'
+          : 'p'
       return { kind, parts }
     })
 }
@@ -106,50 +114,56 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="open" class="modal-mask" @click.self="close">
-    <GlassCard :level="3" class="report-modal flex flex-col p-6">
-      <div class="mb-4 flex items-center gap-3">
-        <h3 class="m-0 flex-1 text-base font-semibold">
-          AI 工作报告 · {{ range === 'day' ? '今日' : '本周' }}
-        </h3>
-        <span v-if="source" class="proj-chip">{{ source === 'model' ? '模型生成' : '本地规则' }}</span>
-        <div class="segmented">
-          <button
-            v-for="r in (['day', 'week'] as Range[])"
-            :key="r"
-            type="button"
-            :class="{ active: range === r }"
-            @click="switchRange(r)"
-          >
-            {{ r === 'day' ? '日报' : '周报' }}
+  <Transition :css="false" appear @enter="modalEnter" @leave="modalLeave">
+    <div v-if="open" class="modal-mask" @click.self="close">
+      <GlassCard :level="3" class="report-modal flex flex-col p-6">
+        <div class="mb-4 flex items-center gap-3">
+          <h3 class="m-0 flex-1 text-base font-semibold">
+            AI 工作报告 · {{ range === 'day' ? '今日' : '本周' }}
+          </h3>
+          <span v-if="source" class="proj-chip">{{
+            source === 'model' ? '模型生成' : '本地规则'
+          }}</span>
+          <div class="segmented">
+            <button
+              v-for="r in ['day', 'week'] as Range[]"
+              :key="r"
+              type="button"
+              :class="{ active: range === r }"
+              @click="switchRange(r)"
+            >
+              {{ r === 'day' ? '日报' : '周报' }}
+            </button>
+          </div>
+          <button class="btn-glow btn-ghost btn-sm" type="button" @click="close">关闭</button>
+        </div>
+
+        <div class="report-body flex-1">
+          <Skeleton v-if="loading" height="200px" />
+          <div v-else class="flex flex-col gap-2">
+            <p
+              v-for="(line, i) in lines"
+              :key="i"
+              :class="['report-line m-0', `report-${line.kind}`]"
+            >
+              <template v-for="(part, j) in line.parts" :key="j">
+                <strong v-if="part.strong">{{ part.text }}</strong>
+                <template v-else>{{ part.text }}</template>
+              </template>
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-4 flex gap-3">
+          <GlowButton class="flex-1" type="button" :loading="loading" @click="load">
+            重新生成
+          </GlowButton>
+          <button class="btn-glow btn-ghost btn-sm" type="button" @click="copy">
+            复制 Markdown
           </button>
+          <button class="btn-glow btn-ghost btn-sm" type="button" @click="readAloud">朗读</button>
         </div>
-        <button class="btn-glow btn-ghost btn-sm" type="button" @click="close">关闭</button>
-      </div>
-
-      <div class="report-body flex-1">
-        <Skeleton v-if="loading" height="200px" />
-        <div v-else class="flex flex-col gap-2">
-          <p
-            v-for="(line, i) in lines"
-            :key="i"
-            :class="['report-line m-0', `report-${line.kind}`]"
-          >
-            <template v-for="(part, j) in line.parts" :key="j">
-              <strong v-if="part.strong">{{ part.text }}</strong>
-              <template v-else>{{ part.text }}</template>
-            </template>
-          </p>
-        </div>
-      </div>
-
-      <div class="mt-4 flex gap-3">
-        <GlowButton class="flex-1" type="button" :loading="loading" @click="load">
-          重新生成
-        </GlowButton>
-        <button class="btn-glow btn-ghost btn-sm" type="button" @click="copy">复制 Markdown</button>
-        <button class="btn-glow btn-ghost btn-sm" type="button" @click="readAloud">朗读</button>
-      </div>
-    </GlassCard>
-  </div>
+      </GlassCard>
+    </div>
+  </Transition>
 </template>
