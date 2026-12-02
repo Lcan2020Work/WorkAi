@@ -1,24 +1,34 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import KanbanBoard from '@/components/business/KanbanBoard.vue'
 import LogCard from '@/components/business/LogCard.vue'
 import LogForm from '@/components/business/LogForm.vue'
 import TimelineList from '@/components/business/TimelineList.vue'
 import GlassCard from '@/components/ui/GlassCard.vue'
+import HudSysbar from '@/components/ui/HudSysbar.vue'
 import Segmented from '@/components/ui/Segmented.vue'
+import SigScope from '@/components/ui/SigScope.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { listLogs, deleteLog, updateLog } from '@/api/logs'
+import { usePageKeys } from '@/composables/useCockpitKeys'
 import { useLogs } from '@/composables/useLogs'
 import { useReveal } from '@/composables/useReveal'
+import { useViewMode } from '@/composables/useViewMode'
+import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
+import type { HudSegment, ScopeItem } from '@/types/hud'
 import type { LogCreatePayload, LogEntry, LogType } from '@/types/log'
 import { LOG_TYPES } from '@/types/log'
+import { SYNC_OPEN_EVENT } from '@/utils/fx'
 import { LOG_TYPE_META } from '@/utils/logMeta'
 import { fadeEnter, fadeLeave, modalEnter, modalLeave } from '@/utils/motion'
 
 const toast = useToastStore()
 const { startTimer, stopTimer } = useLogs()
+const { mode: viewMode } = useViewMode()
+const isCockpit = computed(() => viewMode.value === 'cockpit')
+const offline = useOfflineStore()
 
 const pageEl = ref<HTMLElement | null>(null)
 useReveal(pageEl)
@@ -66,6 +76,87 @@ async function load() {
 
 onMounted(load)
 watch(filters, load, { deep: true })
+
+/* 八轮：仪表语言延伸——示波镜 blip 点击=状态过滤，灯条=链路/过滤操控 */
+const SCOPE_TONES: Record<LogType, ScopeItem['tone']> = {
+  done: 'success',
+  doing: 'primary',
+  todo: 'warning',
+  blocked: 'danger',
+  note: 'neutral',
+}
+const scopeItems = computed<ScopeItem[]>(() =>
+  LOG_TYPES.map((t) => ({
+    key: t,
+    label: LOG_TYPE_META[t].label,
+    tone: SCOPE_TONES[t],
+    count: logs.value.filter((l) => l.type === t).length,
+  })),
+)
+
+function onScopeSelect(key: string) {
+  filters.value.type = key as LogType
+}
+
+const linkOk = computed(() => offline.online && offline.backendUp !== false)
+const filterCount = computed(
+  () =>
+    (filters.value.date ? 1 : 0) +
+    (filters.value.type !== 'all' ? 1 : 0) +
+    (filters.value.project ? 1 : 0) +
+    (filters.value.tag ? 1 : 0),
+)
+const sysSegments = computed<HudSegment[]>(() => [
+  {
+    key: 'link',
+    label: `LINK·${linkOk.value ? 'OK' : 'DOWN'}`,
+    tone: linkOk.value ? 'ok' : 'bad',
+    beacon: !linkOk.value,
+    action: true,
+    title: '点击立即同步',
+  },
+  { key: 'rec', label: `REC·${logs.value.length}`, title: '当前筛选命中条数' },
+  {
+    key: 'flt',
+    label: `FLT·${filterCount.value}`,
+    tone: filterCount.value ? 'warn' : undefined,
+    action: true,
+    title: '点击清空全部筛选',
+  },
+  {
+    key: 'outbox',
+    label: `OUTBOX·${offline.pending}`,
+    tone: offline.pending ? 'warn' : undefined,
+    action: true,
+    title: '打开同步面板',
+  },
+])
+
+function onSysSelect(key: string) {
+  if (key === 'link') {
+    void offline.flush(true).then(() => offline.refreshState())
+  } else if (key === 'flt') {
+    filters.value = { date: '', type: 'all', project: '', tag: '' }
+  } else if (key === 'outbox') {
+    window.dispatchEvent(new CustomEvent(SYNC_OPEN_EVENT))
+  }
+}
+
+/* 十轮：页级键盘操控（cockpit）：1/2/3 三视图、X 清筛选 */
+usePageKeys({
+  '1': () => {
+    mode.value = 'list'
+  },
+  '2': () => {
+    mode.value = 'board'
+  },
+  '3': () => {
+    mode.value = 'timeline'
+  },
+  x: () => {
+    filters.value = { date: '', type: 'all', project: '', tag: '' }
+  },
+})
 
 const editing = ref<LogEntry | null>(null)
 const saving = ref(false)
@@ -154,13 +245,19 @@ async function onTimer(log: LogEntry) {
       </div>
     </GlassCard>
 
+    <div v-if="isCockpit" class="page-hud">
+      <SigScope :items="scopeItems" label="REC·SCOPE" @select="onScopeSelect" />
+      <HudSysbar :segments="sysSegments" @select="onSysSelect" />
+    </div>
+
     <GlassCard :level="2" class="p-6" data-reveal>
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="m-0 text-base font-semibold">
+      <header class="zone-head">
+        <span class="zone-tick" aria-hidden="true"></span>
+        <h3 class="zone-title">
           {{ mode === 'list' ? '全部记录' : mode === 'board' ? '状态看板 · 拖拽流转' : '时间轴' }}
         </h3>
-        <span class="text-xs section-muted">{{ logs.length }} 条</span>
-      </div>
+        <span class="zone-meta">{{ logs.length }} 条</span>
+      </header>
 
       <div v-if="loading" class="flex flex-col gap-3">
         <Skeleton height="64px" />

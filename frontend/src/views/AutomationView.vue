@@ -11,7 +11,13 @@ import {
   updateRule,
 } from '@/api/workflow'
 import GlassCard from '@/components/ui/GlassCard.vue'
+import HudSysbar from '@/components/ui/HudSysbar.vue'
+import SigScope from '@/components/ui/SigScope.vue'
+import { usePageKeys } from '@/composables/useCockpitKeys'
+import { useViewMode } from '@/composables/useViewMode'
+import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
+import type { HudSegment, ScopeItem } from '@/types/hud'
 import type { LogType, Priority } from '@/types/log'
 import { LOG_TYPES, PRIORITIES } from '@/types/log'
 import type {
@@ -26,9 +32,13 @@ import type {
 } from '@/types/workflow'
 import { ACTION_KINDS, ACTION_META, TRIGGERS, TRIGGER_META, isCreateLog } from '@/types/workflow'
 import { LOG_TYPE_META, PRIORITY_META } from '@/utils/logMeta'
+import { SYNC_OPEN_EVENT } from '@/utils/fx'
 import { prettyDateTime } from '@/utils/date'
 
 const toast = useToastStore()
+const { mode: viewMode } = useViewMode()
+const isCockpit = computed(() => viewMode.value === 'cockpit')
+const offline = useOfflineStore()
 
 const rules = ref<WorkflowRule[]>([])
 const events = ref<WorkflowEvent[]>([])
@@ -60,6 +70,75 @@ const lastRun = computed(
       .sort()
       .pop() ?? '',
 )
+
+/* 八轮：仪表语言延伸——示波镜按触发器分布，blip 点击=预填新建规则触发器 */
+const TRIGGER_TONES: ScopeItem['tone'][] = ['primary', 'success', 'warning', 'neutral', 'danger']
+const scopeItems = computed<ScopeItem[]>(() =>
+  TRIGGERS.map((t, i) => ({
+    key: t,
+    label: TRIGGER_META[t].label,
+    tone: TRIGGER_TONES[i % TRIGGER_TONES.length],
+    count: rules.value.filter((r) => r.trigger === t).length,
+  })),
+)
+
+function onScopeSelect(key: string) {
+  form.trigger = key as TriggerType
+}
+
+const linkOk = computed(() => offline.online && offline.backendUp !== false)
+const sysSegments = computed<HudSegment[]>(() => [
+  {
+    key: 'link',
+    label: `LINK·${linkOk.value ? 'OK' : 'DOWN'}`,
+    tone: linkOk.value ? 'ok' : 'bad',
+    beacon: !linkOk.value,
+    action: true,
+    title: '点击立即同步',
+  },
+  { key: 'rule', label: `RULE·${rules.value.length}`, title: '规则总数' },
+  {
+    key: 'act',
+    label: `ACT·${activeCount.value}`,
+    tone: activeCount.value ? 'ok' : undefined,
+    title: '启用中规则数',
+  },
+  { key: 'run', label: `RUN·${totalRuns.value}`, title: '累计触发次数' },
+  {
+    key: 'evt',
+    label: `EVT·${events.value.length}`,
+    action: true,
+    title: '点击刷新运行历史',
+  },
+  {
+    key: 'outbox',
+    label: `OUTBOX·${offline.pending}`,
+    tone: offline.pending ? 'warn' : undefined,
+    action: true,
+    title: '打开同步面板',
+  },
+])
+
+function onSysSelect(key: string) {
+  if (key === 'link') {
+    void offline.flush(true).then(() => offline.refreshState())
+  } else if (key === 'evt') {
+    void refresh()
+  } else if (key === 'outbox') {
+    window.dispatchEvent(new CustomEvent(SYNC_OPEN_EVENT))
+  }
+}
+
+/* 十轮：页级键盘操控（cockpit）：N 新建规则表单、R 刷新规则与历史 */
+usePageKeys({
+  n: () => {
+    resetForm()
+    toast.push('新建规则表单已就绪 · N', 'info')
+  },
+  r: () => {
+    void refresh()
+  },
+})
 
 function triggerLabel(trigger: TriggerType | string): string {
   return TRIGGER_META[trigger as TriggerType]?.label ?? trigger
@@ -251,6 +330,11 @@ onMounted(() => {
 
 <template>
   <div class="flex flex-col gap-6">
+    <div v-if="isCockpit" class="page-hud">
+      <SigScope :items="scopeItems" label="WF·SCOPE" @select="onScopeSelect" />
+      <HudSysbar :segments="sysSegments" @select="onSysSelect" />
+    </div>
+
     <GlassCard :level="2" class="stagger-in p-5">
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div class="auto-stat">

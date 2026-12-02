@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+import HudSysbar from '@/components/ui/HudSysbar.vue'
+import { useViewMode } from '@/composables/useViewMode'
 import { useOfflineStore } from '@/stores/offline'
+import type { HudSegment } from '@/types/hud'
 import type { OutboxOp } from '@/types/sync'
 import { SYNC_OPEN_EVENT } from '@/utils/fx'
 import { modalEnter, modalLeave } from '@/utils/motion'
@@ -15,6 +18,8 @@ import { modalEnter, modalLeave } from '@/utils/motion'
 const offline = useOfflineStore()
 const open = ref(false)
 const busy = ref(false)
+const { mode } = useViewMode()
+const isCockpit = computed(() => mode.value === 'cockpit')
 
 const tabs = [
   { key: 'pending', label: '待同步' },
@@ -42,6 +47,56 @@ const lastSyncText = computed(() =>
     ? new Date(offline.lastSyncAt).toLocaleString('zh-CN', { hour12: false })
     : '尚未同步',
 )
+
+/* 驾驶舱灯条延伸：失败/冲突/落后告警 beacon，点击灯直接切 tab / 下达同步 */
+const linkOk = computed(() => offline.online && offline.backendUp !== false)
+const sysSegments = computed<HudSegment[]>(() => [
+  {
+    key: 'link',
+    label: `LINK·${linkOk.value ? 'OK' : 'DOWN'}`,
+    tone: linkOk.value ? 'ok' : 'bad',
+    beacon: !linkOk.value,
+    action: true,
+    title: '点击立即同步',
+  },
+  {
+    key: 'outbox',
+    label: `OUTBOX·${counts.value.pending}`,
+    tone: counts.value.pending ? 'warn' : undefined,
+    action: true,
+    title: '查看待同步',
+  },
+  {
+    key: 'fail',
+    label: `FAIL·${counts.value.failed}`,
+    tone: counts.value.failed ? 'bad' : undefined,
+    beacon: counts.value.failed > 0,
+    action: true,
+    title: '查看失败操作',
+  },
+  {
+    key: 'conf',
+    label: `CONF·${counts.value.conflict}`,
+    tone: counts.value.conflict ? 'bad' : undefined,
+    beacon: counts.value.conflict > 0,
+    action: true,
+    title: '查看冲突',
+  },
+  { key: 'cur', label: `CUR·${offline.localCursor}`, title: '本机游标' },
+  {
+    key: 'lag',
+    label: `LAG·${offline.behind}`,
+    tone: offline.behind ? 'warn' : undefined,
+    title: '服务端领先本机的变更数',
+  },
+])
+
+function onSysSelect(key: string) {
+  if (key === 'link') void syncNow()
+  else if (key === 'outbox') tab.value = 'pending'
+  else if (key === 'fail') tab.value = 'failed'
+  else if (key === 'conf') tab.value = 'conflict'
+}
 
 function show() {
   open.value = true
@@ -93,11 +148,24 @@ defineExpose({ show })
           <button class="sync-close" type="button" aria-label="关闭" @click="close">✕</button>
         </div>
 
+        <HudSysbar v-if="isCockpit" :segments="sysSegments" @select="onSysSelect" />
+
         <div class="sync-grid">
           <div class="sync-cell">
             <span class="sync-label">连接</span>
-            <span :class="['sync-value', offline.online ? 'text-success' : 'text-warning']">
-              {{ offline.online ? '在线' : '离线（本机可继续工作）' }}
+            <span
+              :class="[
+                'sync-value',
+                offline.online && offline.backendUp !== false ? 'text-success' : 'text-warning',
+              ]"
+            >
+              {{
+                offline.backendUp === false
+                  ? '后端未连接'
+                  : offline.online
+                    ? '在线'
+                    : '离线（本机可继续工作）'
+              }}
             </span>
           </div>
           <div class="sync-cell">

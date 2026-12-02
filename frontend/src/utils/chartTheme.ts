@@ -17,6 +17,7 @@ export interface ChartPalette {
   textMuted: string
   gridLine: string
   fieldBorder: string
+  bgBase: string
   bgElev: string
   glassBg3: string
   glowPrimary: string
@@ -50,6 +51,7 @@ export function readChartPalette(): ChartPalette {
     textMuted: cssVar(styles, '--text-muted'),
     gridLine: cssVar(styles, '--grid-line'),
     fieldBorder: cssVar(styles, '--field-border'),
+    bgBase: cssVar(styles, '--bg-base'),
     bgElev: cssVar(styles, '--bg-elev'),
     glassBg3: cssVar(styles, '--glass-bg-3'),
     glowPrimary: cssVar(styles, '--glow-primary'),

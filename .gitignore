@@ -27,3 +27,4 @@ backend/data/*.db-shm
 backend/data/*.bak
 backend/data/backups/
 backend/scripts/_tmp_*.py
+frontend/scripts/.verify-shots/
