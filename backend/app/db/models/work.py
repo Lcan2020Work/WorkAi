@@ -37,6 +37,11 @@ TASK_STATUSES = ("todo", "doing", "blocked", "done", "note", "archived")
 # 刻意不含 note（随笔）与 archived（归档）——把它们算进待办会让首屏数字系统性偏高，
 # 用户看到的「今日待办 5」里有两条其实压根不是任务。
 OPEN_STATUSES = ("todo", "doing", "blocked")
+# 不进「进度 / 完成率分母」的状态（docs/30-PRODUCT/工作中心.md §四.4、§四.5）。
+# note=随笔、archived=归档：项目里只有 1 条 done + 1 条随笔时进度就该是 100%，
+# 把随笔算进分母会得到 50% —— 用户看到的是进度环系统性虚低（TD-27 的成因）。
+# 与 OPEN_STATUSES 刻意分开：done 是分子所以不在 OPEN，但它在分母里所以不在这里。
+PROGRESS_EXCLUDED_STATUSES = ("note", "archived")
 TASK_PRIORITIES = ("urgent", "important", "normal", "low")
 # 今日工作成果分类（第 10 点：由支持的功能统一调度更新状态）
 OUTCOME_KINDS = ("report", "material", "content", "customer", "experience")

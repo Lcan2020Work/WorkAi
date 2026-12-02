@@ -1,12 +1,13 @@
 """项目仓储。"""
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import Project, Task
+from app.db.models import OPEN_STATUSES, PROGRESS_EXCLUDED_STATUSES, Project, Task
 from app.db.models.base import apply_patch, now_utc
+from app.repositories.task_repo import _as_date
 
 PATCHABLE = {
     "name", "code", "description", "status", "color",
@@ -102,25 +103,65 @@ class ProjectRepository:
         project.version += 1
         self._session.flush()
 
-    def stats(self, project_id: int, owner_id: Optional[int] = None) -> dict:
-        """case() 写法而非 sum(status='done')：后者在 PostgreSQL 下 sum(boolean) 会报错。"""
+    def stats(self, project_id: int, owner_id: Optional[int] = None, *, today: Any = None) -> dict:
+        """项目进度聚合，口径见 [工作中心.md §四.4](../../../docs/30-PRODUCT/工作中心.md)。
+
+        两个跨方言的写法约束（都不能改成更短的写法）：
+        - 用 `case()` 而不是 `sum(status='done')`：后者在 PostgreSQL 下 `sum(boolean)` 直接报错。
+        - `today` 由调用方注入，仓储不自己取当前日（见下面逾期段的注释）。
+        """
+        visible: List[Any] = [Task.project_id == project_id, Task.deleted_at.is_(None)]
+        if owner_id is not None:
+            visible.append(Task.owner_id == owner_id)
+
+        # TD-27：分母排除 note/archived。写成条件求和而不是给整条语句加 where，是因为
+        # spent_min 必须继续统计全部可见行——随笔上记的工时是真花掉的时间，把它从
+        # 投入里剔掉会让「这个项目花了多久」跟着虚低（那是另一个错数，不是修正）。
         stmt = (
             select(
-                func.count().label("total"),
+                func.sum(
+                    case((Task.status.notin_(PROGRESS_EXCLUDED_STATUSES), 1), else_=0)
+                ).label("total"),
                 func.sum(case((Task.status == "done", 1), else_=0)).label("done"),
                 func.sum(case((Task.status == "doing", 1), else_=0)).label("doing"),
                 func.sum(case((Task.status == "blocked", 1), else_=0)).label("blocked"),
                 func.coalesce(func.sum(Task.spent_min), 0).label("spent_min"),
             )
-            .where(Task.project_id == project_id, Task.deleted_at.is_(None))
+            .where(*visible)
         )
-        if owner_id is not None:
-            stmt = stmt.where(Task.owner_id == owner_id)
         row = self._session.execute(stmt).one()
+        total = int(row.total or 0)
+        done = int(row.done or 0)
+
+        # 逾期数：`status IN OPEN AND COALESCE(due_date, work_date) < today`（§四.4）。
+        # today 不自己算：SQLite 的 CURRENT_DATE 是 UTC、PG 是服务器本地
+        # （base.py L27-L28 已记录该差异），在 SQL 里取当天会让同一个项目在两台机器上
+        # 给出不同的逾期数，也没法用注入时钟写单测。调用方按 Settings.local_timezone
+        # 换算后传进来（§五.4 / TD-26）。
+        overdue_count: Optional[int] = None
+        day = _as_date(today)
+        if day is not None:
+            overdue_count = int(
+                self._session.execute(
+                    select(func.count())
+                    .select_from(Task)
+                    .where(
+                        *visible,
+                        Task.status.in_(OPEN_STATUSES),
+                        func.coalesce(Task.due_date, Task.work_date) < day,
+                    )
+                ).scalar_one()
+                or 0
+            )
+
         return {
-            "total": row.total or 0,
-            "done": int(row.done or 0),
+            "total": total,
+            "done": done,
             "doing": int(row.doing or 0),
             "blocked": int(row.blocked or 0),
             "spent_min": int(row.spent_min or 0),
+            # 无分母 → None（前端显示「—」）而不是 0.0：把「一条还没做」显示成
+            # 「进度 0%」等于伪造了一个结论（§三 通用规则 3）
+            "progress": (done / total) if total else None,
+            "overdue_count": overdue_count,
         }

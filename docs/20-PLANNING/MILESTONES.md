@@ -43,7 +43,7 @@
 
 - **技术任务**：`tasks/projects/events/outcomes` 全栈 CRUD；**工作总览 v2 全部 P0 卡片**（需求 10 清单逐条）；今日任务页 + 看板 + 日程视图；统计聚合接口；后端 `modules/` 收敛（work/sync 两个模块作样板）；旧 `logs` 路由降级为只读兼容；OpenAPI → TS 类型；`events` 表落地。
 - **开工文档**：[docs/30-PRODUCT/工作中心.md](../30-PRODUCT/工作中心.md)（含总览卡片数据契约）—— **2026-12-02 已建立**：9 张 P0 卡片逐条定口径（M1 落 6 张，余 3 张依赖 M2 表必须 `available:false` 而非渲染 0），新登 TD-25～TD-28 四条阻塞项，M1 验收七条已可执行化。
-- **进度（2026-12-02）**：M0 已重启后端补跑 `--release` **10/10 全 PASS（exit 0）**并打 tag `v0.6.0`（仓库第一个 tag，指向 `c53d176`）；M1 首项 **TD-25 已修**——`list_page` 的 `total` 改为与列表共用同一套谓词，并新增 `open` / `work_date_from` / `work_date_to` / `exclude_status`（§八.2 一致性验收的前置已解除）；`tasks` 仓储从 **0 用例**补到 23 例，全库回归 **61 → 84 例**。余 TD-26（时区）/ TD-27（项目分母）/ TD-28（GET 写库）待做。
+- **进度（2026-12-02）**：M0 已重启后端补跑 `--release` **10/10 全 PASS（exit 0）**并打 tag `v0.6.0`（仓库第一个 tag，指向 `c53d176`）；M1 首项 **TD-25 已修**——`list_page` 的 `total` 改为与列表共用同一套谓词，并新增 `open` / `work_date_from` / `work_date_to` / `exclude_status`（§八.2 一致性验收的前置已解除）；`tasks` 仓储从 **0 用例**补到 23 例，全库回归 **61 → 84 例**。同日接着修 **TD-27**——`ProjectRepository.stats()` 的分母改为排除 `note`/`archived`（落常量 `PROGRESS_EXCLUDED_STATUSES`），新增 `progress`（零分母 → `null`）与 `overdue_count`（`today` 由调用方注入），`projects` 仓储 7 → 19 例，回归 **84 → 96 例**（默认闸门四项全绿；`--release` 未跑——本改动无 HTTP 入口，而其中的 `--smoke`/崩溃演练会动到运行中的后端）。余 TD-26（时区）/ TD-28（GET 写库）待做。
 - **收工文档**：`iterations/M1.md`、API 契约变更、验收清单
 - **验收**：一天的工作可以完全在工作台内完成与回顾；首屏数字与明细页一致；type-check/lint/build/冒烟全绿。
 
