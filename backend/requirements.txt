@@ -11,5 +11,8 @@ openai>=1.40.0
 sqlalchemy>=2.0.30,<2.1
 alembic>=1.13,<2
 greenlet>=3.0,<4
+# IANA 时区库（TD-26）：Windows 没有系统时区库，zoneinfo 在 Windows 上必须有它
+# 才能解析 Asia/Shanghai；Linux 有系统库时此包不影响行为。
+tzdata>=2024.1
 # PostgreSQL 驱动：本地/内网默认 SQLite，M5 上线按需启用
 # psycopg[binary]>=3.1,<4

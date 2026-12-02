@@ -13,10 +13,12 @@
   3. `_assert_not_production_db()` 在拿到设置后硬校验一次，命中生产路径直接 fail，
      而不是静默地往真库里写。
 
-需要重置的进程态一共三处（少重置一个就会出现「上一个用例的数据还在」的假绿）：
+需要重置的进程态一共四处（少重置一个就会出现「上一个用例的数据还在」的假绿）：
   - `app.db.engine._engine` / `_session_factory`（模块级单例，绑着旧文件的连接池）
   - `app.core.config.get_settings`（`@lru_cache`）
   - `app.core.deps._local_user_id`（`@lru_cache(maxsize=1)`，见 TD-11）
+  - `app.services.template_runner._last_materialized`（TD-28 的当日桩，不清会让下一个
+    用例的启动钩子直接跳过物化，看着像「功能坏了」其实是测试脏了）
 """
 import atexit
 import os
@@ -37,10 +39,11 @@ os.environ.pop("DATABASE_URL", None)  # 显式 URL 优先级更高，留着会�
 
 
 def _reset_process_state() -> None:
-    """清掉所有绑库的进程级缓存（见模块 docstring 的三处清单）。"""
+    """清掉所有绑库的进程级缓存（见模块 docstring 的四处清单）。"""
     from app.core import config as config_mod
     from app.core import deps as deps_mod
     from app.db import engine as engine_mod
+    from app.services import template_runner
 
     stale_engine = engine_mod._engine
     engine_mod._engine = None
@@ -49,6 +52,7 @@ def _reset_process_state() -> None:
         stale_engine.dispose()          # 不 dispose 会留着旧文件的连接（Windows 上文件删不掉）
     config_mod.get_settings.cache_clear()
     deps_mod._local_user_id.cache_clear()
+    template_runner.reset_state()
 
 
 def _assert_not_production_db() -> Path:

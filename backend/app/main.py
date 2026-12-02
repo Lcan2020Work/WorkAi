@@ -1,6 +1,7 @@
 """WorkAi 后端服务入口。"""
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,6 +12,7 @@ from app.core.config import get_settings
 from app.core.errors import install_error_handlers
 from app.db import repository as repo
 from app.db.engine import db_ready, init_models
+from app.services import template_runner
 
 logging.basicConfig(
     level=logging.INFO,
@@ -23,7 +25,7 @@ logger = logging.getLogger("workai.startup")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # 顺序：旧表 DDL（过渡期）→ 新模型建表 → 双写桥自愈 → 就绪
+    # 顺序：旧表 DDL（过渡期）→ 新模型建表 → 双写桥自愈 → 模板物化 → 就绪
     repo.init_db()
     init_models()
     # 只补结构性漂移（有 log 没 task / log 已删但桥还在），毫秒级；
@@ -36,7 +38,22 @@ async def lifespan(_app: FastAPI):
             logger.info("双写桥自愈：补桥 %s 条、墓碑 %s 条", fixed["created"], fixed["deleted"])
     except Exception:  # noqa: BLE001 —— 自愈失败不能挡住启动
         logger.exception("双写桥自愈失败，请稍后跑 scripts/bridge_logs.py --all")
-    yield
+    # TD-28：模板物化从 `GET /stats/today` 移到这里——开机就能看到今天的重复任务。
+    # 另挂一个跨日兜底协程：本地服务常常几天不重启，只靠启动钩子会停在「开机那天」。
+    try:
+        template_runner.run_today()
+    except Exception:  # noqa: BLE001 —— 物化失败同样不能挡住启动，还有手动入口可用
+        logger.exception("启动模板物化失败，可在设置页点「立即生成」或重启服务")
+    # 不管刚才那次成没成都要挂兜底：失败时 `run_today` 不会留下当日桩，
+    # 下一个 tick（默认 10 分钟）会自己重试，相当于启动失败也能自愈。
+    keeper = asyncio.create_task(template_runner.keeper())
+    try:
+        yield
+    finally:
+        # 停掉兜底协程，否则关闭时会留下「Task was destroyed but it is pending」
+        keeper.cancel()
+        with suppress(asyncio.CancelledError):
+            await keeper
 
 
 app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)

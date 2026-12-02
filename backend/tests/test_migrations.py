@@ -7,6 +7,7 @@
 用 alembic 的编程接口而不是 subprocess：命令与断言在同一个进程里，
 `DATABASE_PATH` 由 `db_file` fixture 指到临时文件，不会碰到 `backend/data/worklog_data.db`。
 """
+import json
 import sqlite3
 from pathlib import Path
 
@@ -18,6 +19,9 @@ BACKEND = Path(__file__).resolve().parents[1]
 HEAD = "head"
 BEFORE_0003 = "0002_data_bridge"
 INDEX = "uq_project_owner_name_active"
+BEFORE_0004 = "0003_project_name_unique"
+AUDIT = "_migration_0004_backfill"
+MARKER = "migration-0004"
 
 
 @pytest.fixture
@@ -106,3 +110,110 @@ def test_0003_merges_duplicates_before_adding_the_index(alembic_cfg, db_file):
     assert row[0] == keeper, f"任务被 SET NULL 甩成无项目了：project_id={row[0]}"
     assert ghost_alive == 1, "已软删的同名行被误删了（部分索引只约束活跃行）"
     assert INDEX in _indexes(db_file, "projects")
+
+
+def _add_task(conn, title, status, updated_at, completed_at=None, version=1):
+    """直插一行任务（raw SQL，不走 ORM）：复刻 0002 搬完后的库内状态。"""
+    return conn.execute(
+        "INSERT INTO tasks (title, status, priority, work_date, owner_id,"
+        " created_at, updated_at, version, completed_at)"
+        " VALUES (?, ?, 'normal', '2026-11-27', 1, ?, ?, ?, ?)",
+        (title, status, updated_at, updated_at, version, completed_at),
+    ).lastrowid
+
+
+def test_0004_backfills_done_null_completed_at(alembic_cfg, db_file):
+    """done+NULL 回填为 updated_at；已有值的行与 todo 行一根手指都不能碰。
+
+    同时验证 ADR-004：回填必须补记 change_log（否则增量同步端漏变更）。"""
+    command.upgrade(alembic_cfg, BEFORE_0004)
+    with sqlite3.connect(db_file) as conn:
+        dirty = _add_task(conn, "旧模板标完成", "done", "2026-11-27 03:00:00")
+        intact = _add_task(conn, "桥接带完成时间", "done", "2026-11-27 04:00:00",
+                           completed_at="2026-11-27 05:00:00")
+        todo = _add_task(conn, "未完成", "todo", "2026-11-27 06:00:00")
+        conn.commit()
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    with sqlite3.connect(db_file) as conn:
+        filled = conn.execute(
+            "SELECT completed_at, version FROM tasks WHERE id = ?", (dirty,)).fetchone()
+        kept = conn.execute(
+            "SELECT completed_at, version FROM tasks WHERE id = ?", (intact,)).fetchone()
+        untouched = conn.execute(
+            "SELECT completed_at FROM tasks WHERE id = ?", (todo,)).fetchone()
+        rows = conn.execute(
+            "SELECT op, patch, version_after FROM change_log WHERE device_id = ?",
+            (MARKER,)).fetchall()
+
+    assert filled == ("2026-11-27 03:00:00", 2), f"回填值/版本不对：{filled}"
+    assert kept == ("2026-11-27 05:00:00", 1), f"已有完成时间的行被动了：{kept}"
+    assert untouched[0] is None, "todo 行被误回填"
+    assert len(rows) == 1, f"变更流应恰好 1 条，实得 {len(rows)}"
+    op_, patch, version_after = rows[0]
+    assert op_ == "update"
+    assert json.loads(patch) == {"completed_at": "2026-11-27T03:00:00"}
+    assert version_after == 2
+
+
+def test_0004_rerun_is_idempotent(alembic_cfg, db_file):
+    """版本号拨回 0003 再升（0003 用例的同款手法）：值/版本/变更流都不变。"""
+    command.upgrade(alembic_cfg, BEFORE_0004)
+    with sqlite3.connect(db_file) as conn:
+        dirty = _add_task(conn, "旧模板标完成", "done", "2026-11-27 03:00:00")
+        conn.commit()
+    command.upgrade(alembic_cfg, HEAD)
+    with sqlite3.connect(db_file) as conn:
+        conn.execute("UPDATE alembic_version SET version_num = ?", (BEFORE_0004,))
+        conn.commit()
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    with sqlite3.connect(db_file) as conn:
+        row = conn.execute(
+            "SELECT completed_at, version FROM tasks WHERE id = ?", (dirty,)).fetchone()
+        n = conn.execute(
+            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER,)).fetchone()[0]
+    assert row == ("2026-11-27 03:00:00", 2), f"重跑把值或版本又动了一遍：{row}"
+    assert n == 1, f"重跑重复记账：{n} 条"
+
+
+def test_0004_downgrade_only_reverts_untouched_rows(alembic_cfg, db_file):
+    """回滚只还原「后来没再动过」的行；用户重新完成的时间不能被抹掉。"""
+    command.upgrade(alembic_cfg, BEFORE_0004)
+    with sqlite3.connect(db_file) as conn:
+        dirty = _add_task(conn, "回填后没动过", "done", "2026-11-27 03:00:00")
+        again = _add_task(conn, "回填后重新完成", "done", "2026-11-27 04:00:00")
+        conn.commit()
+    command.upgrade(alembic_cfg, HEAD)
+    with sqlite3.connect(db_file) as conn:
+        # 模拟用户后来又重新完成了一次（completed_at 已不等于回填快照）
+        conn.execute("UPDATE tasks SET completed_at = '2026-12-02 01:00:00' WHERE id = ?",
+                     (again,))
+        conn.commit()
+
+    command.downgrade(alembic_cfg, BEFORE_0004)
+
+    with sqlite3.connect(db_file) as conn:
+        reverted = conn.execute(
+            "SELECT completed_at, version FROM tasks WHERE id = ?", (dirty,)).fetchone()
+        preserved = conn.execute(
+            "SELECT completed_at FROM tasks WHERE id = ?", (again,)).fetchone()
+        n = conn.execute(
+            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER,)).fetchone()[0]
+    assert reverted == (None, 1), f"未动过的行没还原：{reverted}"
+    assert preserved[0] == "2026-12-02 01:00:00", "用户重新完成的时间被回滚抹掉了"
+    assert n == 0, "回填记的变更流没删干净"
+    assert AUDIT not in _tables(db_file), "审计表残留（会撞「不留残表」红线）"
+
+
+def test_0004_on_empty_db_is_noop(alembic_cfg, db_file):
+    """空库（全新部署走 0001 create_all）升上来：不记账、审计表空。"""
+    command.upgrade(alembic_cfg, HEAD)
+    with sqlite3.connect(db_file) as conn:
+        audited = conn.execute(f"SELECT COUNT(*) FROM {AUDIT}").fetchone()[0]
+        n = conn.execute(
+            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER,)).fetchone()[0]
+    assert audited == 0
+    assert n == 0
