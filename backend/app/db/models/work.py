@@ -33,6 +33,10 @@ from sqlalchemy.orm import Mapped, relationship, mapped_column
 from app.db.models.base import Base, Baseline, TimestampMixin
 
 TASK_STATUSES = ("todo", "doing", "blocked", "done", "note", "archived")
+# 「未完结」集合：待办类统计的唯一口径（docs/30-PRODUCT/工作中心.md §四.1）。
+# 刻意不含 note（随笔）与 archived（归档）——把它们算进待办会让首屏数字系统性偏高，
+# 用户看到的「今日待办 5」里有两条其实压根不是任务。
+OPEN_STATUSES = ("todo", "doing", "blocked")
 TASK_PRIORITIES = ("urgent", "important", "normal", "low")
 # 今日工作成果分类（第 10 点：由支持的功能统一调度更新状态）
 OUTCOME_KINDS = ("report", "material", "content", "customer", "experience")

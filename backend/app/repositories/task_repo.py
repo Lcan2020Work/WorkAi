@@ -3,12 +3,14 @@
 可见范围当前 = 未软删除 + owner 匹配；M4 换成 scope（self/group/all）注入，
 调用方签名不变，避免二次改造。
 """
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import date as date_type
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.db.models import Tag, Task, TaskTag
+from app.db.models import OPEN_STATUSES, Tag, Task, TaskTag
 from app.db.models.base import apply_patch, now_utc
 
 # 可创建字段
@@ -19,6 +21,33 @@ CREATABLE = {
 }
 # 可 patch 字段（不含 client_uuid 等只写字段）
 PATCHABLE = CREATABLE - {"client_uuid"}
+
+
+def _as_date(value: Any) -> Optional[date_type]:
+    """把日期范围入参归一成 `date`；None / 空串 = 不限制。
+
+    为什么不在 SQL 里直接拿字符串比：`work_date` 是 **Date 列**，用 'YYYY-MM-DD' 串
+    在 SQLite 上靠字典序侥幸成立，换到 PG 就是类型错误（库里实测 work_date 全是
+    10 位纯日期，0002 迁移也只写 `str(...)[:10]`，所以类型化比较既能走索引又安全）。
+    """
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date_type):
+        return value
+    try:
+        return date_type.fromisoformat(str(value).strip()[:10])
+    except ValueError as exc:
+        raise ValueError(f"日期参数不合法（期望 YYYY-MM-DD）：{value!r}") from exc
+
+
+def _as_status_list(value: Any) -> List[str]:
+    """`exclude_status` 允许 'note,archived' 或序列，统一成列表。"""
+    if not value:
+        return []
+    raw: Sequence[Any] = value.split(",") if isinstance(value, str) else list(value)
+    return [str(item).strip() for item in raw if str(item).strip()]
 
 
 class TaskRepository:
@@ -60,29 +89,50 @@ class TaskRepository:
         priority: Optional[str] = None,
         project_id: Optional[int] = None,
         work_date: Optional[str] = None,
+        work_date_from: Any = None,
+        work_date_to: Any = None,
+        open: bool = False,
+        exclude_status: Any = None,
         keyword: Optional[str] = None,
         only_key: bool = False,
         include_note: bool = True,
         cursor: Optional[int] = None,
         size: int = 50,
     ) -> Tuple[List[Task], Optional[int], int]:
-        stmt = self._base(owner_id)
+        # 谓词只拼一次，列表与 total 共用（TD-25）：两处各写一套迟早会长歪，
+        # 而明细页「共 N 条」一旦与首屏卡片不一致，用户第一反应是数据错了。
+        where: List[Any] = [Task.deleted_at.is_(None), Task.owner_id == owner_id]
         if status:
-            stmt = stmt.where(Task.status == status)
+            where.append(Task.status == status)
         elif not include_note:
-            stmt = stmt.where(Task.status != "note")
+            where.append(Task.status != "note")
+        if open:
+            # 与 status 同时传时是 AND 关系（交集）；接口层不会两个一起发
+            where.append(Task.status.in_(OPEN_STATUSES))
+        excluded = _as_status_list(exclude_status)
+        if excluded:
+            where.append(Task.status.notin_(excluded))
         if priority:
-            stmt = stmt.where(Task.priority == priority)
+            where.append(Task.priority == priority)
         if project_id:
-            stmt = stmt.where(Task.project_id == project_id)
+            where.append(Task.project_id == project_id)
         if work_date:
-            stmt = stmt.where(func.date(Task.work_date) == work_date)
+            where.append(func.date(Task.work_date) == work_date)
+        date_from = _as_date(work_date_from)
+        if date_from is not None:
+            where.append(Task.work_date >= date_from)   # 含边界
+        date_to = _as_date(work_date_to)
+        if date_to is not None:
+            where.append(Task.work_date <= date_to)     # 含边界
         if only_key:
-            stmt = stmt.where(Task.is_key.is_(True))
+            where.append(Task.is_key.is_(True))
         if keyword:
             like = f"%{keyword}%"
-            stmt = stmt.where(or_(Task.title.like(like), Task.detail.like(like)))
+            where.append(or_(Task.title.like(like), Task.detail.like(like)))
+
+        stmt = self._base(owner_id).where(*where)
         if cursor:
+            # 游标只负责翻页，**不进 total**：否则翻到第二页「共 N 条」会缩水
             stmt = stmt.where(Task.id < cursor)  # 倒序游标：更小的 id 即下一页
         stmt = stmt.order_by(Task.id.desc()).limit(size + 1)
 
@@ -91,11 +141,8 @@ class TaskRepository:
         has_more = len(rows) > size
         items = rows[:size]
 
-        total_stmt = (
-            select(func.count())
-            .select_from(Task)
-            .where(Task.deleted_at.is_(None), Task.owner_id == owner_id)
-        )
+        # 过滤条件只落在 Task 列上，所以 count 不需要跟着 joinedload（带上会重复计数）
+        total_stmt = select(func.count()).select_from(Task).where(*where)
         total = int(self._session.execute(total_stmt).scalar_one())
         return items, (items[-1].id if has_more and items else None), total
 
