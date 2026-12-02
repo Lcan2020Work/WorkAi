@@ -131,3 +131,16 @@
 - **理由**：把「需求 3 的六大板块」从文档约定变成代码里可执行的单一事实源；占位页让方向可见，又不伪装成功能已完成。
 - **代价**：菜单多一层间接；`planned` 文案需随矩阵刷（已与 [FEATURE-MATRIX.md](../20-PLANNING/FEATURE-MATRIX.md) 路径对齐）。
 - **复评条件**：M1 目录重组到 `modules/` 时，`nav.ts` 应随上下文拆分（每模块导出自己的入口）。
+
+## ADR-016 视觉升级选型：GSAP + ECharts + three.js（三级降级）
+
+- **背景**：全站视觉原为纯 CSS 特效 + 手绘 SVG 图表，用户要求更科技化、层次分明的动效体系；候选库包括 GSAP、AntV G2Plot、L7Plot、ECharts、three.js。产品形态是本地优先离线 PWA + Android + Electron，所有依赖必须 npm 本地打包，体积直接影响 precache 与低端设备体验。
+- **决策**：
+  1. 选 **GSAP（含 ScrollTrigger）+ ECharts（按需注册）+ three.js** 三件套；**弃 G2Plot / L7Plot**——G2Plot 与 ECharts 功能重叠（统计图表只需一套），L7Plot 是地理可视化库而本产品无地图场景，白白 +1.5MB 体积。
+  2. **三级特效策略**：`full`（three.js 粒子星云 + GSAP 全量）→ `lite`（GSAP + 现有 CSS Aurora）→ `off`（纯静态）。自动判级依据 `prefers-reduced-motion`（→ off）、`hardwareConcurrency ≤ 4` / `deviceMemory ≤ 4` / WebGL 不可用（→ lite）；SettingsView 提供 auto/full/lite/off 手动覆盖（localStorage `workai:fx-tier`，广播事件即时生效），`html[data-fx]` 属性供 CSS 兜底静止所有循环动画。
+  3. **单一入口** `src/utils/motion.ts`（GSAP 注册、判级、缓动/时长常量、Transition JS 钩子）；特效颜色一律读 CSS 变量（`chartTheme.ts` 监听 `data-theme`），双主题自动适配。
+  4. **性能分层**：three 与 echarts 均动态 import 懒加载（ECharts 经 `echartsSetup.ts` 静态具名注册保证 tree-shaking），vite `manualChunks` 拆 `vendor-three` / `vendor-echarts` / `vendor-gsap`；首屏关键路径只增加 GSAP（gzip ≈45KB）。粒子 DPR ≤1.5、`visibilitychange` 暂停 RAF、卸载完整 dispose；GSAP 一律 `gsap.context` / `revert` 清理。
+  5. 旧手绘 SVG 图表冻结于 `src/components/legacy/`（TrendChartSvg / TypeDonutSvg），新 ECharts 组件对外 props 接口不变。
+- **理由**：动效（GSAP）、图表（ECharts）、氛围背景（three.js）各取领域最成熟且可 tree-shake 的一套，职责不重叠；本地打包总体积可控（vendor-three gzip ≈193KB、vendor-echarts ≈178KB，均懒加载不进首屏），PWA precache 上限调至 4MB 覆盖。
+- **代价**：新增三个运行时依赖与一层判级间接；WebGL 失败或降级态回落 CSS Aurora，视觉表现分层不一致（可接受，功能无损）。
+- **复评条件**：若后续出现地理/地图需求再评 L7Plot；若 Electron/Android 实测掉帧，收紧 `full` 判级阈值或下调粒子数。

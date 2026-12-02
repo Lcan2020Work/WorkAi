@@ -26,7 +26,12 @@ const groups = computed<Group[]>(() => {
 
 <template>
   <div class="timeline">
-    <section v-for="group in groups" :key="group.date" class="tl-group">
+    <section
+      v-for="(group, gi) in groups"
+      :key="group.date"
+      class="tl-group stagger-in"
+      :style="{ '--i': Math.min(gi, 8) }"
+    >
       <header class="tl-date">
         <span class="tl-date-dot"></span>
         {{ prettyDate(group.date) }}

@@ -42,16 +42,13 @@ onMounted(load)
     <div class="mb-3 flex items-center gap-3">
       <span class="briefing-spark" aria-hidden="true">✦</span>
       <h3 class="m-0 flex-1 text-base font-semibold">AI 晨间简报</h3>
-      <span v-if="source" class="proj-chip">{{ source === 'model' ? '模型生成' : '本地规则' }}</span>
+      <span v-if="source" class="proj-chip">{{
+        source === 'model' ? '模型生成' : '本地规则'
+      }}</span>
       <button class="btn-glow btn-ghost btn-sm" type="button" :disabled="loading" @click="load">
         换一份
       </button>
-      <button
-        v-if="content"
-        class="btn-glow btn-ghost btn-sm"
-        type="button"
-        @click="toggleSpeak"
-      >
+      <button v-if="content" class="btn-glow btn-ghost btn-sm" type="button" @click="toggleSpeak">
         {{ speaking ? '停止朗读' : '朗读' }}
       </button>
     </div>

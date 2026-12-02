@@ -12,7 +12,7 @@
   -webkit-backdrop-filter: blur(12px) saturate(160%);
 }
 
-/* 1px 渐变描边：不占布局、不拦截事件 */
+/* 1px 渐变描边：不占布局、不拦截事件；hover 时描边点亮 */
 .glass-1::before,
 .glass-2::before,
 .glass-3::before {
@@ -22,11 +22,47 @@
   border-radius: inherit;
   padding: 1px;
   background: var(--glass-edge);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
   mask-composite: exclude;
   pointer-events: none;
+  opacity: 0.75;
+  transition: opacity 0.3s ease;
+}
+
+.glass-1:hover::before,
+.glass-2:hover::before,
+.glass-3:hover::before {
+  opacity: 1;
+}
+
+/* 聚光灯高光：--spot-x/y 由 useTilt 写入，仅精确指针设备可见 */
+.card-spotlight {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    260px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    var(--glass-highlight),
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.glass-2:hover > .card-spotlight,
+.glass-3:hover > .card-spotlight {
+  opacity: 0.55;
+}
+
+html[data-fx='off'] .card-spotlight {
+  display: none;
 }
 
 .glass-1 {
@@ -38,14 +74,18 @@
   background: var(--glass-bg-2);
   backdrop-filter: blur(20px) saturate(170%);
   -webkit-backdrop-filter: blur(20px) saturate(170%);
-  box-shadow: var(--shadow-card), inset 0 1px 0 var(--glass-highlight);
+  box-shadow:
+    var(--shadow-card),
+    inset 0 1px 0 var(--glass-highlight);
 }
 
 .glass-3 {
   background: var(--glass-bg-3);
   backdrop-filter: blur(32px) saturate(180%);
   -webkit-backdrop-filter: blur(32px) saturate(180%);
-  box-shadow: var(--shadow-float), inset 0 1px 0 var(--glass-highlight);
+  box-shadow:
+    var(--shadow-float),
+    inset 0 1px 0 var(--glass-highlight);
 }
 
 /* 悬停抬升 + 霓虹描边 */

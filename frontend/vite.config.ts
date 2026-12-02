@@ -29,6 +29,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // three.js 独立 chunk 较大，放宽 precache 上限保证离线可用
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api/],
         runtimeCaching: [
@@ -66,6 +68,16 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         pet: fileURLToPath(new URL('./pet.html', import.meta.url)),
+      },
+      output: {
+        // 重型视觉库独立分包：three/echarts 均懒加载，首屏关键路径只增加 GSAP
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('three')) return 'vendor-three'
+          if (id.includes('echarts') || id.includes('zrender')) return 'vendor-echarts'
+          if (id.includes('gsap')) return 'vendor-gsap'
+          return undefined
+        },
       },
     },
   },

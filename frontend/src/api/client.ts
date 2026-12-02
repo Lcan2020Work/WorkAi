@@ -14,8 +14,7 @@ const IS_ELECTRON = typeof navigator !== 'undefined' && navigator.userAgent.incl
 /** 统一 API 客户端：开发期走 vite proxy，生产 / APP 期可用 VITE_API_BASE_URL 覆盖。 */
 const client = axios.create({
   baseURL:
-    import.meta.env.VITE_API_BASE_URL ||
-    (IS_ELECTRON ? 'http://127.0.0.1:8000/api/v1' : '/api/v1'),
+    import.meta.env.VITE_API_BASE_URL || (IS_ELECTRON ? 'http://127.0.0.1:8000/api/v1' : '/api/v1'),
   timeout: 30000,
 })
 
@@ -52,7 +51,12 @@ client.interceptors.response.use(
 
     const method = String(error.config?.method ?? '').toLowerCase()
     const url = String(error.config?.url ?? '')
-    if (!error.response && MUTATIONS.has(method) && url.startsWith('/') && !error.config?.__noQueue) {
+    if (
+      !error.response &&
+      MUTATIONS.has(method) &&
+      url.startsWith('/') &&
+      !error.config?.__noQueue
+    ) {
       // 网络层失败（离线 / 后端未启动）：记成变更集入队，联网后整批补传（ADR-004）
       try {
         const [{ useOfflineStore }, { useToastStore }] = await Promise.all([

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import GlassCard from '@/components/ui/GlassCard.vue'
 import { useLogs } from '@/composables/useLogs'
 import { useToastStore } from '@/stores/toast'
 import { fireConfetti } from '@/utils/fx'
+import { getFxTier, gsap } from '@/utils/motion'
 
 const PRESETS = [25, 15, 5]
 
@@ -36,6 +37,46 @@ const clock = computed(() => {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 })
 
+/* 计时环：GSAP 驱动 stroke-dasharray 平滑过渡；开始/完成时脉冲辉光 */
+const barEl = ref<SVGCircleElement | null>(null)
+const ringWrap = ref<HTMLElement | null>(null)
+
+watch(progress, (p) => {
+  const bar = barEl.value
+  if (!bar) return
+  const target = `${p * C} ${C}`
+  if (getFxTier() === 'off') {
+    bar.setAttribute('stroke-dasharray', target)
+    return
+  }
+  gsap.to(bar, {
+    attr: { 'stroke-dasharray': target },
+    duration: 0.6,
+    ease: 'power2.out',
+    overwrite: true,
+  })
+})
+
+function pulseRing() {
+  if (getFxTier() === 'off' || !ringWrap.value) return
+  gsap.fromTo(
+    ringWrap.value,
+    { scale: 1 },
+    {
+      scale: 1.06,
+      duration: 0.18,
+      yoyo: true,
+      repeat: 1,
+      ease: 'power2.out',
+      clearProps: 'transform',
+    },
+  )
+}
+
+onMounted(() => {
+  barEl.value?.setAttribute('stroke-dasharray', `${progress.value * C} ${C}`)
+})
+
 function pickPreset(min: number) {
   presetMin.value = min
   stop(false)
@@ -48,6 +89,7 @@ function toggle() {
     return
   }
   running.value = true
+  pulseRing()
   handle = window.setInterval(() => {
     remaining.value--
     if (remaining.value <= 0) {
@@ -64,6 +106,7 @@ function stop(finished: boolean) {
   const elapsedMin = presetMin.value - Math.floor(remaining.value / 60)
   if (finished) {
     remaining.value = 0
+    pulseRing()
     logFocus(presetMin.value)
     fireConfetti()
     toast.push(`专注完成！已记录 ${presetMin.value} 分钟`)
@@ -104,15 +147,15 @@ onBeforeUnmount(() => window.clearInterval(handle))
     </div>
 
     <div class="flex items-center gap-5">
-      <div class="timer-ring-wrap">
+      <div ref="ringWrap" class="timer-ring-wrap">
         <svg viewBox="0 0 120 120" class="timer-svg" aria-hidden="true">
           <circle cx="60" cy="60" :r="R" class="timer-track" />
           <circle
+            ref="barEl"
             cx="60"
             cy="60"
             :r="R"
             class="timer-bar"
-            :stroke-dasharray="`${progress * C} ${C}`"
             transform="rotate(-90 60 60)"
           />
         </svg>

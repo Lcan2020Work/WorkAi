@@ -270,3 +270,100 @@
     box-shadow: 0 0 26px var(--glow-primary);
   }
 }
+
+/* ---------- 占位页里程碑轨道环 ---------- */
+.milestone-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.placeholder-orbit {
+  position: absolute;
+  inset: -9px -14px;
+  border: 1px dashed color-mix(in srgb, var(--primary) 40%, transparent);
+  border-radius: 999px;
+  animation: orbit-spin 14s linear infinite;
+  pointer-events: none;
+}
+
+.orbit-dot {
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 8px var(--glow-primary);
+}
+
+@keyframes orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- 降级兜底：off 级 / 系统减弱动效时装饰动画全部静止 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob,
+  .text-gradient-flow,
+  .glow-orb,
+  .skeleton::after,
+  .typing-cursor::after,
+  .placeholder-orbit,
+  .status-dot-off,
+  .due-overdue,
+  .running-dot {
+    animation: none !important;
+  }
+
+  .stagger-in {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .btn-primary::after {
+    display: none;
+  }
+
+  /* 折叠容器与 chevron：降级态瞬时切换 */
+  .form-more,
+  .nav-group-body,
+  .expand-toggle svg,
+  .nav-group-label .nav-chevron {
+    transition: none !important;
+  }
+}
+
+html[data-fx='off'] .aurora-blob,
+html[data-fx='off'] .text-gradient-flow,
+html[data-fx='off'] .glow-orb,
+html[data-fx='off'] .skeleton::after,
+html[data-fx='off'] .typing-cursor::after,
+html[data-fx='off'] .placeholder-orbit,
+html[data-fx='off'] .status-dot-off,
+html[data-fx='off'] .due-overdue,
+html[data-fx='off'] .running-dot {
+  animation: none !important;
+}
+
+html[data-fx='off'] .stagger-in {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+
+html[data-fx='off'] .btn-primary::after {
+  display: none;
+}
+
+html[data-fx='off'] .form-more,
+html[data-fx='off'] .nav-group-body,
+html[data-fx='off'] .expand-toggle svg,
+html[data-fx='off'] .nav-group-label .nav-chevron {
+  transition: none !important;
+}

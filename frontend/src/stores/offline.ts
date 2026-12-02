@@ -41,11 +41,27 @@ function minutesFrom(url: string, data: unknown): number | undefined {
   return Number.isFinite(value) && value > 0 ? value : undefined
 }
 
-function summarize(op: SyncEntity, kind: SyncOpKind, data: unknown, entityId?: number | null): string {
+function summarize(
+  op: SyncEntity,
+  kind: SyncOpKind,
+  data: unknown,
+  entityId?: number | null,
+): string {
   const title = (data as { title?: unknown } | null)?.title
-  const label = typeof title === 'string' && title.trim() ? `「${title.trim().slice(0, 20)}」` : entityId ? `#${entityId}` : ''
+  const label =
+    typeof title === 'string' && title.trim()
+      ? `「${title.trim().slice(0, 20)}」`
+      : entityId
+        ? `#${entityId}`
+        : ''
   if (op === 'unknown') return `旧接口 ${kind}`
-  return { create: `新建${label}`, update: `更新${label}`, delete: `删除${label}`, restore: `恢复${label}`, focus: `专注工时${label}` }[kind]
+  return {
+    create: `新建${label}`,
+    update: `更新${label}`,
+    delete: `删除${label}`,
+    restore: `恢复${label}`,
+    focus: `专注工时${label}`,
+  }[kind]
 }
 
 /** HTTP 调用 → 变更集条目；无法协议化的（旧 /logs 等）保留原请求形状。 */
@@ -57,7 +73,15 @@ function opFromRequest(method: string, url: string, data: unknown): OutboxOp {
 
   if (task) {
     const kind: SyncOpKind =
-      m === 'delete' ? 'delete' : m === 'patch' || m === 'put' ? 'update' : task.action === 'focus' ? 'focus' : task.action === 'restore' ? 'restore' : 'create'
+      m === 'delete'
+        ? 'delete'
+        : m === 'patch' || m === 'put'
+          ? 'update'
+          : task.action === 'focus'
+            ? 'focus'
+            : task.action === 'restore'
+              ? 'restore'
+              : 'create'
     const payload = { ...body }
     delete payload.minutes
     const op: OutboxOp = {
@@ -69,7 +93,7 @@ function opFromRequest(method: string, url: string, data: unknown): OutboxOp {
       ref_uuid: kind === 'create' ? idb.newId() : null,
       base_version: typeof payload.base_version === 'number' ? payload.base_version : null,
       payload: kind === 'create' || kind === 'update' ? payload : null,
-      minutes: kind === 'focus' ? minutesFrom(url, data) ?? null : null,
+      minutes: kind === 'focus' ? (minutesFrom(url, data) ?? null) : null,
       kind: (body.kind as string | undefined) ?? null,
       summary: summarize('task', kind, data, task.id ?? null),
     }
@@ -117,11 +141,15 @@ export const useOfflineStore = defineStore('offline', () => {
   let streak = 0
   let nextRetryAt = 0
 
-  const pendingOps = computed(() => ops.value.filter((o) => o.state === 'pending' || o.state === 'inflight'))
+  const pendingOps = computed(() =>
+    ops.value.filter((o) => o.state === 'pending' || o.state === 'inflight'),
+  )
   const failedOps = computed(() => ops.value.filter((o) => o.state === 'failed'))
   const conflictOps = computed(() => ops.value.filter((o) => o.state === 'conflict'))
   const pending = computed(() => pendingOps.value.length)
-  const needsAttention = computed(() => failedOps.value.length + conflictOps.value.length + conflicts.value.length)
+  const needsAttention = computed(
+    () => failedOps.value.length + conflictOps.value.length + conflicts.value.length,
+  )
   const behind = computed(() => Math.max(0, serverCursor.value - localCursor.value))
 
   async function reload() {
@@ -148,7 +176,13 @@ export const useOfflineStore = defineStore('offline', () => {
 
   /** 业务代码显式入队（M1 起 optimistic 写入走这条，不再依赖拦截器兜底）。 */
   async function enqueueOp(partial: Omit<OutboxOp, 'client_op_id' | 'state' | 'attempts' | 'ts'>) {
-    const op: OutboxOp = { ...partial, client_op_id: idb.newId(), state: 'pending', attempts: 0, ts: Date.now() }
+    const op: OutboxOp = {
+      ...partial,
+      client_op_id: idb.newId(),
+      state: 'pending',
+      attempts: 0,
+      ts: Date.now(),
+    }
     await idb.opsAdd(op)
     ops.value = [...ops.value, op]
     void flush()
@@ -162,12 +196,16 @@ export const useOfflineStore = defineStore('offline', () => {
       ops.value = ops.value.filter((o) => o.client_op_id !== op.client_op_id)
       if (op.op === 'create' && result.entity_id && op.ref_uuid) {
         // 离线新建的本地引用回填服务端 id，后续编辑不用再造一条
-        const dependents = ops.value.filter((o) => !o.entity_id && o.ref_uuid && o.ref_uuid === op.ref_uuid)
+        const dependents = ops.value.filter(
+          (o) => !o.entity_id && o.ref_uuid && o.ref_uuid === op.ref_uuid,
+        )
         for (const dep of dependents) {
           await idb.opsPut({ ...dep, entity_id: result.entity_id })
         }
         ops.value = ops.value.map((o) =>
-          !o.entity_id && o.ref_uuid === op.ref_uuid ? { ...o, entity_id: result.entity_id ?? null } : o,
+          !o.entity_id && o.ref_uuid === op.ref_uuid
+            ? { ...o, entity_id: result.entity_id ?? null }
+            : o,
         )
       }
       return true
@@ -190,7 +228,11 @@ export const useOfflineStore = defineStore('offline', () => {
     for (const op of items) {
       const result = byId.get(op.client_op_id)
       if (!result) {
-        await idb.opsPatch(op.client_op_id, { state: 'failed', last_error: '服务端未返回该条结果', attempts: op.attempts + 1 })
+        await idb.opsPatch(op.client_op_id, {
+          state: 'failed',
+          last_error: '服务端未返回该条结果',
+          attempts: op.attempts + 1,
+        })
         continue
       }
       await settle(op, result)
@@ -217,8 +259,16 @@ export const useOfflineStore = defineStore('offline', () => {
     } catch (err) {
       const status = (err as { response?: { status?: number } })?.response?.status
       if (!status) return 'halt' // 仍是网络问题：别把后面的条目一起烧掉
-      await idb.opsPut({ ...op, state: 'failed', attempts: op.attempts + 1, last_error: `HTTP ${status}：${(err as Error).message}`, updated_at: Date.now() })
-      ops.value = ops.value.map((o) => (o.client_op_id === op.client_op_id ? { ...o, state: 'failed' as const } : o))
+      await idb.opsPut({
+        ...op,
+        state: 'failed',
+        attempts: op.attempts + 1,
+        last_error: `HTTP ${status}：${(err as Error).message}`,
+        updated_at: Date.now(),
+      })
+      ops.value = ops.value.map((o) =>
+        o.client_op_id === op.client_op_id ? { ...o, state: 'failed' as const } : o,
+      )
       return 'parked'
     }
   }
@@ -305,7 +355,13 @@ export const useOfflineStore = defineStore('offline', () => {
 
   /** 人工处理：冲突时以本地为准（去掉乐观锁基线强推）。 */
   async function forceLocal(op: OutboxOp) {
-    await idb.opsPut({ ...op, state: 'pending', base_version: null, last_error: null, updated_at: Date.now() })
+    await idb.opsPut({
+      ...op,
+      state: 'pending',
+      base_version: null,
+      last_error: null,
+      updated_at: Date.now(),
+    })
     await reload()
     nextRetryAt = 0
     void flush(true)

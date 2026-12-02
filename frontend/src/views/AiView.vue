@@ -11,7 +11,11 @@ const { messages, sending, send } = useAiChat()
 const input = ref('')
 const scroller = ref<HTMLElement | null>(null)
 
-const suggestions = ['我这周完成了哪些核心工作？', '帮我总结一下最近的阻塞点', '今天应优先处理什么？']
+const suggestions = [
+  '我这周完成了哪些核心工作？',
+  '帮我总结一下最近的阻塞点',
+  '今天应优先处理什么？',
+]
 
 watch(
   messages,

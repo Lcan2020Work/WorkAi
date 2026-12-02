@@ -52,12 +52,13 @@ const form = reactive({
 
 const activeCount = computed(() => rules.value.filter((r) => r.active).length)
 const totalRuns = computed(() => rules.value.reduce((sum, r) => sum + (r.run_count || 0), 0))
-const lastRun = computed(() =>
-  rules.value
-    .map((r) => r.last_run_at)
-    .filter((v): v is string => Boolean(v))
-    .sort()
-    .pop() ?? '',
+const lastRun = computed(
+  () =>
+    rules.value
+      .map((r) => r.last_run_at)
+      .filter((v): v is string => Boolean(v))
+      .sort()
+      .pop() ?? '',
 )
 
 function triggerLabel(trigger: TriggerType | string): string {
@@ -164,7 +165,8 @@ function buildPayload(): RulePayload | null {
   if (c.project_contains.trim()) conditions.project_contains = c.project_contains.trim()
   if (c.tag.trim()) conditions.tag = c.tag.trim()
   const minutes = Number(c.min_duration_min)
-  if (c.min_duration_min && Number.isFinite(minutes) && minutes > 0) conditions.min_duration_min = minutes
+  if (c.min_duration_min && Number.isFinite(minutes) && minutes > 0)
+    conditions.min_duration_min = minutes
   return { name, trigger: form.trigger, conditions, actions }
 }
 
@@ -330,15 +332,30 @@ onMounted(() => {
           </div>
           <div>
             <label class="field-label" for="cond-title">标题包含</label>
-            <input id="cond-title" v-model="form.conditions.title_contains" class="field-input" placeholder="例如：bug" />
+            <input
+              id="cond-title"
+              v-model="form.conditions.title_contains"
+              class="field-input"
+              placeholder="例如：bug"
+            />
           </div>
           <div>
             <label class="field-label" for="cond-project">项目包含</label>
-            <input id="cond-project" v-model="form.conditions.project_contains" class="field-input" placeholder="例如：WorkAi" />
+            <input
+              id="cond-project"
+              v-model="form.conditions.project_contains"
+              class="field-input"
+              placeholder="例如：WorkAi"
+            />
           </div>
           <div>
             <label class="field-label" for="cond-tag">含标签</label>
-            <input id="cond-tag" v-model="form.conditions.tag" class="field-input" placeholder="例如：复盘" />
+            <input
+              id="cond-tag"
+              v-model="form.conditions.tag"
+              class="field-input"
+              placeholder="例如：复盘"
+            />
           </div>
           <div>
             <label class="field-label" for="cond-min">专注不少于（分钟）</label>
@@ -361,7 +378,11 @@ onMounted(() => {
         </div>
         <div class="mb-4 flex flex-col gap-2">
           <div v-for="(a, i) in form.actions" :key="i" class="action-row">
-            <select v-model="a.kind" class="field-input action-kind" :aria-label="`动作 ${i + 1} 类型`">
+            <select
+              v-model="a.kind"
+              class="field-input action-kind"
+              :aria-label="`动作 ${i + 1} 类型`"
+            >
               <option v-for="k in ACTION_KINDS" :key="k" :value="k">
                 {{ ACTION_META[k].icon }} {{ ACTION_META[k].label }}
               </option>
@@ -396,12 +417,7 @@ onMounted(() => {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <button
-            class="btn-glow btn-sm tpl-add"
-            type="button"
-            :disabled="saving"
-            @click="onSave"
-          >
+          <button class="btn-glow btn-sm tpl-add" type="button" :disabled="saving" @click="onSave">
             {{ editingId ? '保存修改' : '创建规则' }}
           </button>
           <button class="btn-glow btn-ghost btn-sm" type="button" @click="onDryRun">
@@ -427,9 +443,7 @@ onMounted(() => {
         <GlassCard :level="2" class="stagger-in p-6" style="--i: 2">
           <div class="mb-3 flex items-center justify-between gap-3">
             <h3 class="m-0 text-base font-semibold">规则列表</h3>
-            <button class="btn-glow btn-ghost btn-sm" type="button" @click="refresh">
-              ⟳ 刷新
-            </button>
+            <button class="btn-glow btn-ghost btn-sm" type="button" @click="refresh">⟳ 刷新</button>
           </div>
           <div v-if="rules.length" class="flex flex-col gap-2">
             <div v-for="r in rules" :key="r.id" class="rule-row">
@@ -443,7 +457,9 @@ onMounted(() => {
                 <div class="rule-meta">{{ triggerLabel(r.trigger) }} · {{ condText(r) }}</div>
                 <div class="rule-meta">动作：{{ actionsText(r) }}</div>
                 <div class="rule-meta">
-                  已触发 {{ r.run_count }} 次{{ r.last_run_at ? ` · 最近 ${prettyDateTime(r.last_run_at)}` : '' }}
+                  已触发 {{ r.run_count }} 次{{
+                    r.last_run_at ? ` · 最近 ${prettyDateTime(r.last_run_at)}` : ''
+                  }}
                 </div>
               </div>
               <div class="flex shrink-0 flex-col gap-1">

@@ -10,13 +10,18 @@ import Segmented from '@/components/ui/Segmented.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { listLogs, deleteLog, updateLog } from '@/api/logs'
 import { useLogs } from '@/composables/useLogs'
+import { useReveal } from '@/composables/useReveal'
 import { useToastStore } from '@/stores/toast'
 import type { LogCreatePayload, LogEntry, LogType } from '@/types/log'
 import { LOG_TYPES } from '@/types/log'
 import { LOG_TYPE_META } from '@/utils/logMeta'
+import { fadeEnter, fadeLeave, modalEnter, modalLeave } from '@/utils/motion'
 
 const toast = useToastStore()
 const { startTimer, stopTimer } = useLogs()
+
+const pageEl = ref<HTMLElement | null>(null)
+useReveal(pageEl)
 
 type TypeFilter = LogType | 'all'
 type ViewMode = 'list' | 'board' | 'timeline'
@@ -118,8 +123,8 @@ async function onTimer(log: LogEntry) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <GlassCard :level="1" class="stagger-in p-5">
+  <div ref="pageEl" class="flex flex-col gap-6" data-reveal-root>
+    <GlassCard :level="1" class="p-5" data-reveal>
       <div class="flex flex-wrap items-end gap-4">
         <div>
           <span class="field-label">视图</span>
@@ -149,7 +154,7 @@ async function onTimer(log: LogEntry) {
       </div>
     </GlassCard>
 
-    <GlassCard :level="2" class="stagger-in p-6" style="--i: 1">
+    <GlassCard :level="2" class="p-6" data-reveal>
       <div class="mb-4 flex items-center justify-between">
         <h3 class="m-0 text-base font-semibold">
           {{ mode === 'list' ? '全部记录' : mode === 'board' ? '状态看板 · 拖拽流转' : '时间轴' }}
@@ -166,38 +171,43 @@ async function onTimer(log: LogEntry) {
         <p class="m-0">没有符合条件的记录</p>
       </div>
 
-      <KanbanBoard
-        v-else-if="mode === 'board'"
-        :logs="logs"
-        @move="onMove"
-        @edit="editing = $event"
-      />
-      <TimelineList v-else-if="mode === 'timeline'" :logs="logs" />
-      <div v-else class="flex flex-col gap-2">
-        <LogCard
-          v-for="(log, i) in logs"
-          :key="log.id"
-          :log="log"
-          show-actions
-          class="stagger-in"
-          :style="{ '--i': Math.min(i, 8) }"
+      <Transition v-else :css="false" mode="out-in" @enter="fadeEnter" @leave="fadeLeave">
+        <KanbanBoard
+          v-if="mode === 'board'"
+          key="board"
+          :logs="logs"
+          @move="onMove"
           @edit="editing = $event"
-          @remove="onRemove"
-          @timer="onTimer"
         />
-      </div>
+        <TimelineList v-else-if="mode === 'timeline'" key="timeline" :logs="logs" />
+        <div v-else key="list" class="flex flex-col gap-2">
+          <LogCard
+            v-for="(log, i) in logs"
+            :key="log.id"
+            :log="log"
+            show-actions
+            class="stagger-in"
+            :style="{ '--i': Math.min(i, 8) }"
+            @edit="editing = $event"
+            @remove="onRemove"
+            @timer="onTimer"
+          />
+        </div>
+      </Transition>
     </GlassCard>
 
-    <div v-if="editing" class="modal-mask" @click.self="editing = null">
-      <GlassCard :level="3" class="w-full max-w-lg p-6">
-        <div class="mb-4 flex items-center justify-between">
-          <h3 class="m-0 text-base font-semibold">编辑记录</h3>
-          <button class="btn-glow btn-ghost btn-sm" type="button" @click="editing = null">
-            关闭
-          </button>
-        </div>
-        <LogForm :initial="editing" :loading="saving" submit-label="保存修改" @submit="onSave" />
-      </GlassCard>
-    </div>
+    <Transition :css="false" appear @enter="modalEnter" @leave="modalLeave">
+      <div v-if="editing" class="modal-mask" @click.self="editing = null">
+        <GlassCard :level="3" class="w-full max-w-lg p-6">
+          <div class="mb-4 flex items-center justify-between">
+            <h3 class="m-0 text-base font-semibold">编辑记录</h3>
+            <button class="btn-glow btn-ghost btn-sm" type="button" @click="editing = null">
+              关闭
+            </button>
+          </div>
+          <LogForm :initial="editing" :loading="saving" submit-label="保存修改" @submit="onSave" />
+        </GlassCard>
+      </div>
+    </Transition>
   </div>
 </template>

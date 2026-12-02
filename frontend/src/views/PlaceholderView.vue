@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import GlassCard from '@/components/ui/GlassCard.vue'
 import GlowButton from '@/components/ui/GlowButton.vue'
+import { useReveal } from '@/composables/useReveal'
 
 /**
  * 未落地模块的占位页。
@@ -18,17 +19,23 @@ const title = computed(() => (route.meta.title as string) ?? '模块')
 const section = computed(() => (route.meta.section as string) ?? '')
 const milestone = computed(() => (route.meta.milestone as string) ?? '后续里程碑')
 const planned = computed(() => (route.meta.planned as string[]) ?? [])
+
+const pageEl = ref<HTMLElement | null>(null)
+useReveal(pageEl)
 </script>
 
 <template>
-  <div class="placeholder-wrap">
-    <GlassCard :level="2">
+  <div ref="pageEl" class="placeholder-wrap" data-reveal-root>
+    <GlassCard :level="2" class="placeholder-card p-6" data-reveal>
       <div class="placeholder-head">
         <div>
           <div class="stat-label">{{ section }} · 规划中</div>
           <h2 class="placeholder-title">{{ title }}</h2>
         </div>
-        <span class="milestone-chip">{{ milestone }}</span>
+        <span class="milestone-wrap">
+          <span class="placeholder-orbit" aria-hidden="true"><i class="orbit-dot"></i></span>
+          <span class="milestone-chip">{{ milestone }}</span>
+        </span>
       </div>
 
       <p class="placeholder-note">

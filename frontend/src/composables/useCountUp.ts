@@ -1,27 +1,34 @@
-import { ref, watch, type Ref } from 'vue'
+import { onScopeDispose, ref, watch, type Ref } from 'vue'
 
-/** 数字滚动动画：统计卡数值变化时缓动过渡。 */
+import { getFxTier, gsap } from '@/utils/motion'
+
+/** 数字滚动动画：GSAP 缓动 + snap 取整；off 级直接赋值。 */
 export function useCountUp(target: Ref<number>, duration = 700): Ref<number> {
   const display = ref(0)
-  let raf = 0
+  const state = { v: 0 }
 
   watch(
     target,
     (to) => {
-      const from = display.value
-      if (from === to) return
-      const start = performance.now()
-      cancelAnimationFrame(raf)
-      const step = (now: number) => {
-        const p = Math.min(1, (now - start) / duration)
-        const eased = 1 - Math.pow(1 - p, 3)
-        display.value = Math.round(from + (to - from) * eased)
-        if (p < 1) raf = requestAnimationFrame(step)
+      if (getFxTier() === 'off') {
+        state.v = to
+        display.value = to
+        return
       }
-      raf = requestAnimationFrame(step)
+      gsap.to(state, {
+        v: to,
+        duration: duration / 1000,
+        ease: 'power3.out',
+        overwrite: true,
+        onUpdate: () => {
+          display.value = Math.round(state.v)
+        },
+      })
     },
     { immediate: true },
   )
+
+  onScopeDispose(() => gsap.killTweensOf(state))
 
   return display
 }
