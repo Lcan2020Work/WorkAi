@@ -31,7 +31,7 @@
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
   pointer-events: none;
-  opacity: 0.75;
+  opacity: 0.9;
   transition: opacity 0.3s ease;
 }
 

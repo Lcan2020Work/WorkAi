@@ -1,15 +1,63 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
 import ChatBubble from '@/components/business/ChatBubble.vue'
 import GlassCard from '@/components/ui/GlassCard.vue'
 import GlowButton from '@/components/ui/GlowButton.vue'
+import HudSysbar from '@/components/ui/HudSysbar.vue'
 import { useAiChat } from '@/composables/useAiChat'
+import { useViewMode } from '@/composables/useViewMode'
+import { useOfflineStore } from '@/stores/offline'
+import type { HudSegment } from '@/types/hud'
 import { openReport } from '@/utils/fx'
 
 const { messages, sending, send } = useAiChat()
 const input = ref('')
 const scroller = ref<HTMLElement | null>(null)
+const { mode } = useViewMode()
+const isCockpit = computed(() => mode.value === 'cockpit')
+const offline = useOfflineStore()
+
+/* 驾驶舱灯条延伸：推理中 STREAM beacon，源标识 MODEL/LOCAL，点击灯操控 */
+const linkOk = computed(() => offline.online && offline.backendUp !== false)
+const lastSource = computed(() => {
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    const m = messages.value[i]
+    if (m.role === 'assistant' && m.source) return m.source
+  }
+  return 'mock'
+})
+const sysSegments = computed<HudSegment[]>(() => [
+  {
+    key: 'link',
+    label: `LINK·${linkOk.value ? 'OK' : 'DOWN'}`,
+    tone: linkOk.value ? 'ok' : 'bad',
+    beacon: !linkOk.value,
+    action: true,
+    title: '点击立即同步',
+  },
+  {
+    key: 'ai',
+    label: sending.value ? 'AI·STREAM' : `AI·${lastSource.value === 'model' ? 'MODEL' : 'LOCAL'}`,
+    tone: sending.value ? 'ok' : undefined,
+    beacon: sending.value,
+    title: sending.value ? '推理中' : '上次应答源',
+  },
+  {
+    key: 'msg',
+    label: `MSG·${messages.value.length}`,
+    action: true,
+    title: '回到会话顶部',
+  },
+])
+
+function onSysSelect(key: string) {
+  if (key === 'link') {
+    void offline.flush(true).then(() => offline.refreshState())
+  } else if (key === 'msg') {
+    scroller.value?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+}
 
 const suggestions = [
   '我这周完成了哪些核心工作？',
@@ -45,6 +93,8 @@ async function onSubmit(text?: string) {
       </button>
       <span class="text-xs section-muted">报告支持一键复制与语音朗读 · Ctrl+K 可随处呼出</span>
     </div>
+
+    <HudSysbar v-if="isCockpit" class="mb-4" :segments="sysSegments" @select="onSysSelect" />
 
     <div ref="scroller" class="flex flex-1 flex-col gap-4 overflow-y-auto pr-2">
       <ChatBubble v-for="(m, i) in messages" :key="i" :message="m" />

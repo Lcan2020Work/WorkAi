@@ -32,8 +32,9 @@ let starting = false
 const pointer = { x: 0, y: 0 }
 
 const LAYERS = [
-  { count: 500, size: 2.4, spread: [110, 62, 40] as const, spin: 0.00016 },
-  { count: 700, size: 1.3, spread: [150, 85, 70] as const, spin: -0.0001 },
+  // 五轮收敛：近景推远 + 缩小 + 降不透明度，消除穿透面板的大糊点
+  { count: 360, size: 1.7, spread: [110, 62, 70] as const, spin: 0.00016 },
+  { count: 600, size: 1.0, spread: [150, 85, 110] as const, spin: -0.0001 },
 ]
 
 function makeSprite(three: ThreeModule): import('three').CanvasTexture {
@@ -70,7 +71,7 @@ function applyTheme() {
     geometry.setAttribute('color', new THREE!.BufferAttribute(layerColors(THREE!, count, p), 3))
     material.blending = p.isDark ? THREE!.AdditiveBlending : THREE!.NormalBlending
     // 亮色下收敛密度与亮度：小点 + 低不透明度，避免满屏彩点像噪点
-    material.opacity = p.isDark ? 0.8 : 0.16
+    material.opacity = p.isDark ? 0.45 : 0.12
     material.size = LAYERS[i].size * (p.isDark ? 1 : 0.65)
     material.needsUpdate = true
   })

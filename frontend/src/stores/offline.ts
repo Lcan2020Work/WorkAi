@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-import client, { getDeviceId, setDeviceId } from '@/api/client'
+import client, { BACKEND_EVENT, getDeviceId, setDeviceId } from '@/api/client'
 import { fetchChanges, fetchConflicts, fetchSyncState, pushOps } from '@/api/sync'
 import { useToastStore } from '@/stores/toast'
 import type { ConflictItem, OpResult, OutboxOp, PushOp, SyncEntity, SyncOpKind } from '@/types/sync'
@@ -128,6 +128,8 @@ function toPushOp(op: OutboxOp): PushOp {
 
 export const useOfflineStore = defineStore('offline', () => {
   const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
+  /** 后端真实存活（拦截器广播）：null=尚未探测；与 online（网卡）是两个维度 */
+  const backendUp = ref<boolean | null>(null)
   const ops = ref<OutboxOp[]>([])
   const conflicts = ref<ConflictItem[]>([])
   const syncing = ref(false)
@@ -380,8 +382,13 @@ export const useOfflineStore = defineStore('offline', () => {
     await reload()
   }
 
+  function onBackend(e: Event) {
+    backendUp.value = Boolean((e as CustomEvent<{ up: boolean }>).detail?.up)
+  }
+
   function init() {
     void loadDeviceId().then(() => reload())
+    window.addEventListener(BACKEND_EVENT, onBackend)
     window.addEventListener('online', () => {
       online.value = true
       nextRetryAt = 0
@@ -401,10 +408,12 @@ export const useOfflineStore = defineStore('offline', () => {
 
   function destroy() {
     window.clearInterval(timer)
+    window.removeEventListener(BACKEND_EVENT, onBackend)
   }
 
   return {
     online,
+    backendUp,
     ops,
     conflicts,
     syncing,

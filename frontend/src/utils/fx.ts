@@ -4,6 +4,7 @@ export const CONFETTI_EVENT = 'workai:confetti'
 export const REPORT_OPEN_EVENT = 'workai:open-report'
 export const PALETTE_OPEN_EVENT = 'workai:open-palette'
 export const SYNC_OPEN_EVENT = 'workai:open-sync'
+export const KEYMAP_OPEN_EVENT = 'workai:open-keymap'
 
 /** 触发一次全屏礼花（由 ConfettiHost 接收）。 */
 export function fireConfetti() {
@@ -23,4 +24,9 @@ export function openPalette() {
 /** 打开同步面板：离线队列、失败与冲突都在这里看得见、处理得掉。 */
 export function openSyncPanel() {
   window.dispatchEvent(new CustomEvent(SYNC_OPEN_EVENT))
+}
+
+/** 打开驾驶舱键盘操控表（H / ? 键或灯条 KEYS 段触发）。 */
+export function openKeymap() {
+  window.dispatchEvent(new CustomEvent(KEYMAP_OPEN_EVENT))
 }

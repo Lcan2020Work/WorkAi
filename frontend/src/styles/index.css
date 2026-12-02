@@ -2,6 +2,7 @@
 @import 'tailwindcss';
 @import './glass.css';
 @import './effects.css';
+@import './cockpit.css';
 
 @custom-variant dark (html[data-theme='dark'] &);
 
@@ -1871,6 +1872,28 @@ select.field-input {
   filter: drop-shadow(0 0 6px var(--glow-primary));
 }
 
+/* 达标脉冲波：GSAP 驱动 scale/opacity，静止态不可见 */
+.deck-ring-pulse {
+  fill: none;
+  stroke: var(--success);
+  stroke-width: 3;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 100% 达标态：环/刻度/数字转成功色辉光 */
+.deck-ring-wrap.is-complete .deck-ring-bar {
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--success) 60%, transparent));
+}
+
+.deck-ring-wrap.is-complete .deck-pct {
+  color: var(--success);
+}
+
+.deck-ring-wrap.is-complete .deck-ring-ticks {
+  stroke: var(--success);
+}
+
 .deck-ring-center {
   position: absolute;
   inset: 0;
@@ -2076,6 +2099,54 @@ select.field-input {
 
 .feed-row {
   position: relative;
+  /* 六轮：行体回中性——tone-* 只驱动节点/左轨/徽章，杜绝整行糖果色块 */
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+  border-radius: var(--radius-md);
+}
+
+/* 左侧状态轨：仪表「通道条」，状态色的唯一大面积载体 */
+.feed-row::after {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--neutral);
+  opacity: 0.35;
+}
+
+.feed-row.tone-success::after {
+  background: var(--success);
+}
+
+.feed-row.tone-primary::after {
+  background: var(--primary);
+}
+
+.feed-row.tone-warning::after {
+  background: var(--warning);
+}
+
+.feed-row.tone-danger::after {
+  background: var(--danger);
+}
+
+/* 标准模式精致行卡：中性微 elev + 发丝描边，hover 提亮 */
+.feed-row .log-card {
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--field-border);
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.feed-row:hover .log-card {
+  background: var(--field-bg-focus);
+  box-shadow: inset 0 0 0 1px var(--glass-border);
 }
 
 .feed-row::before {

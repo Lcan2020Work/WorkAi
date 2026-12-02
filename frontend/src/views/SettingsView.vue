@@ -1,18 +1,26 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import GlassCard from '@/components/ui/GlassCard.vue'
+import HudSysbar from '@/components/ui/HudSysbar.vue'
 import Segmented from '@/components/ui/Segmented.vue'
+import SigScope from '@/components/ui/SigScope.vue'
 import { useLogs } from '@/composables/useLogs'
 import { useTheme } from '@/composables/useTheme'
+import { useViewMode } from '@/composables/useViewMode'
+import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
+import type { HudSegment, ScopeItem } from '@/types/hud'
 import type { ThemeMode } from '@/stores/theme'
+import type { ViewMode } from '@/stores/viewMode'
 import type { LogType, Recur, Template } from '@/types/log'
 import { LOG_TYPES } from '@/types/log'
 import { LOG_TYPE_META } from '@/utils/logMeta'
+import { SYNC_OPEN_EVENT } from '@/utils/fx'
 import { getFxTierSetting, setFxTier, type FxTierSetting } from '@/utils/motion'
 
 const { theme, setTheme } = useTheme()
+const { mode, setMode } = useViewMode()
 const {
   stats,
   refresh,
@@ -24,6 +32,67 @@ const {
   runTemplates,
 } = useLogs()
 const toast = useToastStore()
+const offline = useOfflineStore()
+const isCockpit = computed(() => mode.value === 'cockpit')
+
+/* 八轮：模板中心仪表语言——示波镜按默认状态分布，blip 点击=预填新建模板状态 */
+const TPL_TONES: Record<LogType, ScopeItem['tone']> = {
+  done: 'success',
+  doing: 'primary',
+  todo: 'warning',
+  blocked: 'danger',
+  note: 'neutral',
+}
+const scopeItems = computed<ScopeItem[]>(() =>
+  LOG_TYPES.map((t) => ({
+    key: t,
+    label: LOG_TYPE_META[t].label,
+    tone: TPL_TONES[t],
+    count: templates.value.filter((x) => x.type === t).length,
+  })),
+)
+
+function onScopeSelect(key: string) {
+  tplType.value = key as LogType
+}
+
+const linkOk = computed(() => offline.online && offline.backendUp !== false)
+const tplActive = computed(() => templates.value.filter((t) => t.active).length)
+const sysSegments = computed<HudSegment[]>(() => [
+  {
+    key: 'link',
+    label: `LINK·${linkOk.value ? 'OK' : 'DOWN'}`,
+    tone: linkOk.value ? 'ok' : 'bad',
+    beacon: !linkOk.value,
+    action: true,
+    title: '点击立即同步',
+  },
+  { key: 'tpl', label: `TPL·${templates.value.length}`, title: '模板总数' },
+  {
+    key: 'act',
+    label: `ACT·${tplActive.value}`,
+    tone: tplActive.value ? 'ok' : undefined,
+    title: '启用中模板数',
+  },
+  { key: 'gen', label: 'GEN·RUN', action: true, title: '点击立即生成今日重复任务' },
+  {
+    key: 'outbox',
+    label: `OUTBOX·${offline.pending}`,
+    tone: offline.pending ? 'warn' : undefined,
+    action: true,
+    title: '打开同步面板',
+  },
+])
+
+function onSysSelect(key: string) {
+  if (key === 'link') {
+    void offline.flush(true).then(() => offline.refreshState())
+  } else if (key === 'gen') {
+    void onRun()
+  } else if (key === 'outbox') {
+    window.dispatchEvent(new CustomEvent(SYNC_OPEN_EVENT))
+  }
+}
 
 onMounted(() => {
   void refresh()
@@ -33,6 +102,12 @@ onMounted(() => {
 const themeOptions: { value: ThemeMode; label: string }[] = [
   { value: 'dark', label: '暗色（主视觉）' },
   { value: 'light', label: '亮色' },
+]
+
+/* 显示模式：驾驶舱 HUD 为默认主视觉，标准模式保留原玻璃风格 */
+const modeOptions: { value: ViewMode; label: string }[] = [
+  { value: 'cockpit', label: '驾驶舱（HUD）' },
+  { value: 'normal', label: '标准' },
 ]
 
 /* 特效等级：自动按设备性能/系统减弱动效判级，手动覆盖存 localStorage */
@@ -121,10 +196,19 @@ async function onRun() {
 
 <template>
   <div class="grid gap-6 lg:grid-cols-2">
+    <div v-if="isCockpit" class="page-hud lg:col-span-2">
+      <SigScope :items="scopeItems" label="TPL·SCOPE" @select="onScopeSelect" />
+      <HudSysbar :segments="sysSegments" @select="onSysSelect" />
+    </div>
+
     <GlassCard :level="2" class="stagger-in p-6">
       <h3 class="mt-0 text-base font-semibold">外观</h3>
       <p class="settings-desc">暗色为主视觉（白字高对比），亮色模式单独校准控件配色。</p>
       <Segmented :model-value="theme" :options="themeOptions" @update:model-value="setTheme" />
+      <p class="settings-desc mt-4">
+        驾驶舱：HUD 角标 / 扫描线 / 等宽遥测数字 + 全息地平线背景；标准：原玻璃拟态风格 + 粒子星云。
+      </p>
+      <Segmented :model-value="mode" :options="modeOptions" @update:model-value="setMode" />
     </GlassCard>
 
     <GlassCard :level="2" class="stagger-in p-6" style="--i: 1">

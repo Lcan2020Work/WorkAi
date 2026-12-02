@@ -6,21 +6,80 @@ import CommandPalette from '@/components/business/CommandPalette.vue'
 import ReportModal from '@/components/business/ReportModal.vue'
 import SyncPanel from '@/components/business/SyncPanel.vue'
 import ConfettiHost from '@/components/ui/ConfettiHost.vue'
+import BootSequence from '@/components/ui/BootSequence.vue'
+import HudCaution from '@/components/ui/HudCaution.vue'
+import HudKeymap from '@/components/ui/HudKeymap.vue'
+import HoloHorizon from '@/components/ui/HoloHorizon.vue'
+import ModeToggle from '@/components/ui/ModeToggle.vue'
 import ParticleNebula from '@/components/ui/ParticleNebula.vue'
 import ThemeToggle from '@/components/ui/ThemeToggle.vue'
 import ToastHost from '@/components/ui/ToastHost.vue'
+import { useViewMode } from '@/composables/useViewMode'
+import { useCockpitAlerts } from '@/composables/useCockpitAlerts'
+import { useCockpitKeys } from '@/composables/useCockpitKeys'
 import { NAV_SECTIONS, type NavItem } from '@/config/nav'
 import { useOfflineStore } from '@/stores/offline'
+import { useToastStore } from '@/stores/toast'
 import { prettyDate, todayStr } from '@/utils/date'
 import { openPalette, openReport, openSyncPanel } from '@/utils/fx'
-import { EASE_OUT, getFxTier, gsap, pageEnter, pageLeave } from '@/utils/motion'
+import { EASE_OUT, getFxTier, gsap, modalEnter, modalLeave, pageEnter, pageLeave, prefersReducedMotion } from '@/utils/motion'
 
 const route = useRoute()
 const router = useRouter()
 const offline = useOfflineStore()
+const { mode } = useViewMode()
 const title = computed(() => (route.meta.title as string) ?? 'WorkAi')
 const subtitle = computed(() => `${prettyDate(todayStr())} · 本地优先的智能工作流`)
+
+// 后端存活指示：网卡在线 ≠ 后端活着（代理 500 曾让侧栏误报「已连接」）
+const backendState = computed(() => {
+  if (!offline.online) return 'offline'
+  if (offline.backendUp === false) return 'down'
+  if (offline.backendUp === null) return 'probe'
+  return 'up'
+})
+const backendLabel = computed(
+  () =>
+    ({
+      up: '后端已连接',
+      down: '后端未连接（数据在本机）',
+      probe: '检测后端…',
+      offline: '离线模式（数据仍在本机）',
+    })[backendState.value],
+)
 const sections = NAV_SECTIONS
+
+/* 开机自检：驾驶舱每会话首启一次；off 级不挂载（组件内亦无动画依赖） */
+const booted = ref(sessionStorage.getItem('workai:booted') === '1')
+const showBoot = computed(
+  () =>
+    !booted.value &&
+    mode.value === 'cockpit' &&
+    getFxTier() !== 'off' &&
+    !prefersReducedMotion(),
+)
+
+function onBootDone() {
+  booted.value = true
+}
+
+/* 九轮：驾驶舱键盘操控（单键直达灯条动作与舱内导航）+ KEY·MAP 操控表 */
+const { keymapOpen } = useCockpitKeys()
+
+/* 十轮：master 告警条跨页置顶，告警新增联动 alert 音效（composable 内 watch） */
+const { alerts } = useCockpitAlerts()
+const toast = useToastStore()
+
+function onAlertSelect(key: string) {
+  const hit = alerts.value.find((a) => a.key === key)
+  if (!hit) return
+  if (hit.action === 'sync') {
+    void offline.flush(true).then(() => offline.refreshState())
+    toast.push('同步指令已下达', 'info')
+  } else {
+    openSyncPanel()
+  }
+}
 
 /** 部分导航项是动作（命令面板 / 报告 / 同步面板），不是路由。 */
 function onNavClick(item: NavItem) {
@@ -114,6 +173,39 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => navObserver?.disconnect())
+
+/* ---------- 显示模式切换：GSAP 扫光幕 + 面板重启 stagger ---------- */
+const flashEl = ref<HTMLElement | null>(null)
+
+watch(mode, () => {
+  if (getFxTier() === 'off') return
+  const flash = flashEl.value
+  if (flash) {
+    gsap
+      .timeline({ overwrite: true })
+      .set(flash, { backgroundPosition: '130% 0' })
+      .to(flash, { opacity: 0.9, duration: 0.12, ease: 'power1.out' })
+      .to(flash, { backgroundPosition: '-50% 0', duration: 0.5, ease: 'power2.inOut' }, '<')
+      .to(flash, { opacity: 0, duration: 0.25, ease: 'power1.in' }, '-=0.15')
+  }
+  // 面板重启：当前页 reveal 元素快速重入场，模拟仪表重新上电
+  const panels = document.querySelectorAll('.content [data-reveal]')
+  if (panels.length) {
+    gsap.fromTo(
+      panels,
+      { opacity: 0.3, y: 10 },
+      {
+        opacity: 1,
+        y: 0,
+        duration: 0.45,
+        ease: EASE_OUT,
+        stagger: 0.05,
+        overwrite: true,
+        clearProps: 'opacity,transform',
+      },
+    )
+  }
+})
 </script>
 
 <template>
@@ -124,7 +216,8 @@ onBeforeUnmount(() => navObserver?.disconnect())
       <span class="aurora-blob b3"></span>
       <div class="grid-overlay"></div>
       <div class="noise-overlay"></div>
-      <ParticleNebula />
+      <HoloHorizon v-if="mode === 'cockpit'" />
+      <ParticleNebula v-else />
     </div>
 
     <aside class="sidebar glass-1">
@@ -197,8 +290,8 @@ onBeforeUnmount(() => navObserver?.disconnect())
 
       <div class="side-status">
         <div class="flex items-center gap-2">
-          <span :class="['status-dot', !offline.online && 'status-dot-off']"></span>
-          {{ offline.online ? '后端已连接' : '离线模式（数据仍在本机）' }}
+          <span :class="['status-dot', backendState !== 'up' && 'status-dot-off']"></span>
+          {{ backendLabel }}
         </div>
         <button
           v-if="offline.pending || offline.needsAttention"
@@ -242,11 +335,17 @@ onBeforeUnmount(() => navObserver?.disconnect())
           <button class="kbd-chip" type="button" title="命令面板" @click="openPalette">
             Ctrl K
           </button>
+          <ModeToggle />
           <ThemeToggle />
         </div>
       </header>
 
       <main class="content">
+        <HudCaution
+          v-if="mode === 'cockpit' && alerts.length"
+          :alerts="alerts"
+          @select="onAlertSelect"
+        />
         <RouterView v-slot="{ Component }">
           <Transition :css="false" mode="out-in" @enter="pageEnter" @leave="pageLeave">
             <component :is="Component" :key="route.path" />
@@ -255,10 +354,15 @@ onBeforeUnmount(() => navObserver?.disconnect())
       </main>
     </div>
 
+    <BootSequence v-if="showBoot" @done="onBootDone" />
+    <Transition :css="false" appear @enter="modalEnter" @leave="modalLeave">
+      <HudKeymap v-if="keymapOpen && mode === 'cockpit'" @close="keymapOpen = false" />
+    </Transition>
     <ToastHost />
     <CommandPalette />
     <ReportModal />
     <SyncPanel />
     <ConfettiHost />
+    <div ref="flashEl" class="mode-flash" aria-hidden="true"></div>
   </div>
 </template>

@@ -7,6 +7,9 @@
 :root {
   --font-sans:
     'Inter', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  /* 驾驶舱遥测数字 / HUD 读数：等宽字体，全部系统本地回退 */
+  --font-mono:
+    'JetBrains Mono', 'Cascadia Code', 'SF Mono', Consolas, 'Courier New', monospace;
 
   /* 圆角体系 */
   --radius-sm: 12px;
@@ -47,13 +50,14 @@ html[data-theme='dark'] {
   --bg-elev: #0b1020;
 
   --text-primary: #ffffff;
-  --text-secondary: rgba(255, 255, 255, 0.72);
-  --text-muted: rgba(255, 255, 255, 0.45);
+  --text-secondary: rgba(255, 255, 255, 0.82);
+  --text-muted: rgba(255, 255, 255, 0.6);
 
-  --glass-bg-1: rgba(13, 19, 38, 0.35);
-  --glass-bg-2: rgba(13, 19, 38, 0.55);
-  --glass-bg-3: rgba(8, 12, 26, 0.78);
-  --glass-border: rgba(255, 255, 255, 0.08);
+  /* 五轮层次 pass：实底抬升，背景粒子/网格不再穿透面板 */
+  --glass-bg-1: rgba(13, 19, 38, 0.6);
+  --glass-bg-2: rgba(13, 19, 38, 0.78);
+  --glass-bg-3: rgba(8, 12, 26, 0.9);
+  --glass-border: rgba(255, 255, 255, 0.14);
   --glass-highlight: rgba(255, 255, 255, 0.09);
   --glass-edge: linear-gradient(
     135deg,
@@ -63,7 +67,7 @@ html[data-theme='dark'] {
   );
 
   --field-bg: rgba(255, 255, 255, 0.04);
-  --field-border: rgba(255, 255, 255, 0.1);
+  --field-border: rgba(255, 255, 255, 0.14);
   --field-bg-focus: rgba(255, 255, 255, 0.07);
 
   --shadow-card: 0 12px 40px rgba(2, 6, 23, 0.45);
@@ -90,17 +94,18 @@ html[data-theme='light'] {
   --info: #0284c7;
   --neutral: #64748b;
 
-  --bg-base: #eef2f9;
+  --bg-base: #e9eef6;
   --bg-elev: #f8fafc;
 
   --text-primary: #0f172a;
-  --text-secondary: rgba(15, 23, 42, 0.72);
-  --text-muted: rgba(15, 23, 42, 0.5);
+  --text-secondary: rgba(15, 23, 42, 0.8);
+  --text-muted: rgba(15, 23, 42, 0.62);
 
-  --glass-bg-1: rgba(255, 255, 255, 0.42);
-  --glass-bg-2: rgba(255, 255, 255, 0.62);
-  --glass-bg-3: rgba(255, 255, 255, 0.86);
-  --glass-border: rgba(255, 255, 255, 0.75);
+  /* 七轮亮色层次：基色加深 + 面板实底抬升 + 暗发丝描边 + 投影加重，三层分离 */
+  --glass-bg-1: rgba(255, 255, 255, 0.78);
+  --glass-bg-2: rgba(255, 255, 255, 0.9);
+  --glass-bg-3: rgba(255, 255, 255, 0.97);
+  --glass-border: rgba(15, 23, 42, 0.1);
   --glass-highlight: rgba(255, 255, 255, 0.85);
   --glass-edge: linear-gradient(
     135deg,
@@ -110,11 +115,11 @@ html[data-theme='light'] {
   );
 
   --field-bg: rgba(255, 255, 255, 0.7);
-  --field-border: rgba(15, 23, 42, 0.12);
+  --field-border: rgba(15, 23, 42, 0.14);
   --field-bg-focus: #ffffff;
 
-  --shadow-card: 0 12px 32px rgba(15, 23, 42, 0.08);
-  --shadow-float: 0 24px 56px rgba(15, 23, 42, 0.14);
+  --shadow-card: 0 12px 32px rgba(15, 23, 42, 0.12);
+  --shadow-float: 0 24px 56px rgba(15, 23, 42, 0.18);
   --glow-primary: rgba(8, 145, 178, 0.25);
 
   --grid-line: rgba(15, 23, 42, 0.05);

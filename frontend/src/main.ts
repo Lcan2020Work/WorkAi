@@ -5,6 +5,7 @@ import App from './App.vue'
 import router from './router'
 import { useOfflineStore } from './stores/offline'
 import { useThemeStore } from './stores/theme'
+import { useViewModeStore } from './stores/viewMode'
 import { applyFxAttr } from './utils/motion'
 import './styles/index.css'
 
@@ -14,6 +15,7 @@ app.use(createPinia())
 app.use(router)
 
 useThemeStore().init()
+useViewModeStore().init()
 useOfflineStore().init()
 applyFxAttr()
 
