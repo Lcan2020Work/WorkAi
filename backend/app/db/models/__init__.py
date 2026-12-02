@@ -5,6 +5,7 @@ from app.db.models.sync import ChangeLog, Notification, SyncConflict, SyncDevice
 from app.db.models.work import (
     OPEN_STATUSES,
     OUTCOME_KINDS,
+    PROGRESS_EXCLUDED_STATUSES,
     TASK_PRIORITIES,
     TASK_STATUSES,
     Project,
@@ -35,6 +36,7 @@ __all__ = [
     "TimeEntry",
     "TASK_STATUSES",
     "OPEN_STATUSES",
+    "PROGRESS_EXCLUDED_STATUSES",
     "TASK_PRIORITIES",
     "OUTCOME_KINDS",
     "ChangeLog",
