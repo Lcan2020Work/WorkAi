@@ -2,6 +2,7 @@
 
 说明：现有路由文件平铺在 api/v1/ 下，M1 路由数超过 8 个时整体迁入 api/v1/routers/。
 """
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query
@@ -21,6 +22,10 @@ def list_tasks(
     priority: Optional[str] = Query(default=None),
     project_id: Optional[int] = Query(default=None),
     work_date: Optional[str] = Query(default=None, description="YYYY-MM-DD"),
+    work_date_from: Optional[date] = Query(default=None, description="起始日（含），YYYY-MM-DD"),
+    work_date_to: Optional[date] = Query(default=None, description="截止日（含），YYYY-MM-DD"),
+    open: bool = Query(default=False, description="仅未完结 todo/doing/blocked（含逾期）"),
+    exclude_status: Optional[str] = Query(default=None, description="排除状态，逗号分隔，如 note,archived"),
     q: Optional[str] = Query(default=None, description="标题/描述关键字"),
     only_key: bool = Query(default=False, description="仅今日重点"),
     cursor: Optional[str] = Query(default=None),
@@ -35,6 +40,10 @@ def list_tasks(
         priority=priority,
         project_id=project_id,
         work_date=work_date,
+        work_date_from=work_date_from,
+        work_date_to=work_date_to,
+        open=open,
+        exclude_status=exclude_status,
         keyword=q,
         only_key=only_key,
         cursor=decode_cursor(cursor),

@@ -10,7 +10,7 @@
 3. **怎么做、为什么这么做** → [10-ARCHITECTURE/ADR.md](10-ARCHITECTURE/ADR.md)（决策）+ [SYSTEM.md](10-ARCHITECTURE/SYSTEM.md)（架构与技术债台账）
 4. **数据长什么样** → [10-ARCHITECTURE/DOMAIN-MODEL.md](10-ARCHITECTURE/DOMAIN-MODEL.md)
 5. **谁能看什么** → [10-ARCHITECTURE/SECURITY.md](10-ARCHITECTURE/SECURITY.md)
-6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）/ [iterations/M0-B.md](iterations/M0-B.md)（M0-B 质量体系，**已收工**）；**当前开工单元 M1** → [30-PRODUCT/工作中心.md](30-PRODUCT/工作中心.md)（总览 v2 卡片数据契约）
+6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）/ [iterations/M0-B.md](iterations/M0-B.md)（M0-B 质量体系，**已收工**）；**当前开工单元 M1（2026-12-02 已开工，首项 TD-25 已修）** → [30-PRODUCT/工作中心.md](30-PRODUCT/工作中心.md)（总览 v2 卡片数据契约）。M0 已于 2026-12-02 重启后端补跑 `--release` **10/10 全绿**并正式打上仓库第一个 tag **`v0.6.0`**（指向 `c53d176`，未 push）
 7. **功能有没有漏** → [20-PLANNING/FEATURE-MATRIX.md](20-PLANNING/FEATURE-MATRIX.md)
 
 产品一句话：**把「工作计划 + 项目管控 + 资料收集 + 复盘成长」集中到一个人可长期使用的 AI 工作台**，减少翻盘与反复打开项目目录（需求 2 是灵魂，M2 兑现）。
@@ -67,8 +67,8 @@ docs/
 
 | 断言 | 命令 |
 | --- | --- |
-| **一次跑完全部验证**（M0-B） | `python backend/scripts/quality_gate.py --release`（= `--smoke --load --crash --frontend`，**9 项**：ruff / pytest / 漂移对账 / 库体检 / 冒烟 / 1000 条重放压测 / 崩溃强杀演练 / 前端三项；退出码 `0` = 可发布。日常提交用 `--quick`） |
-| 后端单测（临时库，不碰生产数据） | `cd backend; python -m pytest -q`（**61 例**：双写桥 17 + 同步协议 12 + 配置单源 23 + 项目去重 7 + 迁移链 2） |
+| **一次跑完全部验证**（M0-B） | `python backend/scripts/quality_gate.py --release`（= `--smoke --load --crash --frontend`，**10 项**（前端三项各算一行）：ruff / pytest / 漂移对账 / 库体检 / 冒烟 / 1000 条重放压测 / 崩溃强杀演练 / 前端三项；退出码 `0` = 可发布。日常提交用 `--quick`） |
+| 后端单测（临时库，不碰生产数据） | `cd backend; python -m pytest -q`（**84 例**：配置单源 23 + 任务分页 23 + 双写桥 17 + 同步协议 12 + 项目去重 7 + 迁移链 2） |
 | 迁移可回滚可重跑 | `cd backend; python -m pytest tests/test_migrations.py -q`（临时库自动跑整条链，**首选**）；手跑生产库见 `DEPLOYMENT.md` 的重建流程，`downgrade base` 需 `ALLOW_DROP_ALL=1` |
 | 库健康 | `python scripts/check_db.py`（journal_mode / quick_check / 行数） |
 | 双写桥有没有漏数据 | `python scripts/bridge_logs.py`（退出码 2 = 有漂移；`--reconcile` 修内容漂移） |

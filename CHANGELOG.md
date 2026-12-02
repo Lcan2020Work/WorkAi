@@ -2,7 +2,14 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## Unreleased（M0 地基 · ✅ 2026-12-01 收工 · 版本号 0.6.0，尚未打 tag）
+## Unreleased（M1 工作中心 · 进行中）
+
+> 开工文档：[docs/30-PRODUCT/工作中心.md](docs/30-PRODUCT/工作中心.md)（2026-12-02 建立：需求 10 的 P0 卡片数据契约、`/overview` 聚合口径、D-1～D-4 已定案）。
+
+- **修 TD-25（M1 首项）**：`TaskRepository.list_page()` 的 `total` 原只带 `owner_id + deleted_at`，**任何过滤下的「共 N 条」其实都在数全库**——首屏卡片与明细页必然对不上（[工作中心.md §八.2](docs/30-PRODUCT/工作中心.md) 一致性验收的阻塞项）。现把谓词收成一个 `where` 列表供列表与 `total` 共用，游标只翻页、不进 `total`；同时补上契约要的 `open` / `work_date_from` / `work_date_to` / `exclude_status`（`/api/v1/tasks` 同步透出，日期声明为 `date` 由 FastAPI 挡 422，非法值在仓储层抛 `ValueError` 而不是打折成「不过滤」）；`OPEN` 集合落为常量 `app.db.models.OPEN_STATUSES`。新增 `backend/tests/test_task_repo.py` **23 例**（18 个参数化过滤用例逐条与一条手写 SQL 的 count 对账 + 分页稳定性 + 端到端 `meta.total` 锚点），用例 **61 → 84**；把 `total` 退回旧写法能精确复现 **18 例红**。真实库实测 `?status=done` 由 `total=3` 变 `total=1`
+- **闸门口径修正**：`--release` 实际是 **10 项**（不是旧文案的 9 项）——旧数字来自 M0-B 那轮**不含 `--smoke`** 的运行；2026-12-02 重启后端后补跑 `--release`，**10/10 全 PASS，exit 0**
+
+## v0.6.0（M0 地基 · ✅ 2026-12-01 收工 · 2026-12-02 打 tag `v0.6.0` @ `c53d176`，未 push）
 
 > M0 拆为 M0-A（后端）/ M0-B（质量与闸门）/ M0-C（前端），执行顺序按用户拍板为 A → C → B。
 > 详录：[docs/iterations/M0.md](docs/iterations/M0.md)（M0-A）、[docs/iterations/M0-C.md](docs/iterations/M0-C.md)（M0-C）、[docs/iterations/M0-B.md](docs/iterations/M0-B.md)（M0-B，**两批均已收工**，含 §十一 事故实录）。
@@ -30,13 +37,14 @@
 - **修五个真缺陷**：① `project_repo.get_or_create_by_name` 在 `projects` 有同名重复行时抛 `MultipleResultsFound` → **该项目每次建单永久 500** 且不自愈（生产库实测；三层修复：`order_by(id).limit(1)` + savepoint、`Project` 补**部分**唯一索引 `uq_project_owner_name_active`、`0003_project_name_unique` 先去重再建索引）；② `smoke_api.py` 清理不在异常路径上，失败一次就把造的数据永久留在**用户真实库**（改 `atexit` + 时间下界）；③ `0002_data_bridge.downgrade()` 在空库上 `no such table: log_entries`，导致标着 ✅ 的 M0 红线 5 其实跑不通（加 `has_table` 护栏 + `tests/test_migrations.py` 自动化）；④ 闸门红灯时子进程输出不进管道、日志里只剩 `exit=1`（`capture_output` + 倒尾部 25 行）；⑤ `scripts/sqlq.py` 的写操作黑名单拿**子串包含**判，`created_at`/`updated_at`/`deleted_at` 全部误判，导致这个只读速查工具几乎从没能查过带时间戳的行（改词边界正则；真正防线本就是 `?mode=ro` 只读连接）
 - **数据库迁移**：新增 `0003_project_name_unique`（同名项目去重 + 部分唯一索引）。**只加索引不改列**，可 `downgrade`（已合并的重复行不回退，无回退依据）
 - **生产库误删事故（已恢复，用户数据无损）**：排错时误跑 `alembic downgrade base` 打在生产库上，`drop_all` 删光 14 张**派生表**；旧表不在 `Base.metadata` 里所以用户记录未受损，已由 `0002` 全量重建并清理冒烟残留。防线：`0001_baseline.downgrade()` 默认拒绝，需 `ALLOW_DROP_ALL=1`；[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) 新增「备份与库重建」（WAL 三件套 + 同行钉死 `DATABASE_PATH`）；新增 TD-22（`users`↔`groups` FK 环）/ TD-24（无一键备份）。详录 [M0-B.md §十一](docs/iterations/M0-B.md)
-- **闸门现状**：`quality_gate.py --release` = 9 项（ruff / pytest **61 例** / 漂移对账 / 库体检 / 冒烟 / 重放压测 / 崩溃演练 / 前端三项）；本轮实测不含冒烟的 9 项全 PASS
+- **闸门现状（当时的口径）**：`quality_gate.py` 默认 4 项，加上重放压测 / 崩溃演练 / 前端三项后为 9 项全 PASS（pytest **61 例**）；会写库的 `--smoke` 按用户拍板未在该轮跑，**2026-12-02 重启后端后补跑 `--release` = 10/10 全 PASS**（见上节）
 - **M0 收工口径修正（2026-12-01 拍板）**：红线列表原写「全部通过才算 M0 收工」却又把第 7 条（退出登录不清本地库）推到 M4 自动化——**M0 没有登录，该行为根本没有发生入口**，属自相矛盾。现改为「**六条全绿即算收工**」，第 7 条下移为 M4 红线；M0-C 交付的是「约束已写进契约」（`nav.ts` 的 `LOGOUT_HINT` + `/logout` 占位页），不是用例通过。同时修正 `MILESTONES.md` 三处开工文档路径漂移（`20-PRODUCT` → `30-PRODUCT`，以 `docs/README.md` 的 00/10/20/30 分层为准）
 
-## v0.5.0（最后一个已发布版本 · W4 工作流引擎 + Docker 一键部署）
+## v0.5.0（W4 工作流引擎 + Docker 一键部署）
 
 > 注：截至 2026-12-01 本仓库 **一个 tag 都没打过**（`git tag -l` 为空），v0.1.0~v0.5.0 仅靠本文件的段落标题定年，
-> 0.6.0 已在代码里（`core/config.py`）但未发布。下一个动作是 M0 收工后补打 `v0.6.0`（见 [RELEASE.md](docs/RELEASE.md)）。
+> 0.6.0 已在代码里（`core/config.py`）但未发布。**2026-12-02 已补打第一个 tag `v0.6.0`**（指向 `c53d176`，未 push），
+> v0.1.0~v0.5.0 仍无 tag（历史清洗按拍板 1-A 不做，需单独授权）。
 
 - **工作流规则引擎（自动化）**：触发器（记录创建 / 记录更新 / 状态流转 / 计时结束 / 专注写入）→ 条件（状态、优先级、标题包含、项目包含、标签、最小专注时长，多条 AND）→ 动作（设置状态、设置优先级、添加标签、添加子任务、创建新记录、发送提醒）
 - **接口与可观测性**：`/workflow/rules` 增删改查、`/workflow/dry-run` 用现有记录试运行（不落库）、`/workflow/events` 运行历史与清空；命中即时执行并累计 `run_count` / `last_run_at`，`create_log` 动作不再回灌引擎，天然避免递归

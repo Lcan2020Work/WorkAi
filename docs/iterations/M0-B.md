@@ -109,7 +109,7 @@ D1 是本轮唯一影响线上数据的缺陷——它由「写用例」这个�
 
 - [x] `CHANGELOG.md` 已更新（M0-B 首批 + D1 修复）
 - [x] 版本号 bump 0.6.0 —— **已做**（2026-12-01 第二批，7 处落点逐个核过，见 [RELEASE.md](../RELEASE.md) 步骤 3）
-- [ ] 打 tag —— **M0 已于 2026-12-01 收工**，唯余你重启后端补跑一次 `quality_gate.py --release`（含会写库的冒烟项），再由维护者打 `v0.6.0`（本轮不代做）
+- [x] 打 tag —— **已完成（2026-12-02）**：旧后端进程（无 `--reload`，`/health` 仍报 0.5.0）已重启 → 补跑 `quality_gate.py --release` **10/10 全 PASS（exit 0）**，含会写库的冒烟 51/51 → 已打 `v0.6.0`（指向 `c53d176`，未 push）
 - [x] 第二批**有迁移**（`0003_project_name_unique`：同名去重 + 部分唯一索引），已先在临时库跑完整链再上生产库；`data/pre-rebuild-20261201/` 留有三件套现场备份
 - [x] 技术债台账已刷新：TD-08 ⏳→🟡、TD-19 ⏳→🟡、TD-10/TD-16/TD-20 ✅，新增 TD-22（FK 环）/ TD-23（同名项目 500）/ TD-24（WAL 备份）（[SYSTEM.md §七](../10-ARCHITECTURE/SYSTEM.md)）
 
@@ -124,7 +124,7 @@ D1 是本轮唯一影响线上数据的缺陷——它由「写用例」这个�
 | 版本号 bump **0.6.0**（TD-10） | 7 处落点逐个核过（[RELEASE.md](../RELEASE.md) 步骤 3），`/health` 与 `/openapi.json` 是消费者 | 真源只有 `core/config.py:app_version`；`test_config_parity.py` 的 `NOT_ENV_KNOBS` 特意把 `APP_VERSION` 排除在 `.env` 之外——若允许环境变量覆盖，等于凭空多出一个隐形落点，TD-10 会重演 |
 | `tests/test_project_repo.py`（7 例）+ `tests/test_migrations.py`（2 例）+ `0003_project_name_unique` | **61 passed**；摘掉 `limit(1)` 能精确复现生产的 `MultipleResultsFound` | 见 §十 D4/D6 |
 
-闸门结果（`quality_gate.py --load --crash --frontend`，按用户拍板不含会写库的 `--smoke`）：**9 项全 PASS，exit=0**。
+闸门结果（`quality_gate.py --load --crash --frontend`，按用户拍板不含会写库的 `--smoke`）：**9 项全 PASS，exit=0**。（口径注：加上 `--smoke` 后 `--release` 一共 **10 项**；2026-12-02 重启后端后已补跑，10/10 全 PASS）
 
 ## 十、第二批发现并修复的缺陷
 
@@ -152,4 +152,4 @@ D1 是本轮唯一影响线上数据的缺陷——它由「写用例」这个�
 
 **仍未消除的暴露面**：`users.primary_group_id` ↔ `groups.leader_id` 是 FK 环，`drop_all` 排序不确定（`SAWarning: Can't sort tables for DROP`）。SQLite 不强制 FK，实测不留残表；迁 PG 前必须处理（TD-22）。
 
-**需要用户动作**：本机后端进程仍跑着本轮改动前的内存副本，须由本人重启才会反映 0.6.0 与今天的修复：`cd E:\WorkAi\backend; python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000`。
+**用户动作（已处置 2026-12-02）**：本机后端曾长期跑着本轮改动前的内存副本（PID 17392，启动命令不含 `--reload`，`/health` 回 0.5.0 而代码已是 0.6.0）——**这就是 `--smoke` 必须配「先重启后端」的原因**：不重启等于在测旧代码。2026-12-02 已停旧进程并重启，现进程报 0.6.0，`--release` 打到的确为新代码。

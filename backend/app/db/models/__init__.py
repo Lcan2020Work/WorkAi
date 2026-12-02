@@ -3,6 +3,7 @@ from app.db.models.base import Base, Baseline, apply_patch, now_utc
 from app.db.models.auth import AuditLog, DATA_SCOPE, Group, GroupMember, Role, User, Visibility
 from app.db.models.sync import ChangeLog, Notification, SyncConflict, SyncDevice
 from app.db.models.work import (
+    OPEN_STATUSES,
     OUTCOME_KINDS,
     TASK_PRIORITIES,
     TASK_STATUSES,
@@ -33,6 +34,7 @@ __all__ = [
     "TaskTag",
     "TimeEntry",
     "TASK_STATUSES",
+    "OPEN_STATUSES",
     "TASK_PRIORITIES",
     "OUTCOME_KINDS",
     "ChangeLog",
