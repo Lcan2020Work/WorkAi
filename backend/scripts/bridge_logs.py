@@ -50,11 +50,14 @@ def main() -> int:
         return 0
 
     gaps = log_bridge.drift()
-    print(f"漂移：待补桥 {len(gaps['missing'])} 条，孤儿 {len(gaps['orphan'])} 条")
+    print(f"漂移：待补桥 {len(gaps['missing'])} 条，孤儿 {len(gaps['orphan'])} 条"
+          f"（另有 {len(gaps['tombstoned'])} 条已是墓碑，不算漂移）")
     if gaps["missing"]:
         print("  missing =", gaps["missing"][:20], "..." if len(gaps["missing"]) > 20 else "")
     if gaps["orphan"]:
         print("  orphan  =", gaps["orphan"][:20], "..." if len(gaps["orphan"]) > 20 else "")
+    if gaps["tombstoned"]:
+        print("  墓碑      =", gaps["tombstoned"][:20], "..." if len(gaps["tombstoned"]) > 20 else "")
 
     if not (args.all or args.reconcile):
         return 0 if not gaps["missing"] and not gaps["orphan"] else 2

@@ -159,7 +159,7 @@ GET /sync/state  {"server_cursor":12,"open_conflicts":3,"server_time":"2026-11-3
 
 - [ ] `CHANGELOG.md`：本轮记入「Unreleased · M0 地基」段落（版本号 bump 到 0.6.0 由 M0 收尾统一做，TD-10）
 - [ ] 版本号同步按 [RELEASE.md](../RELEASE.md) 的 7 处落点清单：M0 收尾时执行（旧文案「四处」已修正）
-- [ ] 打 tag：M0 全部收工后 `v0.6.0`
+- [ ] 打 tag：**M0 已于 2026-12-01 收工**（红线口径改为六条全绿，原第 7 条下移 M4）；待重启后端补跑一次 `quality_gate.py --release` 后打 `v0.6.0`
 - [x] 备份：本轮无迁移，未改库结构；演练数据已按前缀精确清理（服务端复核 0 残留）
 - [x] 技术债台账已刷新：TD-09 状态更新 + 新增 TD-12~17（收口补丁又补登 TD-18~21，并刷新 TD-05/08/10/12/14/17）
 - [x] 文档已同步：MILESTONES / SYSTEM / ADR-004+015 / FEATURE-MATRIX / REQUIREMENTS / SECURITY / README / docs-README

@@ -31,7 +31,7 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 
 | 字段 | 类型 | 为什么必须有 |
 | --- | --- | --- |
-| `created_at` / `updated_at` | DateTime（UTC naive，`server_default=CURRENT_TIMESTAMP`） | 增量同步与排序；UTC 统一避免多端时区错乱 |
+| `created_at` / `updated_at` | DateTime（UTC naive）：ORM 写入走 `now_utc()`，**带微秒**；`server_default=CURRENT_TIMESTAMP` 只兜 raw SQL（秒精度） | 增量同步与排序；UTC 统一避免多端时区错乱。比较时间戳时不能假设两边精度一致 |
 | `owner_id` | FK→users.id（SET NULL） | 需求 9 的多用户隔离；**第一张表就带**，避免历史数据无法归属（ADR-007） |
 | `deleted_at` | DateTime，可空 | 软删除 → 撤销、回收站、同步墓碑；删除也是"变更"而非消失（需求 13） |
 | `version` | Integer，默认 1 | 乐观锁 → 冲突检测（`base_version` 不符即 409） |
@@ -44,6 +44,7 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 1. **NOT NULL 列必须同时有 `server_default`**。Python 端 `default` 只在走 ORM 时生效；迁移/导入/备份恢复走 raw SQL 会直接崩（`NOT NULL constraint failed: tasks.plan_min`）。
 2. **JSON 列统一由引擎级 `json_serializer=json_dumps` 序列化**（`ensure_ascii=False`，date/datetime/Decimal/UUID/set 全部兜底）。SQLAlchemy 2.0 已把 serializer 从类型构造参数移到引擎级，写在 `JSON(...)` 上会 `TypeError`。
 3. **新表不得与 legacy 表同名**。旧库已有 `subtasks(log_id)`，新子任务表叫 `task_subtasks`；`env.py` 的 `include_object` 屏蔽 legacy 表，且禁止对「库里有、模型没有」的表生成 DROP。
+   > 更根本的一层保护：这五张旧表**根本不在 `Base.metadata` 里**（它们由 `repository.init_db()` 用裸 sqlite3 建，模型只有 14 张表），所以连 `drop_all` 都碰不到它们——2026-12-01 那次误跑 `downgrade base` 时用户数据得以无损，靠的是这一点，不是 `include_object`（后者只挡 alembic 自动生成那条路）。
 
 ## 三、表清单与关键字段
 
@@ -51,6 +52,9 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 
 **`projects`**（Project）
 `name`(120,idx) · `code`(32,uniq) · `description` · `status`(idx,默认 active) · `color` · `start_date`/`target_date` · **`root_path`(500) / `open_command`(300) / `owner_name`** ← 需求 2 的落点：只存路径引用，绝不复制文件内容 · +Baseline
+> **`(owner_id, name)` 部分唯一索引 `uq_project_owner_name_active`**（0003，2026-12-01）：`get_or_create_by_name` 按名取，没有这个保证时同名两行会直接 `MultipleResultsFound` → 该项目**每次建单永久 500**（TD-23）。
+> 为何是**部分**索引而不是 `UniqueConstraint`：Project 带软删，软掉后重建同名必须允许（`tags` 能用普通约束是因为它没有软删列）。
+> 已知边界：`owner_id` 可空而唯一索引默认 NULLS DISTINCT，所以 `owner_id IS NULL` 的行不受保护（单用户本地不会走到；多人共库应先改 `owner_id NOT NULL`，属 M4）。
 
 **`tasks`**（Task）——取代 `log_entries`
 | 字段 | 说明 |
@@ -129,7 +133,8 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 | `subtasks`（旧表） | **已迁移** → `task_subtasks`，`sort_order` 存旧 `subtasks.id` 作为幂等键（0002 第 176-190 行）。本文旧版写「不迁移」与代码不符，2026-12-01 核对修正 |
 
 桥接同时为每条搬运结果补写 `change_log`，且**可重跑**（先查存在再插，不产生重复项目）。
-实测结果（本机库）：3 条 `log_entries` → 3 `tasks` / 2 `projects` / 3 `change_log` / 1 `users(is_virtual)`，`PRAGMA quick_check` = ok。
+实测结果（本机库，2026-12-01 库重建后）：3 条 `log_entries` → 3 条可见 `tasks`（另有 2 条冒烟残留的墓碑）/ 2 `projects` / 7 `change_log`（含 2 条删除墓碑）/ 1 `users(is_virtual)`，`PRAGMA quick_check` = ok，`bridge_logs.py` 漂移 0。
+> 派生表（`tasks` / `projects` / `change_log` …）随时可由 `0002_data_bridge` 从 `log_entries` 重建；旧表才是唯一事实源。重建与备份流程见 [DEPLOYMENT.md §2](../DEPLOYMENT.md)。
 
 ### 4.2 运行期双写桥（`services/log_bridge.py`，2026-12-01 交付）
 

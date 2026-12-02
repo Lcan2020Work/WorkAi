@@ -40,6 +40,24 @@ OUTCOME_KINDS = ("report", "material", "content", "customer", "experience")
 
 class Project(Base, Baseline):
     __tablename__ = "projects"
+    __table_args__ = (
+        # 同一用户名下「活跃项目」同名只能有一个。get_or_create_by_name 的正确性
+        # 完全依赖这个前提，没有索引时并发 get-or-create 会静默写出两行，
+        # 从此该项目的每次建单都 500（2026-12-01 生产库实测踩过）。
+        # 为什么是部分索引而不是 UniqueConstraint：Project 带软删（Tag 没有，
+        # 所以 Tag 能用普通唯一约束）——软掉一个项目后用户再建同名必须允许。
+        # 已知边界：owner_id 可空，而 SQLite/PG 的唯一索引默认 NULLS DISTINCT，
+        # 所以 owner_id IS NULL 的行不受这个索引保护。单用户本地部署不会走到，
+        # 真要多人共库时应先把 owner_id 改 NOT NULL（属于 M2 鉴权接入的范围）。
+        Index(
+            "uq_project_owner_name_active",
+            "owner_id",
+            "name",
+            unique=True,
+            sqlite_where=text("deleted_at IS NULL"),
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(120), index=True)

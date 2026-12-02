@@ -98,8 +98,8 @@ frontend/src/
 | 首屏（总览） | P95 < 1.2s（本地）/ < 2s（线上） | Lighthouse + `/stats` 计时 |
 | 接口延迟 | 读 P95 < 80ms，写 P95 < 150ms | 冒烟脚本计时基线 |
 | 并发写 | 50 并写无 SQLITE_BUSY 报错 | 压测脚本（M5） |
-| 离线补同步 | 1000 条队列重放 < 15s，零丢失 | outbox 重放测试（**M0-C 已验 50 条零丢失零重复；1000 条量级未测，TD-16 归 M0-B**） |
-| 崩溃恢复 | kill -9 后库可打开且 change_log 不错位 | WAL + quick_check |
+| 离线补同步 | 1000 条队列重放 < 15s，零丢失 | `scripts/load_replay.py`（已入闸门 `--load`）：实测首轮 **5.19s**，`applied=1000 / duplicates=0 / failures=0`，整批重放全 `duplicate` 且游标不推进（TD-16 已销） |
+| 崩溃恢复 | kill -9 后库可打开且 change_log 不错位 | `scripts/crash_drill.py`（已入闸门 `--crash`）：写到 124 条时 `TerminateProcess`，`-wal` 残留 4.1 MB 当场被杀 → `quick_check` / `integrity_check` 均 ok，变更流无空洞、幽灵 0、版本错位 0，新进程从 0 拉干 127/127 |
 | 内存 | 后端常驻 < 220MB，Electron < 320MB（24h） | 进程 RSS 曲线 |
 | 数据完整性 | `PRAGMA quick_check` = ok；备份 sha256 匹配 | `scripts/check_db.py` |
 
@@ -121,20 +121,23 @@ frontend/src/
 | TD-05 | 旧路由仍直连 `repository.py`，无 owner | `api/v1/logs.py` | **变更流部分已于 M0-C 收口**：旧写路径挂双写桥后，owner 与 `change_log` 已补齐（见 [DOMAIN-MODEL §4.2](DOMAIN-MODEL.md)）；剩下的是把旧路由本身切到 `tasks`，M6 标记 deprecated | 🟡 写路径 ✅ M0-C / 路由收敛 ⏳ M1 |
 | TD-06 | 前端无统一 API 契约层，路径/字段散落 | `frontend/src/api/*` | 随 `modules/<ctx>/api` 收敛并生成类型 | ⏳ M1 |
 | TD-07 | 自动化 `notify` 动作空转（只写运行历史） | `services/workflow.py` | 接 `notifications` 表 + 前端提醒中心 | ⏳ M2 |
-| TD-08 | 测试覆盖面仍窄（**已不再是「无测试」**） | `backend/tests/`（首批 28 例只覆盖 service 层与同步协议层） | 2026-12-01 已从零建起：`requirements-dev.txt` + `ruff.toml` + `pytest.ini` + `conftest.py`（三道闸隔离临时库，实测生产库零污染）。剩下两件：① `ruff format` **刻意未强制**——存量 **40/47** 文件需重排，塞进本轮会把功能 diff 冲得不可读，留到 M1 做单独一次纯格式化提交；② API 层端到端与前端单测随 M1 扩面 | 🟡 体系已建 ✅ M0-B / 覆盖面扩到 API+前端 ⏳ M1 |
+| TD-08 | 测试覆盖面仍窄（**已不再是「无测试」**） | `backend/tests/`（**61 例**：配置单源 23 / 双写桥 17 / push 12 / 项目去重 7 / 迁移链 2） | 2026-12-01 已从零建起：`requirements-dev.txt` + `ruff.toml` + `pytest.ini` + `conftest.py`（三道闸隔离临时库，实测生产库零污染）。剩下两件：① `ruff format` **刻意未强制**——存量 **40/47** 文件需重排，塞进本轮会把功能 diff 冲得不可读，留到 M1 做单独一次纯格式化提交；② API 层端到端与前端单测随 M1 扩面 | 🟡 体系已建 ✅ M0-B / 覆盖面扩到 API+前端 ⏳ M1 |
 | TD-09 | `backend/data/*.db` 入仓（含真实数据） | `git ls-files backend/data` | **用户拍板 1-A**：`.gitignore` 取消注释 + `git rm --cached`（**不清历史**） | 🟡 已移出跟踪（提交待确认）；**历史与 GitHub 远端仍含真实库**，`filter-repo` 清洗需单独授权 |
-| TD-10 | 版本号漂移（后端 0.5.0，M0 应 bump） | `core/config.py` | M0 收尾统一 bump 0.6.0；真源只有 `core/config.py:app_version` 一处，其余 **6 处手抄**（见 [RELEASE.md](../RELEASE.md) 步骤 3 的 7 行清单）；旧文档写「改 main.py 的 `FastAPI(version=...)`」是错的，已修正 | ⏳ M0 收尾 |
+| TD-10 | 版本号漂移（后端 0.5.0，M0 应 bump） | `core/config.py` | M0 收尾统一 bump 0.6.0；真源只有 `core/config.py:app_version` 一处，其余 **6 处手抄**（见 [RELEASE.md](../RELEASE.md) 步骤 3 的 7 行清单）；旧文档写「改 main.py 的 `FastAPI(version=...)`」是错的，已修正。**已 bump 0.6.0**（2026-12-01）：7 处落点逐个核过（config.py 真源 / 前后端 package.json / compose 两个 image tag / DefaultLayout / SettingsView），`/health` 与 `/openapi.json` 是消费者不需手改 | ✅ M0-B 收尾 |
 | TD-11 | `_local_user_id()` 用 `lru_cache(maxsize=1)` 缓存归属用户 id，换库/恢复备份后可能拿到陈旧 id → 新数据归属错人 | `core/deps.py:18-34` | M5 备份恢复流程必须显式清缓存（或改为“查库 + 短 TTL”），并在恢复用例里断言 owner 一致 | ⏳ M5 |
 | TD-12 | 前端 UI 仍以 `/logs` 为主，走的是 legacy **原样重放**通道；协议化 push 只覆盖 `/tasks*` | `stores/offline.ts` `opFromRequest` 对非 `/tasks` 标 `entity:'unknown'` | M1 把日志页切到 `tasks`，旧通道降级为只读兼容（与 TD-05 同批）。注：**服务端侧世界已不分叉**（双写桥），本条现在只是“客户端多一次 legacy 重放”的效率与口径问题，不再是丢数据问题 | ⏳ M1（M0-C 新登，2026-12-01 降低严重度） |
 | TD-13 | 离线新建的实体不会立刻出现在列表（无本地实体缓存），只保证不丢；`update/delete` 依赖已知 `entity_id` | `stores/offline.ts` 无实体投影 | M1 做 optimistic 本地缓存 + `ref_uuid` 间接寻址 | ⏳ M1（M0-C 新登） |
 | TD-14 | `pull` 到的远端变更未回写本地缓存 | `refreshState()` | **埋雷已拆**（2026-12-01）：原实现拉到变更后只 `metaSet('cursor')` 不落地内容，等于把这批变更对本设备永久划掉——已改为**只报差距不推进游标**，SyncPanel 同步说明；增量应用（逐条成功才写 cursor）仍属 M1 本地缓存 | 🟡 游标不再空推进 ✅ / 增量应用 ⏳ M1 |
 | TD-15 | 冲突只有「以本地为准 / 用服务端」二选一，无字段级合并 UI | `SyncPanel.vue` | M1 面板内做字段级选择，M4 移到数据管理页 | ⏳ M1/M4（M0-C 新登） |
-| TD-16 | NFR「1000 条重放 < 15s」未实测，本轮只跑到 50 条 | `iterations/M0-C.md §三` | M0-B 出重放压测脚本并进发布检查 | ⏳ M0-B（M0-C 新登） |
+| TD-16 | NFR「1000 条重放 < 15s」未实测，本轮只跑到 50 条 | `scripts/load_replay.py`（已进闸门 `--load`） | **已实测**（2026-12-01）：首轮 5.19s（新建 2.84s、193 ops/s），分桶 `applied=1000 / duplicates=0 / conflicts=0 / failures=0`，id 回填 500/500；整批重放 1.44s 全 `duplicate`，游标 1060 → 1060 不推进。受磁盘缓存冷热影响很大（实测 5.2~22s），所以超预算判 WARN 不判红 | ✅ M0-B（M0-C 新登） |
 | TD-17 | `git rm --cached` 变更尚未提交；Git 历史/远端仍含真实库 | `git status` / 远端 master | **已提交并推送**（c5f9876 → origin/master，`git ls-files backend/data` 只剩 .gitkeep）；历史清洗按拍板 1-A 不做，如需做仍要单独授权 | 🟡 跟踪已停 ✅ / 历史与远端旧库 ⏳ 授权才动 |
 | TD-18 | 双写桥不补 `time_entries` 明细：只在**新建**时写一条 `manual`，后续 `duration_min` 增长只更新 `tasks.spent_min` | `services/log_bridge.py` 模块注释 | 不阻碍 M0（数字总量一致），但“专注分布/工时回放”类卡片在 M1 前不可信；M1 切 `/tasks` 后由 `POST /tasks/{id}/focus` 写明细，桥接保持现状 | ⏳ M1（M0-C 新登） |
 | TD-19 | 内容级漂移无报警：绕过接口直接改库、还原旧备份后，`tasks` 与 `log_entries` 会长期不一致且无人提醒 | `log_bridge.drift()` 只比结构，`reconcile()` 需手动跑 | **已进本地闸门**（2026-12-01）：`scripts/quality_gate.py` 默认路径就跑 `bridge_logs.py`（退出码 2 = 有漂移），已写进 [RELEASE.md](../RELEASE.md) 步骤 5 与 [MILESTONES.md §十一](../20-PLANNING/MILESTONES.md) 固定动作 | 🟡 闸门已接 ✅ M0-B / M5 恢复流程带 `--reconcile` ⏳ |
-| TD-20 | `.env.example` 与 `core/config.py` 脱节：19 个设置键未列（`sync_batch_limit` / `jwt_secret` / `backup_dir` 等），新人照模板配不出真实行为 | `backend/.env.example` vs `app/core/config.py` | M0-B 做“配置项单源”检查：从 `Settings` 反推模板，缺失则报失败（归入发布检查单或一个 pytest 用例） | ⏳ M0-B（2026-12-01 核对新增） |
+| TD-20 | `.env.example` 与 `core/config.py` 脱节：19 个设置键未列（`sync_batch_limit` / `jwt_secret` / `backup_dir` 等），新人照模板配不出真实行为 | `backend/.env.example` vs `app/core/config.py` | M0-B 做“配置项单源”检查：从 `Settings` 反推模板，缺失则报失败（归入发布检查单或一个 pytest 用例）。**已做**（2026-12-01）：`tests/test_config_parity.py` 23 例双向对账——缺项 / 幻影键（`extra="ignore"` 会把多余键静默吞掉）/ 模板值必等于代码默认 / 豁免名单自身防漂移，随闸门默认路径跑 | ✅ M0-B（2026-12-01 核对新增） |
 | TD-21 | `sync_devices` 表与设备接口不同步：表已建但**无写入方**，README 旧版曾把它列为已有接口 | `models/sync.py:77`；`git grep sync_devices` 仅模型/schema/注释命中 | 幻影接口已从 README 移除并在 DOMAIN-MODEL 标注现状；设备清单与游标登记随 M1 多用户一起做 | ⏳ M1（2026-12-01 核对新增） |
+| TD-22 | `users` ↔ `groups` 存在 FK 环，`drop_all` / `create_all` 的表顺序不确定 | `0001_baseline.downgrade` 实跑报 `SAWarning: Can't sort tables for DROP; an unresolvable foreign key dependency exists between tables: groups, users`（`users.primary_group_id` → `groups.id`，`groups.leader_id` → `users.id`） | SQLite 不强制 FK，实测 `downgrade base` 不留残表（已由 `tests/test_migrations.py` 断言锁住）；迁 PG 前必须处理。`use_alter=True` 在 SQLite 不可用（不支持 ALTER ADD CONSTRAINT），只能按方言分支，或 downgrade 里显式排序 + PG `session_replication_role` | ⏳ 迁 PG 前（M4 真实登录开始写这两张表） |
+| TD-23 | `projects` 同名重复行一旦产生，该项目的每次建单**永久 500** 且不自愈 | 生产库实测：`sqlalchemy.exc.MultipleResultsFound`，`projects` id=7/8 同名「冒烟项目」，相差 42ms。`get_or_create_by_name` 按名取却只有 `UNIQUE(code)` | 三层修复（2026-12-01）：① `order_by(id).limit(1)` + savepoint 托住竞态；② `Project` 补**部分**唯一索引 `uq_project_owner_name_active`（不能用 `UniqueConstraint`：Project 带软删）；③ `0003_project_name_unique` 先去重再建索引。`tests/test_project_repo.py` 7 例，摘掉 `limit(1)` 可精确复现原报错 | ✅ M0-B（2026-12-01 事故新增） |
+| TD-24 | 备份只能手工复制文件，WAL 模式下漏 `-wal` 就是个落后的旧库 | 实测踩过：`Copy-Item` 只拷主文件得到的 `.bak` 主文件停在 16:20，而 `-wal` 已 4 MB | [DEPLOYMENT.md](../DEPLOYMENT.md) §2「备份与库重建」已写三件套口径与验证步骤；一键 `scripts/backup_db.py`（用 SQLite `Backup` API 而不是拷文件）随 M5 备份恢复流程一起做 | ⏳ M5（2026-12-01 事故新增） |
 
 ## 八、接口规范（新接口一律遵守）
 

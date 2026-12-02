@@ -10,7 +10,7 @@
 3. **怎么做、为什么这么做** → [10-ARCHITECTURE/ADR.md](10-ARCHITECTURE/ADR.md)（决策）+ [SYSTEM.md](10-ARCHITECTURE/SYSTEM.md)（架构与技术债台账）
 4. **数据长什么样** → [10-ARCHITECTURE/DOMAIN-MODEL.md](10-ARCHITECTURE/DOMAIN-MODEL.md)
 5. **谁能看什么** → [10-ARCHITECTURE/SECURITY.md](10-ARCHITECTURE/SECURITY.md)
-6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）/ [iterations/M0-B.md](iterations/M0-B.md)（M0-B 质量体系，首批）
+6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）/ [iterations/M0-B.md](iterations/M0-B.md)（M0-B 质量体系，**已收工**）
 7. **功能有没有漏** → [20-PLANNING/FEATURE-MATRIX.md](20-PLANNING/FEATURE-MATRIX.md)
 
 产品一句话：**把「工作计划 + 项目管控 + 资料收集 + 复盘成长」集中到一个人可长期使用的 AI 工作台**，减少翻盘与反复打开项目目录（需求 2 是灵魂，M2 兑现）。
@@ -36,7 +36,7 @@ docs/
 │   ├── TEMPLATE.md              模板
 │   ├── M0.md                    M0-A 后端地基实录
 │   ├── M0-C.md                  M0-C 前端地基 + outbox 协议对齐实录
-│   └── M0-B.md                  M0-B 质量体系实录（首批，迭代未收工）
+│   └── M0-B.md                  M0-B 质量体系实录（两批已收工，含§十一 生产库误删事故）
 ├── DESIGN_SYSTEM.md           设计系统 v1（M7 升级 v2）
 ├── DEPLOYMENT.md              部署（本地 / Docker）
 ├── RELEASE.md                 发布检查单与版本号 7 处落点（真源只有一处）
@@ -66,9 +66,9 @@ docs/
 
 | 断言 | 命令 |
 | --- | --- |
-| **一次跑完全部验证**（M0-B） | `python backend/scripts/quality_gate.py --frontend --smoke`（退出码 `0` = 可发布；内含 ruff / pytest / 漂移对账 / 库体检 / 冒烟 / 前端三项） |
-| 后端单测（临时库，不碰生产数据） | `cd backend; python -m pytest -q`（**28 例**：双写桥 16 + 同步协议 12） |
-| 迁移可回滚可重跑 | `cd backend; python -m alembic downgrade base; python -m alembic upgrade head` |
+| **一次跑完全部验证**（M0-B） | `python backend/scripts/quality_gate.py --release`（= `--smoke --load --crash --frontend`，**9 项**：ruff / pytest / 漂移对账 / 库体检 / 冒烟 / 1000 条重放压测 / 崩溃强杀演练 / 前端三项；退出码 `0` = 可发布。日常提交用 `--quick`） |
+| 后端单测（临时库，不碰生产数据） | `cd backend; python -m pytest -q`（**61 例**：双写桥 17 + 同步协议 12 + 配置单源 23 + 项目去重 7 + 迁移链 2） |
+| 迁移可回滚可重跑 | `cd backend; python -m pytest tests/test_migrations.py -q`（临时库自动跑整条链，**首选**）；手跑生产库见 `DEPLOYMENT.md` 的重建流程，`downgrade base` 需 `ALLOW_DROP_ALL=1` |
 | 库健康 | `python scripts/check_db.py`（journal_mode / quick_check / 行数） |
 | 双写桥有没有漏数据 | `python scripts/bridge_logs.py`（退出码 2 = 有漂移；`--reconcile` 修内容漂移） |
 | 接口行为与文档一致 | 起服务后 `python scripts/smoke_api.py`（**51 项断言**，含批量 push、双写桥与旧接口回归。**会写真实库**并自清理） |

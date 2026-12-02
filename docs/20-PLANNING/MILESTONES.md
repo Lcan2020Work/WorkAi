@@ -8,8 +8,8 @@
 
 | M | 周期 | 主题 | 覆盖需求 | 状态 |
 | --- | --- | --- | --- | --- |
-| **M0** | 1 周 | 地基（冻结新功能） | 1、13、15、17 | 🔄 进行中（M0-A ✅ · M0-C 🟡 · M0-B 顺延） |
-| **M1** | 1.5 周 | 工作中心闭环 + 总览 v2 | 3、4、10、11 | ⏳ 下一个 |
+| **M0** | 1 周 | 地基（冻结新功能） | 1、13、15、17 | ✅ **2026-12-01 收工**（M0-A / M0-B / M0-C 均已交付；六条红线全绿，见 §二） |
+| **M1** | 1.5 周 | 工作中心闭环 + 总览 v2 | 3、4、10、11 | ⏳ **当前（下一个开工单元）** |
 | **M2** | 2 周 | 信息管理 + Local Bridge | 2、5 | ⏳ |
 | **M3** | 2 周 | 复盘成长 + 知识库 + 运营度量 | 6、10（经营数据） | ⏳ |
 | **M4** | 2 周 | AI v2 + 多用户 RBAC（→ v1.0.0） | 7、9 | ⏳ |
@@ -17,30 +17,32 @@
 | **M6** | 1.5 周 | APP + 桌面精灵 + 内网 VM | 12、14 | ⏳ |
 | **M7** | 1 周 | 打磨与走查 | 11 | ⏳ |
 
-## 二、M0 · 地基（当前）
+## 二、M0 · 地基（✅ 2026-12-01 收工）
 
 拆成三块并行度可控的子迭代（ADR-013）：
 
 | 子项 | 内容 | 状态 |
 | --- | --- | --- |
 | **M0-A 后端地基** | SQLAlchemy 2 + Alembic 基线、WAL/索引/软删/owner/version、`session_scope` + `UnitOfWork`、同步协议 v2（change_log/幂等/乐观锁/冲突留存）、统一响应与错误码、依赖注入、`tasks`/`sync` 路由样板、旧数据桥接迁移（含 `local` 虚拟用户写入）、冒烟回归 | ✅ **2026-11-30 实跑通过（29/29）**，详见 [iterations/M0.md](../iterations/M0.md) |
-| **M0-B 质量与规范** | 后端 pytest 骨架（service 层单测）、ruff/black 配置**进本地脚本与发布检查单**、`requirements` 锁版本复核、版本号统一 bump 0.6.0、`scripts/seed_demo.py`（M1 前端开发用示例数据）、文档基线（本轮 Charter/Architecture/Planning）、**1000 条重放压测（TD-16）**、kill -9 强杀演练 | 🟡 **2026-12-01 首批已落地（从零建起，详录 [iterations/M0-B.md](../iterations/M0-B.md)）**：`requirements-dev.txt` + `ruff.toml` + `pytest.ini` + `tests/conftest.py`（三道闸隔离临时库）已建，**28 例全绿** = 双写桥 16（含 5 组状态映射参数化）+ push 12；本地闸门 `scripts/quality_gate.py` 已交付并进 [RELEASE.md](../RELEASE.md) 步骤 5；建测过程中**发现并修复了一个真缺陷**（`schemas/sync.py` 用 `Literal` 卡住未接入值 → 整批 422 死循环，违反不变式 6）。**未做**：bump 0.6.0、`seed_demo.py`、1000 条重压测（TD-16）、kill -9 演练（红线 4）、配置项单源检查（TD-20）、`ruff format`（存量 40/47 文件待重排，单独提交） |
+| **M0-B 质量与规范** | 后端 pytest 骨架（service 层单测）、ruff/black 配置**进本地脚本与发布检查单**、`requirements` 锁版本复核、版本号统一 bump 0.6.0、`scripts/seed_demo.py`（M1 前端开发用示例数据）、文档基线（本轮 Charter/Architecture/Planning）、**1000 条重放压测（TD-16）**、kill -9 强杀演练 | 🟡 **2026-12-01 首批已落地（从零建起，详录 [iterations/M0-B.md](../iterations/M0-B.md)）**：`requirements-dev.txt` + `ruff.toml` + `pytest.ini` + `tests/conftest.py`（三道闸隔离临时库）已建，**28 例全绿** = 双写桥 16（含 5 组状态映射参数化）+ push 12；本地闸门 `scripts/quality_gate.py` 已交付并进 [RELEASE.md](../RELEASE.md) 步骤 5；建测过程中**发现并修复了一个真缺陷**（`schemas/sync.py` 用 `Literal` 卡住未接入值 → 整批 422 死循环，违反不变式 6）。**未做**：bump 0.6.0、`seed_demo.py`、1000 条重压测（TD-16）、kill -9 演练（红线 4）、配置项单源检查（TD-20）、`ruff format`（存量 40/47 文件待重排，单独提交）。**🟢 2026-12-01 第二批已收口**：**61 例全绿**（新增配置单源 23 / 项目去重 7 / 迁移链 2），`seed_demo.py` + `load_replay.py`（首轮 5.19s，TD-16 销）+ `crash_drill.py`（红线 4）均已入闸门，版本号已 bump **0.6.0**（7 处落点逐个核过，TD-10 销）。第二批同时修掉 **5** 个真缺陷（同名项目永久 500 / 冒烟清理非异常安全 / 0002 downgrade 空库断裂 / 闸门无诊断输出 / `sqlq.py` 子串黑名单误伤时间戳列），并处置了一起**生产库误删事故**（用户数据无损，详录 [iterations/M0-B.md §九](../iterations/M0-B.md)）。仅剩 `ruff format`（M1 单独提交） |
 | **M0-C 前端地基** | `modules/ + shared/` 骨架、配置驱动导航（新 IA 六板块路由占位）、API 契约层（由 OpenAPI 生成类型）、outbox 协议对齐（`client_op_id` / `client_uuid` / 游标持久化） | 🟡 **2026-12-01 部分达成**：outbox 协议对齐 + 配置驱动导航 + 同步面板已交付并实跑证明（[iterations/M0-C.md](../iterations/M0-C.md)）；收口补丁已完成（命令面板导航改由 nav.ts 派生、旧写路径双写桥、游标不再空推进）；目录骨架与 OpenAPI 生成类型 **未做**，并入 M1 |
 
-**M0 红线验收用例**（全部通过才算 M0 收工；标 ✅ 的已由 M0-A 后端冒烟或 M0-C 浏览器实跑验证）：
+**M0 红线验收用例**（2026-12-01 拍板口径：**下列六条全绿即算 M0 收工**；每条均由 M0-A 后端冒烟 / M0-B 自动化用例 / M0-C 浏览器实跑验过，不是手跑一次就记 ✅）：
 
 1. ✅ 断网状态产生 50 条写操作 → 恢复网络重放 → 服务端 50 条全在，无重复、无丢失。（**2026-12-01 浏览器实跑通过**：50 条 `task:create:pending` 入 IndexedDB → 断网 reload 仍存 → 恢复后自动清零 → 服务端 `tasks=50 / distinct=50 / duplicates=[] / change_log=50`，详见 [iterations/M0-C.md §三](../iterations/M0-C.md)）
 2. ✅ 同一 `Idempotency-Key` 重放 3 次 → 结果等价于 1 次。（**2026-12-01 已有自动化用例**：`tests/test_sync_push.py` 跨批重放与同批重复各一条，另有 50 条批量重放全 `duplicate`）
 3. ✅ 两端并发改同一任务（`base_version` 过期）→ 409 且 `sync_conflicts` 有记录（外层事务回滚也不丢）。（**2026-12-01 已有自动化用例**：含「回滚后冲突仍在」与「游标单调且不空推进」）
-4. 🟡 服务进程被强杀（kill -9）→ 重启后 `PRAGMA quick_check` = ok，游标不错位。（WAL + quick_check 已绿，**强杀演练未做**，归 M0-B）
-5. ✅ `alembic downgrade base` → `upgrade head` 可反复执行且桥接幂等。
+4. ✅ 服务进程被强杀（kill -9）→ 重启后 `PRAGMA quick_check` = ok，游标不错位。（**2026-12-01 已自动化**：`scripts/crash_drill.py`（入闸门 `--crash`）在临时库写到 124 条时 `TerminateProcess`（`-wal` 残留 4.1 MB，说明真有未 checkpoint 的数据在门外），随后 `quick_check` / `integrity_check` 均 ok、变更流无空洞、幽灵 0、版本错位 0，新进程从 0 拉干 127/127 且末游标 == MAX(id)）
+5. ✅ `alembic downgrade base` → `upgrade head` 可反复执行且桥接幂等。（**2026-12-01 才名副其实**：旧 ✅ 只在**带旧表的生产库**上手跑得出，空库上 `0002_data_bridge.downgrade` 会无条件子查询 `log_entries` → `no such table`，整条链根本跑不通。现已加 `has_table` 护栏并由 `tests/test_migrations.py` 在临时库跑「升→降→升→降」两轮锁死（含断言 downgrade base 不留残表）；`0001_baseline.downgrade` 的 `drop_all` 也已上 `ALLOW_DROP_ALL=1` 闸门，重建流程见 [DEPLOYMENT.md §2](../DEPLOYMENT.md)）
 6. ✅ 旧接口（`/logs` `/stats` `/templates` `/workflow` `/ai`）全绿，前端不回归。（**2026-12-01 补强**：`/logs` 写路径已挂双写桥，冒烟新增 10 条双写断言，共 **51/51**）
-7. 🟡 退出登录不清本地库与 IndexedDB。（M0-C 已在 IA 层建立 `/logout` 占位页与硬约束文案（[config/nav.ts](../../frontend/src/config/nav.ts) 的 `LOGOUT_HINT`）；M4 登录上线时锁定为自动化用例）
+> **原第 7 条「退出登录不清本地库与 IndexedDB」已于 2026-12-01 下移为 M4 红线**（见 §六）。理由：M0 没有登录，「清不清」这个行为根本没有发生的入口，
+> 把它留在 M0 只会造成一条**永远验不了**的红线卡住收工（旧口径写「全部通过才算 M0 收工」，与它自己「M4 登录上线时锁定」的正文直接矛盾）。
+> M0-C 实际交付的是**约束已写进契约**（[config/nav.ts](../../frontend/src/config/nav.ts) 的 `LOGOUT_HINT` + `/logout` 占位页），不是用例通过——这个区别必须说清。
 
-## 三、M1 · 工作中心闭环
+## 三、M1 · 工作中心闭环（当前）
 
 - **技术任务**：`tasks/projects/events/outcomes` 全栈 CRUD；**工作总览 v2 全部 P0 卡片**（需求 10 清单逐条）；今日任务页 + 看板 + 日程视图；统计聚合接口；后端 `modules/` 收敛（work/sync 两个模块作样板）；旧 `logs` 路由降级为只读兼容；OpenAPI → TS 类型；`events` 表落地。
-- **开工文档**：`docs/20-PRODUCT/工作中心.md`（含总览卡片数据契约）
+- **开工文档**：`docs/30-PRODUCT/工作中心.md`（含总览卡片数据契约）
 - **收工文档**：`iterations/M1.md`、API 契约变更、验收清单
 - **验收**：一天的工作可以完全在工作台内完成与回顾；首屏数字与明细页一致；type-check/lint/build/冒烟全绿。
 
@@ -54,7 +56,7 @@
 ## 五、M3 · 复盘成长 + 知识库 + 运营度量
 
 - **技术任务**：每日复盘自动生成草稿、周报/月报（改造 `ReportModal`）、知识库（Markdown 编辑 + 版本 + 发布短链 + 匿名只读访问）、`document_stats`（阅览/下载/分享计数）与排名快照、经验素材库 + RAG 接入准备。
-- **开工文档**：`docs/20-PRODUCT/知识库与度量.md`
+- **开工文档**：`docs/30-PRODUCT/知识库与度量.md`
 - **收工文档**：`iterations/M3.md`、**排名算法公示**、运营看板说明
 - **验收**：月末能产出真实月报；分享链接可被他人访问并正确计数；排名权重可配置可关闭。
 
@@ -62,9 +64,9 @@
 
 - **技术任务**：SSE 流式 + 对话历史持久化、AI 工具调用（建任务/改状态/写复盘草稿/归档资料/查统计，**写操作需确认且全留痕**）、RAG；真实登录（JWT + refresh）、五角色权限点与数据范围、组长看板与动态提示（见 [SECURITY.md §三](../10-ARCHITECTURE/SECURITY.md)）、数据管理页（备份/恢复/导入导出/同步状态/**冲突人工处理**）、设置中心、提醒中心补齐。
 - **组长视角时间线（2026-11-30 用户拍板 3-A）**：**整体保持在 M4，不提前到 M0/M1**。M0-C 仅在导航与占位页把「我的档案与偏好 / 同步与设备 / 退出登录」标为 M4，保证用户在界面上看得见方向，不做任何提前实现。
-- **开工文档**：`docs/20-PRODUCT/权限矩阵.md`（含组长场景走查脚本）
+- **开工文档**：`docs/30-PRODUCT/权限矩阵.md`（含组长场景走查脚本）
 - **收工文档**：`iterations/M4.md`、v1.0.0 发布说明
-- **验收**：5 个角色各跑一遍权限矩阵（越权必被拒 + 审计）；恢复演练成功一次；AI 写操作 100% 留痕。
+- **验收**：5 个角色各跑一遍权限矩阵（越权必被拒 + 审计）；恢复演练成功一次；AI 写操作 100% 留痕；**退出登录不清本地库与 IndexedDB**（M0 红线第 7 条于 2026-12-01 下移至此，登录上线时锁定为自动化用例）。
 
 ## 七、M5 · 线上环境
 
@@ -103,5 +105,5 @@
 1. `docs/iterations/Mx.md`（用 [TEMPLATE.md](../iterations/TEMPLATE.md)）：目标 / 实际交付 / 缺陷与修复 / 验收结果 / 新发现的技术债 / 下一步。
 2. 更新 [SYSTEM.md §技术债台账](../10-ARCHITECTURE/SYSTEM.md)：新发现的债**必须显式登记编号**，不允许藏在代码注释里。
 3. 更新 `CHANGELOG.md` 并打 tag；版本号同步按 [RELEASE.md](../RELEASE.md) 的 **7 处落点清单**（真源只有一处：`backend/app/core/config.py`）。
-4. 跑 `python backend/scripts/quality_gate.py --frontend --smoke`（M0-B 起的统一闸门，内含 ruff/pytest/漂移对账/库体检/冒烟/前端三项），退出码 0 才算完。
+4. 跑 `python backend/scripts/quality_gate.py --release`（M0-B 起的统一闸门 = `--smoke --load --crash --frontend`，依次跑 ruff / pytest / 漂移对账 / 库体检 / 冒烟 / 1000 条重放压测 / 崩溃强杀演练 / 前端三项），退出码 0 才算完。日常提交用 `--quick`，不涉同步时可用默认路径（不含写库的冒烟）。
 5. 若改变了需求理解或做了架构取舍 → 同步改 `00-CHARTER/REQUIREMENTS.md` 或新增 ADR（**不改已有 ADR 编号**）。

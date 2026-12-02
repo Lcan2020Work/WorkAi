@@ -87,7 +87,7 @@ function onNavClick(item: NavItem) {
         <button v-if="offline.pending || offline.needsAttention" class="side-sync" type="button" @click="openSyncPanel">
           {{ offline.pending }} 条待补传<template v-if="offline.needsAttention"> · {{ offline.needsAttention }} 条待处理</template>
         </button>
-        <div v-else>v0.5.0 · 变更集同步已就位（outbox 已对齐 /sync/push）</div>
+        <div v-else>v0.6.0 · 变更集同步已就位（outbox 已对齐 /sync/push）</div>
       </div>
     </aside>
 
