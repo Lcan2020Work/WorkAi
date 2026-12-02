@@ -26,6 +26,7 @@ import type {
 } from '@/types/workflow'
 import { ACTION_KINDS, ACTION_META, TRIGGERS, TRIGGER_META, isCreateLog } from '@/types/workflow'
 import { LOG_TYPE_META, PRIORITY_META } from '@/utils/logMeta'
+import { prettyDateTime } from '@/utils/date'
 
 const toast = useToastStore()
 
@@ -264,7 +265,7 @@ onMounted(() => {
         </div>
         <div class="auto-stat">
           <span class="stat-label">最近运行</span>
-          <span class="auto-last">{{ lastRun || '尚未运行' }}</span>
+          <span class="auto-last">{{ lastRun ? prettyDateTime(lastRun) : '尚未运行' }}</span>
         </div>
       </div>
     </GlassCard>
@@ -442,7 +443,7 @@ onMounted(() => {
                 <div class="rule-meta">{{ triggerLabel(r.trigger) }} · {{ condText(r) }}</div>
                 <div class="rule-meta">动作：{{ actionsText(r) }}</div>
                 <div class="rule-meta">
-                  已触发 {{ r.run_count }} 次{{ r.last_run_at ? ` · 最近 ${r.last_run_at}` : '' }}
+                  已触发 {{ r.run_count }} 次{{ r.last_run_at ? ` · 最近 ${prettyDateTime(r.last_run_at)}` : '' }}
                 </div>
               </div>
               <div class="flex shrink-0 flex-col gap-1">
@@ -488,7 +489,7 @@ onMounted(() => {
             <div v-for="e in events" :key="e.id" class="event-row">
               <span class="event-dot" aria-hidden="true"></span>
               <span class="min-w-0 flex-1">{{ e.message }}</span>
-              <span class="event-time">{{ e.created_at.slice(5, 16) }}</span>
+              <span class="event-time">{{ prettyDateTime(e.created_at) }}</span>
             </div>
           </div>
           <div v-else class="empty-state">

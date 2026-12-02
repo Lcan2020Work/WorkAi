@@ -95,7 +95,7 @@ def _clean_tags(raw: Any) -> List[str]:
 def desired_fields(log: Dict[str, Any]) -> Dict[str, Any]:
     """`log_entries` 一行 → `tasks` 期望字段（与 0002 迁移同一份映射）。"""
     log_id = int(log["id"])
-    return {
+    fields = {
         "title": (str(log.get("title") or "").strip() or "（旧记录无标题）")[:300],
         "detail": log.get("detail") or None,
         "status": STATUS_MAP.get(log.get("type"), "todo"),
@@ -110,6 +110,11 @@ def desired_fields(log: Dict[str, Any]) -> Dict[str, Any]:
         "source_ref": str(log["source_template_id"]) if log.get("source_template_id") else None,
         "sort_order": log_id,
     }
+    # TD-29：stop_timer 会清空旧表 start_time（legacy 语义），但 tasks.started_at
+    # 是历史时间戳，不该跟着被清：start 为空时省略键，_diff 不比、保留已桥值。
+    if not log.get("start_time"):
+        fields.pop("started_at")
+    return fields
 
 
 def _diff(task: Task, fields: Dict[str, Any]) -> Dict[str, Any]:

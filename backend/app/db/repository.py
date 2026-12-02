@@ -6,7 +6,7 @@
 """
 import json
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.db.session import get_connection
@@ -110,7 +110,10 @@ def today_str() -> str:
 
 
 def _now_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    # TD-29：时间戳一律 UTC（ADR-011，与 models/base.now_utc 同口径）。
+    # 原来写本地时间字符串，被 0002/桥接当 naive UTC 搬运后快 8 小时；
+    # 本地日历日语义走 today_str()，不混进时间戳。历史脏行由 0005 清洗。
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 # ==========================================
@@ -390,8 +393,10 @@ def stop_timer(log_id: int) -> Optional[dict[str, Any]]:
         if not row or not row["start_time"]:
             return None
         try:
-            started = datetime.strptime(row["start_time"], "%Y-%m-%d %H:%M:%S")
-            minutes = max(1, round((datetime.now() - started).total_seconds() / 60))
+            # 两端都按 UTC 算（TD-29）：只改 _now_str 不改这里，时长会错 8 小时。
+            # 0005 前的历史本地串会算出负值 → max(1, ...) 兜底为 1 分钟。
+            started = datetime.strptime(row["start_time"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            minutes = max(1, round((datetime.now(timezone.utc) - started).total_seconds() / 60))
         except ValueError:
             minutes = 0
         conn.execute(

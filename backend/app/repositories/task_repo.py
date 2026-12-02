@@ -18,6 +18,9 @@ CREATABLE = {
     "title", "detail", "status", "priority", "work_date", "due_date", "project_id",
     "link", "external_ref", "plan_min", "spent_min", "is_key", "sort_order",
     "outcome_flags", "source", "source_ref", "ext", "client_uuid",
+    # TD-29：桥接的计时字段原来不在白名单里被静默丢弃，tasks 永远拿不到
+    # started/ended，且 _diff 每次计时写入都判「幻影漂移」白跑一次 update。
+    "started_at", "ended_at",
 }
 # 可 patch 字段（不含 client_uuid 等只写字段）
 PATCHABLE = CREATABLE - {"client_uuid"}
