@@ -254,4 +254,12 @@ def downgrade() -> None:
         )
     )
     bind.execute(sa.text("DELETE FROM tasks WHERE client_uuid LIKE 'legacy:%'"))
-    bind.execute(sa.text("DELETE FROM projects WHERE name IN (SELECT DISTINCT project FROM log_entries WHERE TRIM(project) <> '')"))
+    # 旧表只在库里存在时才碰：log_entries 由 repository.init_db() 建，不在 SQLAlchemy 模型里
+    # （env.py 已屏蔽），空库跑 `downgrade base` 时这句会直接 no such table: log_entries。
+    # 实测踩过：标着 ✅ 的 M0 红线用例 5（downgrade base → upgrade head 可反复执行）
+    # 在空库上根本跑不通——之前只在带旧表的生产库上验过，正好遮住了这个分支。
+    if sa.inspect(bind).has_table("log_entries"):
+        bind.execute(sa.text(
+            "DELETE FROM projects WHERE name IN"
+            " (SELECT DISTINCT project FROM log_entries WHERE TRIM(project) <> '')"
+        ))

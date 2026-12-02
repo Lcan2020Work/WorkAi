@@ -4,9 +4,11 @@
 
 覆盖：统一包裹 / 游标分页 / 幂等重放 / 乐观锁 409 与冲突留存 / patch 显式 null /
 软删与恢复 / focus 工时 / change_log 增量流 / 批量 push 逐条事务与幂等 / 旧 /logs 未受影响。
-默认测完清理冒烟数据（含 change_log，避免把测试垃圾同步到其它设备）。
+默认测完清理冒烟数据（含 change_log，避免把测试垃圾同步到其它设备）；
+清理挂在 atexit 上，中途报错也不会把垃圾留在真实库里。
 """
 import argparse
+import atexit
 import json
 import sqlite3
 import sys
@@ -14,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -23,6 +26,10 @@ from app.core.config import get_settings  # noqa: E402
 # 公司代理未放行 localhost：显式空 ProxyHandler 强制走本机回环
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 RESULTS: list[tuple[str, bool, str]] = []
+# 时间下界：与 change_log.ts / sync_conflicts.created_at 同基准（UTC naive，见 ADR-011）。
+# 库里那些值是 `now_utc()` 写的带微秒字符串，这里只到秒；字典序比较仍然成立——
+# "2026-12-01 08:20:20.737709" >= "2026-12-01 08:20:20" 为真，早一秒的为假。
+RUN_STARTED_AT = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def call(method: str, url: str, body: dict | None = None, headers: dict | None = None):
@@ -55,6 +62,14 @@ def main() -> int:
     api = f"{args.base}/api/v1"
     dev = {"X-Device-Id": "smoke-device"}
 
+    if not args.keep:
+        # 用 atexit 而不是“在函数末尾调一次”：这条脚本**写的是用户真实库**，
+        # 任何一步抛异常或提前 return 都会把造的数据永久留在库里。
+        # 实测踩过：两次失败运行没跑到尾部清理，留下 log_entries 25/26、
+        # tasks 5~8 与一对重名 projects，直接把生产库弄脏到后续全部 500。
+        # 只有 `os._exit` / 强杀能跳过 atexit，普通的 SystemExit 与未捕获异常都会执行。
+        atexit.register(cleanup)
+
     print(f"\n== 1. 健康检查 ({args.base}) ==")
     st, body = call("GET", f"{api}/health")
     check("GET /api/v1/health", st == 200 and body.get("status") == "ok", f"{st} {body}")
@@ -79,6 +94,13 @@ def main() -> int:
     st, first = call("POST", f"{api}/tasks", payload, {**dev, "Idempotency-Key": op_key})
     task_id = (first.get("data") or {}).get("id")
     check("POST /tasks 201 + 包裹结构", st == 201 and bool(task_id), f"{st} id={task_id}")
+    if not task_id:
+        # 第 3~9 节全要拿这个 id 去调；id=None 只能让 `/tasks/None` 连报 422，
+        # 把一次创建失败放大成十几条假红灯（实测踩过，排查时根本看不出哪个是真因）。
+        # 所以这里直接倒出原始响应体并跳出——首要需求是“看到那一条的错”。
+        print(f"\n!! 创建就失败了，原始响应：{json.dumps(first, ensure_ascii=False)[:600]}")
+        print("   后续用例全部依赖 task_id，先修这一条再重跑。")
+        return 1
     check("响应含 data/meta 且 version=1", "data" in first and (first["data"] or {}).get("version") == 1)
     check("项目名自动落 projects", (first.get("data") or {}).get("project") == "冒烟项目")
     check("标签关联生效", sorted((first.get("data") or {}).get("tags") or []) == ["m0", "smoke"])
@@ -289,6 +311,8 @@ def main() -> int:
     if not args.keep:
         print("\n== 11. 清理冒烟数据 ==")
         cleanup()
+        # 已经清过了，摘掉 atexit 钩子，避免退出时再扫一遍（幂等但多一次写库）
+        atexit.unregister(cleanup)
 
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n{'=' * 52}\n共 {len(RESULTS)} 项，通过 {len(RESULTS) - len(failed)}，失败 {len(failed)}")
@@ -298,7 +322,13 @@ def main() -> int:
 
 
 def cleanup() -> None:
-    """硬删冒烟数据，change_log 同步清掉——否则测试垃圾会被当成真变更同步到其它设备。"""
+    """硬删冒烟数据，change_log 同步清掉——否则测试垃圾会被当成真变更同步到其它设备。
+
+    但删除范围**必须带本次运行的时间下界**：`entity_id` 只是个数字串，冒烟新建的
+    task id 完全可能和历史里已硬删过的实体撞号（id 被重用）。按裸 entity_id 删
+    会连带抹掉别人的变更史——实测踩过：`seed_demo --purge --hard` 之后跑冒烟，
+    change_log 被多删出 10 个 id 空洞。冒烟只能删自己刚造成的那几行。
+    """
     conn = sqlite3.connect(get_settings().sqlite_abspath)
     try:
         ids = [r[0] for r in conn.execute(
@@ -307,12 +337,18 @@ def cleanup() -> None:
         ph = ",".join("?" * len(ids)) if ids else "NULL"
         for (tid,) in conn.execute(f"SELECT id FROM tasks WHERE id IN ({ph})", ids):
             s = str(tid)
-            conn.execute("DELETE FROM change_log WHERE entity_type = 'task' AND entity_id = ?", (s,))
+            conn.execute(
+                "DELETE FROM change_log WHERE entity_type = 'task' AND entity_id = ? AND ts >= ?",
+                (s, RUN_STARTED_AT))
             # entity_type 必须带上：entity_id 只是数字串，不区分会误删同 id 的其它实体冲突记录
-            conn.execute("DELETE FROM sync_conflicts WHERE entity_type = 'task' AND entity_id = ?", (s,))
+            conn.execute(
+                "DELETE FROM sync_conflicts WHERE entity_type = 'task' AND entity_id = ? AND created_at >= ?",
+                (s, RUN_STARTED_AT))
         time_ids = [str(r[0]) for r in conn.execute(f"SELECT id FROM time_entries WHERE task_id IN ({ph})", ids)]
         tph = ",".join("?" * len(time_ids)) if time_ids else "NULL"
-        conn.execute(f"DELETE FROM change_log WHERE entity_type = 'time_entry' AND entity_id IN ({tph})", time_ids)
+        conn.execute(
+            f"DELETE FROM change_log WHERE entity_type = 'time_entry' AND entity_id IN ({tph}) AND ts >= ?",
+            [*time_ids, RUN_STARTED_AT])
         conn.execute(f"DELETE FROM task_tags WHERE task_id IN ({ph})", ids)
         conn.execute(f"DELETE FROM task_subtasks WHERE task_id IN ({ph})", ids)
         conn.execute(f"DELETE FROM time_entries WHERE task_id IN ({ph})", ids)

@@ -12,9 +12,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "WorkAi API"
-    # 与 frontend/package.json、docker-compose tag、CHANGELOG 保持同步（见 docs/RELEASE.md），
-    # M0 收尾时统一 bump 到 0.6.0，避免中途出现版本漂移
-    app_version: str = "0.5.0"
+    # 全仓版本号的**唯一真源**（TD-10）：另有 6 处手抄落点，清单见 docs/RELEASE.md 步骤 3。
+    # 刻意不进 .env.example——允许环境覆盖等于多一个隐形落点，漂移就是这么来的。
+    app_version: str = "0.6.0"
 
     # ---------- 数据层（ADR-003：SQLite 为主，PostgreSQL 可切换）----------
     database_path: str = "data/worklog_data.db"

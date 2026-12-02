@@ -191,11 +191,11 @@ def test_bridge_failure_keeps_user_write_and_is_recoverable(db, owner_id, monkey
 # ---------------- 6. 漂移检测与自愈 ----------------
 def test_drift_reports_missing_and_orphan(db, owner_id):
     log_id = raw_log("桥接-绕过接口直写")           # 有 log 没 task
-    assert log_bridge.drift() == {"missing": [log_id], "orphan": []}
+    assert log_bridge.drift() == {"missing": [log_id], "orphan": [], "tombstoned": []}
 
     fixed = log_bridge.resync_links()
     assert fixed["created"] == 1
-    assert log_bridge.drift() == {"missing": [], "orphan": []}
+    assert log_bridge.drift() == {"missing": [], "orphan": [], "tombstoned": []}
 
     # 手工造一条 legacy task 但旧记录不存在 → 孤儿
     with UnitOfWork() as uow:
@@ -205,6 +205,29 @@ def test_drift_reports_missing_and_orphan(db, owner_id):
     cleaned = log_bridge.resync_links()
     assert cleaned["deleted"] == 1
     assert snapshot(999001, owner_id)["deleted_at"] is not None, "孤儿只应软删，不应物理消失"
+    # 补上墓碑就该算处理完：再报孤儿会让对账永久红灯（见下一个用例）
+    assert log_bridge.drift()["orphan"] == []
+    assert log_bridge.drift()["tombstoned"] == [999001]
+
+
+def test_bridged_delete_leaves_no_phantom_drift(db, owner_id):
+    """正常删过一条旧记录，不能从此再也绿不了（2026-12-01 生产库上实际触发）。
+
+    桥接的删除语义是「软删留墓碑」，所以「log 没了 + task 已是墓碑」是**正确终态**。
+    旧实现把它算进 orphan：用户只要删过一条记录，`quality_gate.py` 就永久 exit=2，
+    而且 `resync_links()` 每次启动都要为每条历史墓碑重跑一遍事务。
+    真正的坏案（绕过接口直接 `DELETE FROM log_entries`）不留墓碑，task 仍然可见，
+    依旧会被 orphan 抓到——所以 `test_drift_reports_missing_and_orphan` 的检出率没降。
+    """
+    log_id = repo.add_log("桥接-删完要对得上", "doing")
+    repo.delete_log(log_id)
+
+    assert log_bridge.drift() == {"missing": [], "orphan": [], "tombstoned": [log_id]}, \
+        "已墓碑的条目不该再算漂移"
+
+    again = log_bridge.resync_links()
+    assert again["deleted"] == 0, "已打墓碑的条目被当成孤儿反复处理"
+    assert again["scanned"] == 0, "启动自愈不该把历史墓碑算进待扫面"
 
 
 def test_reconcile_repairs_content_drift(db, owner_id):
@@ -215,7 +238,7 @@ def test_reconcile_repairs_content_drift(db, owner_id):
     conn.commit()
     conn.close()
 
-    assert log_bridge.drift() == {"missing": [], "orphan": []}, "结构没缺，drift 不该报警"
+    assert log_bridge.drift() == {"missing": [], "orphan": [], "tombstoned": []}, "结构没缺，drift 不该报警"
     assert log_bridge.reconcile()["updated"] == 1
     snap = snapshot(log_id, owner_id)
     assert snap["title"] == "改过标题" and snap["status"] == "done"

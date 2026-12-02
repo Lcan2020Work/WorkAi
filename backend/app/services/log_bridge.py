@@ -255,7 +255,19 @@ def _log_ids() -> set[int]:
 
 
 def drift() -> Dict[str, List[int]]:
-    """返回 missing（有 log 没 task）与 orphan（有 legacy task 但 log 已消失）。"""
+    """返回 missing / orphan / tombstoned 三个桶。
+
+    - `missing`：有 log 没 task（任何形态的 task 都没有）→ 真缺桥，要补。
+    - `orphan`：log 已消失但 task **还可见** → 真孤儿，要补墓碑。
+    - `tombstoned`：log 已消失且 task 也已是墓碑 → **已收敛的终态**，不算漂移。
+
+    为什么要把墓碑从 orphan 里剔出去（2026-12-01 实测踩过）：桥接的删除语义是「软删留
+    墓碑」，所以下游永远看得到这条删除。把墓碑也算成孤儿会让对账**永久红灯**——用户只要
+    删过一条旧记录，`quality_gate.py` 就再也绿不了（实际就是这在生产库上触发的）；而
+    `resync_links()` 每次启动都要为每一条历史墓碑白跑一个事务，浪费随使用量单调增长。
+    真正的坏案（绕过接口直接 `DELETE FROM log_entries`）不会留下墓碑，task 仍然可见，
+    依旧会被 `orphan` 抓到——收窄口径没有降低检出率。
+    """
     from app.db.engine import session_scope
 
     log_ids = _log_ids()
@@ -272,7 +284,8 @@ def drift() -> Dict[str, List[int]]:
             (deleted if deleted_at is not None else bridged).add(legacy_id)
     return {
         "missing": sorted(log_ids - bridged - deleted),
-        "orphan": sorted((bridged | deleted) - log_ids),
+        "orphan": sorted(bridged - log_ids),
+        "tombstoned": sorted(deleted - log_ids),
     }
 
 

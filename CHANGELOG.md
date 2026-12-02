@@ -2,10 +2,10 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## Unreleased（M0 地基，尚未 bump 版本，暂定下一版 v0.6.0）
+## Unreleased（M0 地基 · ✅ 2026-12-01 收工 · 版本号 0.6.0，尚未打 tag）
 
-> M0 拆为 M0-A（后端）/ M0-B（质量与 CI）/ M0-C（前端），执行顺序按用户拍板为 A → C → B。
-> 详录：[docs/iterations/M0.md](docs/iterations/M0.md)（M0-A）、[docs/iterations/M0-C.md](docs/iterations/M0-C.md)（M0-C）、[docs/iterations/M0-B.md](docs/iterations/M0-B.md)（M0-B，首批）。
+> M0 拆为 M0-A（后端）/ M0-B（质量与闸门）/ M0-C（前端），执行顺序按用户拍板为 A → C → B。
+> 详录：[docs/iterations/M0.md](docs/iterations/M0.md)（M0-A）、[docs/iterations/M0-C.md](docs/iterations/M0-C.md)（M0-C）、[docs/iterations/M0-B.md](docs/iterations/M0-B.md)（M0-B，**两批均已收工**，含 §十一 事故实录）。
 
 - **后端地基（M0-A）**：SQLAlchemy 2 + Alembic 基线（`0001_baseline` / `0002_data_bridge` 旧数据桥接，旧表不删）、单 Engine + WAL + `session_scope` / `UnitOfWork`、统一 `ApiResponse[T]` 包裹与 `{DOMAIN}_{REASON}` 错误码、`/tasks` 新规范路由（游标分页 / 幂等 / 乐观锁 / 软删与恢复 / focus 工时）
 - **同步协议 v2**：`change_log` 作为唯一事实流（自增 id 即游标）、`client_op_id` 幂等、`client_uuid` 离线映射、`base_version` 乐观锁、409 冲突在**独立短事务**落 `sync_conflicts`（外层回滚也不丢）
@@ -23,7 +23,20 @@
 - **本地质量闸门（M0-B）**：新增 `backend/scripts/quality_gate.py`（ruff → pytest → 漂移对账 → 库体检 →〔可选冒烟〕→ 前端三项），**刻意不遇错即停**、结尾给 PASS/FAIL 表并以退出码表态；`--quick` 供提交前自查，`--smoke` 需显式点上（会写真实库并自清理）。已替代 [docs/RELEASE.md](docs/RELEASE.md) 步骤 5 原先手抄四条命令的写法。附带修两个 Windows 坑：`subprocess` 传裸名 `npm` 必 `FileNotFoundError`（实为 `npm.CMD`）、无 BOM 的 `.ps1` 被 PowerShell 5.1 按 GBK 解码打断解析 → 改用 Python 重写，并把 `[*.ps1] charset = utf-8-bom` 固化进新增的 `.editorconfig`
 - **手册与代码对齐（收口核对）**：移除 README 幻影接口 `/sync/devices`；修正 0002 迁移对 `subtasks` 的错误描述（实际会迁移，`sort_order` 存旧 id）；RELEASE 版本号清单改为 **config.py 单源 + 7 处落点**（旧文案指向 `main.py` 是错的）；M0-B 的 CI 口径改为「本地脚本 + 发布检查单」（仓库无 `.github/`）；修 2 条悬空链接；技术债台账新增 TD-18~21
 
-## v0.5.0（当前 · W4 工作流引擎 + Docker 一键部署）
+### M0-B 第二批（2026-12-01 收工）
+
+- **质量工具补齐四项**：`scripts/seed_demo.py`（默认干跑，`--apply` 才写库；`demo:*` / 【示例】前缀 / `demo-seed` 三个标记任选一即可整体清理，`--purge` 走协议留墓碑）；`scripts/load_replay.py`（**1000 条重放压测**，TD-16 销：首轮 5.19s / 193 ops/s，`applied=1000 duplicates=0 failures=0`，整批重放全 `duplicate` 且游标不推进）；`scripts/crash_drill.py`（**M0 红线 4**：写到 124 条时 `TerminateProcess`，`-wal` 残留 4.1 MB 当场被杀 → `quick_check` / `integrity_check` 均 ok，变更流无空洞、幽灵 0、版本错位 0，新进程从 0 拉干 127/127）；`tests/test_config_parity.py`（TD-20，23 例：模板与 `Settings` 双向对账 + 模板值必等于代码默认）
+- **版本号 bump 0.6.0**（TD-10 销）：真源 `backend/app/core/config.py:app_version`，7 处落点逐个核过（前后端 `package.json` / compose 两个 image tag / `DefaultLayout.vue` / `SettingsView.vue`）；`APP_VERSION` 刻意不进 `.env`（否则多出隐形落点，TD-10 重演）
+- **修五个真缺陷**：① `project_repo.get_or_create_by_name` 在 `projects` 有同名重复行时抛 `MultipleResultsFound` → **该项目每次建单永久 500** 且不自愈（生产库实测；三层修复：`order_by(id).limit(1)` + savepoint、`Project` 补**部分**唯一索引 `uq_project_owner_name_active`、`0003_project_name_unique` 先去重再建索引）；② `smoke_api.py` 清理不在异常路径上，失败一次就把造的数据永久留在**用户真实库**（改 `atexit` + 时间下界）；③ `0002_data_bridge.downgrade()` 在空库上 `no such table: log_entries`，导致标着 ✅ 的 M0 红线 5 其实跑不通（加 `has_table` 护栏 + `tests/test_migrations.py` 自动化）；④ 闸门红灯时子进程输出不进管道、日志里只剩 `exit=1`（`capture_output` + 倒尾部 25 行）；⑤ `scripts/sqlq.py` 的写操作黑名单拿**子串包含**判，`created_at`/`updated_at`/`deleted_at` 全部误判，导致这个只读速查工具几乎从没能查过带时间戳的行（改词边界正则；真正防线本就是 `?mode=ro` 只读连接）
+- **数据库迁移**：新增 `0003_project_name_unique`（同名项目去重 + 部分唯一索引）。**只加索引不改列**，可 `downgrade`（已合并的重复行不回退，无回退依据）
+- **生产库误删事故（已恢复，用户数据无损）**：排错时误跑 `alembic downgrade base` 打在生产库上，`drop_all` 删光 14 张**派生表**；旧表不在 `Base.metadata` 里所以用户记录未受损，已由 `0002` 全量重建并清理冒烟残留。防线：`0001_baseline.downgrade()` 默认拒绝，需 `ALLOW_DROP_ALL=1`；[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) 新增「备份与库重建」（WAL 三件套 + 同行钉死 `DATABASE_PATH`）；新增 TD-22（`users`↔`groups` FK 环）/ TD-24（无一键备份）。详录 [M0-B.md §十一](docs/iterations/M0-B.md)
+- **闸门现状**：`quality_gate.py --release` = 9 项（ruff / pytest **61 例** / 漂移对账 / 库体检 / 冒烟 / 重放压测 / 崩溃演练 / 前端三项）；本轮实测不含冒烟的 9 项全 PASS
+- **M0 收工口径修正（2026-12-01 拍板）**：红线列表原写「全部通过才算 M0 收工」却又把第 7 条（退出登录不清本地库）推到 M4 自动化——**M0 没有登录，该行为根本没有发生入口**，属自相矛盾。现改为「**六条全绿即算收工**」，第 7 条下移为 M4 红线；M0-C 交付的是「约束已写进契约」（`nav.ts` 的 `LOGOUT_HINT` + `/logout` 占位页），不是用例通过。同时修正 `MILESTONES.md` 三处开工文档路径漂移（`20-PRODUCT` → `30-PRODUCT`，以 `docs/README.md` 的 00/10/20/30 分层为准）
+
+## v0.5.0（最后一个已发布版本 · W4 工作流引擎 + Docker 一键部署）
+
+> 注：截至 2026-12-01 本仓库 **一个 tag 都没打过**（`git tag -l` 为空），v0.1.0~v0.5.0 仅靠本文件的段落标题定年，
+> 0.6.0 已在代码里（`core/config.py`）但未发布。下一个动作是 M0 收工后补打 `v0.6.0`（见 [RELEASE.md](docs/RELEASE.md)）。
 
 - **工作流规则引擎（自动化）**：触发器（记录创建 / 记录更新 / 状态流转 / 计时结束 / 专注写入）→ 条件（状态、优先级、标题包含、项目包含、标签、最小专注时长，多条 AND）→ 动作（设置状态、设置优先级、添加标签、添加子任务、创建新记录、发送提醒）
 - **接口与可观测性**：`/workflow/rules` 增删改查、`/workflow/dry-run` 用现有记录试运行（不落库）、`/workflow/events` 运行历史与清空；命中即时执行并累计 `run_count` / `last_run_at`，`create_log` 动作不再回灌引擎，天然避免递归

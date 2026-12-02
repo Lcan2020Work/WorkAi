@@ -10,7 +10,7 @@ services:
   backend:
     build:
       context: ./backend
-    image: workai-backend:0.5.0
+    image: workai-backend:0.6.0
     container_name: workai-backend
     restart: unless-stopped
     environment:
@@ -40,7 +40,7 @@ services:
       args:
         # 同源相对路径，由 nginx 反代到 backend，避免跨域与硬编码地址
         VITE_API_BASE_URL: /api/v1
-    image: workai-frontend:0.5.0
+    image: workai-frontend:0.6.0
     container_name: workai-frontend
     restart: unless-stopped
     depends_on:

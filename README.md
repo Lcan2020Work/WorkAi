@@ -57,7 +57,9 @@ python -m uvicorn app.main:app --reload --port 8000
   - 旧接口的**写路径已挂双写桥**（`services/log_bridge.py`）：`/logs` 及其计时/专注/子任务写入会同步产出 `tasks` + `change_log`，映射键 `tasks.client_uuid = "legacy:<log_id>"`，因此跨设备能看到每天真实写的那部分数据
 - 尚未实现（**文档里出现≠已有接口**）：`/sync/devices`——`sync_devices` 表已建但全仓无写入方，设备登记随 M1 多用户一起做
 
-交互式文档：http://localhost:8000/docs · 冒烟回归：`python scripts/smoke_api.py`（**51 项断言**，含双写桥一节）· 库体检：`python scripts/check_db.py` · 桥接对账：`python scripts/bridge_logs.py`
+交互式文档：http://localhost:8000/docs · **一条命令跑完全部验证**：`python backend/scripts/quality_gate.py --release`（ruff / pytest **61 例** / 漂移对账 / 库体检 / 冒烟 / 重放压测 / 崩溃演练 / 前端三项，退出码 `0` = 可发布；日常提交用 `--quick`）
+
+单跑入口：冒烟回归 `python scripts/smoke_api.py`（**51 项断言**，含双写桥一节；**会写真实库**并自清理）· 库体检 `python scripts/check_db.py` · 桥接对账 `python scripts/bridge_logs.py` · 示例数据 `python scripts/seed_demo.py`（默认干跑）
 
 ### 2. 前端（端口 5173，已代理 /api → 8000）
 
@@ -175,7 +177,8 @@ WorkAi/
 │   │   ├── schemas/    # Pydantic 模型（含 ApiResponse 包裹与游标分页）
 │   │   ├── services/   # task / sync / ai provider / 工作流规则引擎
 │   │   └── main.py     # 入口
-│   ├── scripts/        # check_db / smoke_api / ddl_dump / sqlq / bridge_logs（迁移用 python -m alembic）
+│   ├── scripts/        # quality_gate（本地闸门）/ check_db / smoke_api / bridge_logs / seed_demo / load_replay / crash_drill / ddl_dump / sqlq（迁移用 python -m alembic）
+│   ├── tests/          # pytest（61 例）：双写桥 / 同步协议 / 配置单源 / 项目去重 / 迁移链——全部跑临时库，不碰生产数据
 │   ├── data/           # worklog_data.db（**已不再被 Git 跟踪**：.gitignore + git rm --cached，仅留 .gitkeep）
 │   ├── Dockerfile
 │   └── .env.example
@@ -213,7 +216,8 @@ WorkAi/
 
 ## 版本与迭代
 
-- 当前版本 **v0.5.0**（Web PWA + Android + 桌面精灵三端形态 + 自动化规则引擎 + Docker 部署），历史条目见 [CHANGELOG.md](CHANGELOG.md)
+- 当前版本 **v0.6.0**（M0 地基：后端 SQLAlchemy 2 + Alembic + 同步协议 v2、前端 outbox 对齐、本地质量闸门与 61 例回归），历史条目见 [CHANGELOG.md](CHANGELOG.md)
+- 版本号真源只有一处（`backend/app/core/config.py:app_version`），其余 6 处手抄：[docs/RELEASE.md](docs/RELEASE.md) 步骤 3
 - 迭代与发布流程（版本号同步位置、验证清单、打标、回滚约定）：[docs/RELEASE.md](docs/RELEASE.md)
 - 部署与运维（本地开发 / Docker / 安全合规 / FAQ）：[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - 里程碑排期与验收口径（当前生效）：[docs/20-PLANNING/MILESTONES.md](docs/20-PLANNING/MILESTONES.md)
