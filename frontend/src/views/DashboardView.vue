@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 import BriefingCard from '@/components/business/BriefingCard.vue'
 import FocusTimer from '@/components/business/FocusTimer.vue'
@@ -9,15 +9,15 @@ import TrendChart from '@/components/business/TrendChart.vue'
 import TypeDonut from '@/components/business/TypeDonut.vue'
 import GlassCard from '@/components/ui/GlassCard.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
-import StatCard from '@/components/ui/StatCard.vue'
 import { useCountUp } from '@/composables/useCountUp'
 import { useLogs } from '@/composables/useLogs'
 import { useReveal } from '@/composables/useReveal'
 import { useToastStore } from '@/stores/toast'
 import type { LogCreatePayload, LogEntry, LogType } from '@/types/log'
+import { prettyDate, todayStr } from '@/utils/date'
 import { fireConfetti } from '@/utils/fx'
-import { formatDuration } from '@/utils/logMeta'
-import { modalEnter, modalLeave } from '@/utils/motion'
+import { formatDuration, LOG_TYPE_META } from '@/utils/logMeta'
+import { getFxTier, gsap, modalEnter, modalLeave } from '@/utils/motion'
 
 const {
   todayLogs,
@@ -38,7 +38,7 @@ const {
 const toast = useToastStore()
 const saving = ref(false)
 
-// 页面级 GSAP 入场编排：首屏 stagger，图表区进入视口再播放
+// 页面级 GSAP 入场编排：首屏 stagger，脉搏面板进入视口再播放
 const pageEl = ref<HTMLElement | null>(null)
 useReveal(pageEl)
 const chartsEl = ref<HTMLElement | null>(null)
@@ -63,7 +63,62 @@ const weekByType = computed(
     } as Record<LogType, number>),
 )
 
+/* ---------- 指挥舱甲板：问候 + 完成率大环 + 遥测数据带 ---------- */
+const greeting = computed(() => {
+  const h = new Date().getHours()
+  if (h < 6) return '夜深了'
+  if (h < 12) return '早上好'
+  if (h < 18) return '下午好'
+  return '晚上好'
+})
+const dateLine = computed(() => prettyDate(todayStr()))
+const total = computed(() => stats.value?.total ?? 0)
+const pct = computed(() =>
+  total.value ? Math.round(((stats.value?.by_type.done ?? 0) / total.value) * 100) : 0,
+)
+const pctCount = useCountUp(pct)
+const motto = computed(() =>
+  total.value === 0
+    ? '驾驶舱已就绪，等待你的第一条记录'
+    : `已关闭 ${stats.value?.by_type.done ?? 0} 项 · 先做难而重要的事`,
+)
+
+const telemetry = computed(() => [
+  { key: 'done', label: '已完成', value: doneCount.value, tone: 'success', raw: stats.value?.by_type.done ?? 0 },
+  { key: 'doing', label: '进行中', value: doingCount.value, tone: 'primary', raw: stats.value?.by_type.doing ?? 0 },
+  { key: 'todo', label: '待办', value: todoCount.value, tone: 'warning', raw: stats.value?.by_type.todo ?? 0 },
+  { key: 'blocked', label: '阻塞', value: blockedCount.value, tone: 'danger', raw: stats.value?.by_type.blocked ?? 0 },
+])
+
+function barWidth(raw: number): string {
+  if (!total.value || !raw) return '0%'
+  return `${Math.max((raw / total.value) * 100, 6)}%`
+}
+
+// 完成率环：GSAP 驱动 stroke-dashoffset，off 级直接赋值
+const R = 62
+const C = 2 * Math.PI * R
+const ringBar = ref<SVGCircleElement | null>(null)
+
+watch(pct, (p) => {
+  const bar = ringBar.value
+  if (!bar) return
+  const offset = C * (1 - p / 100)
+  if (getFxTier() === 'off') {
+    bar.setAttribute('stroke-dashoffset', String(offset))
+    return
+  }
+  gsap.to(bar, {
+    attr: { 'stroke-dashoffset': offset },
+    duration: 0.9,
+    ease: 'power3.out',
+    overwrite: true,
+  })
+})
+
 onMounted(() => {
+  ringBar.value?.setAttribute('stroke-dasharray', String(C))
+  ringBar.value?.setAttribute('stroke-dashoffset', String(C * (1 - pct.value / 100)))
   void refresh()
   void refreshWeek().catch(() => undefined)
 })
@@ -156,123 +211,162 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
 </script>
 
 <template>
-  <div ref="pageEl" class="grid gap-4 lg:grid-cols-12" data-reveal-root>
-    <section class="grid grid-cols-2 gap-4 lg:col-span-12 xl:grid-cols-5">
-      <div data-reveal>
-        <StatCard label="已完成" :value="doneCount" icon="✓" tone="success" />
+  <div ref="pageEl" class="cockpit" data-reveal-root>
+    <!-- 甲板：开放式布局（无卡片），大环 + 遥测带是视觉锚点 -->
+    <section class="deck" data-reveal>
+      <div class="deck-main">
+        <div class="deck-ring-wrap">
+          <svg viewBox="0 0 140 140" class="deck-ring" aria-hidden="true">
+            <defs>
+              <linearGradient id="deck-grad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="var(--primary)" />
+                <stop offset="100%" stop-color="var(--accent)" />
+              </linearGradient>
+            </defs>
+            <circle cx="70" cy="70" :r="R" class="deck-ring-track" />
+            <circle
+              ref="ringBar"
+              cx="70"
+              cy="70"
+              :r="R"
+              class="deck-ring-bar"
+              stroke="url(#deck-grad)"
+              transform="rotate(-90 70 70)"
+            />
+          </svg>
+          <div class="deck-ring-center">
+            <span class="deck-pct">{{ pctCount }}<i>%</i></span>
+            <span class="deck-pct-label">今日完成率</span>
+          </div>
+        </div>
+
+        <div class="deck-info">
+          <div class="deck-hello">{{ greeting }} · {{ dateLine }}</div>
+          <h2 class="deck-motto">{{ motto }}</h2>
+          <div class="deck-telemetry">
+            <div v-for="t in telemetry" :key="t.key" class="tele-item">
+              <span class="tele-top">
+                <i class="tele-dot" :style="{ background: `var(--${t.tone})` }"></i>
+                {{ t.label }}
+              </span>
+              <span class="tele-value">{{ t.value }}</span>
+              <span class="tele-bar">
+                <i :style="{ width: barWidth(t.raw), background: `var(--${t.tone})` }"></i>
+              </span>
+            </div>
+            <div class="tele-item">
+              <span class="tele-top">
+                <i class="tele-dot" style="background: var(--accent)"></i>
+                今日专注
+              </span>
+              <span class="tele-value">{{ focusLabel }}</span>
+              <span class="tele-bar"><i style="width: 0%"></i></span>
+            </div>
+          </div>
+        </div>
       </div>
-      <div data-reveal>
-        <StatCard label="进行中" :value="doingCount" icon="◐" tone="primary" />
-      </div>
-      <div data-reveal>
-        <StatCard label="待办" :value="todoCount" icon="○" tone="warning" />
-      </div>
-      <div data-reveal>
-        <StatCard label="阻塞" :value="blockedCount" icon="!" tone="danger" />
-      </div>
-      <div data-reveal class="col-span-2 xl:col-span-1">
-        <StatCard label="今日专注" :value="focusLabel" icon="⏱" tone="primary" />
-      </div>
+
+      <BriefingCard class="deck-brief h-full" />
     </section>
 
-    <div class="lg:col-span-8" data-reveal>
-      <BriefingCard class="h-full" />
-    </div>
+    <!-- 工作区：左侧时间线馈流（浅玻璃），右侧功能栏（重玻璃） -->
+    <section class="workzone">
+      <GlassCard :level="1" class="feed-panel p-5" data-reveal>
+        <header class="zone-head">
+          <span class="zone-tick" aria-hidden="true"></span>
+          <h3 class="zone-title">今日任务</h3>
+          <span class="zone-meta">共 {{ total }} 条</span>
+          <RouterLink class="zone-link" to="/tasks/today">全部 →</RouterLink>
+        </header>
 
-    <div class="lg:col-span-4" data-reveal>
-      <FocusTimer class="h-full" />
-    </div>
-
-    <GlassCard :level="2" class="p-5 lg:col-span-8 lg:row-span-2" data-reveal>
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="card-title">今日概览</h3>
-        <span class="text-xs section-muted">共 {{ stats?.total ?? 0 }} 条</span>
-      </div>
-
-      <div v-if="loading" class="flex flex-col gap-3">
-        <Skeleton height="72px" />
-        <Skeleton height="72px" />
-      </div>
-
-      <div v-else-if="!todayLogs.length" class="empty-state">
-        <svg
-          width="40"
-          height="40"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.2"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="9" />
-          <circle cx="12" cy="12" r="3.5" />
-          <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
-        </svg>
-        <p class="m-0">今天还没有记录，从第一条开始吧</p>
-        <button class="btn-glow btn-primary btn-sm" type="button" @click="startFirstRecord">
-          记下第一条
-        </button>
-      </div>
-
-      <div v-else class="flex flex-col gap-2">
-        <LogCard
-          v-for="(log, i) in todayLogs"
-          :key="log.id"
-          :log="log"
-          show-actions
-          class="stagger-in"
-          :style="{ '--i': Math.min(i, 8) }"
-          @edit="editing = $event"
-          @remove="onRemove"
-          @timer="onTimer"
-          @subtask-add="onSubtaskAdd"
-          @subtask-toggle="onSubtaskToggle"
-          @subtask-remove="onSubtaskRemove"
-        />
-      </div>
-    </GlassCard>
-
-    <GlassCard :level="2" class="p-5 lg:col-span-4" data-reveal>
-      <div class="mb-4 flex items-center justify-between">
-        <h3 class="card-title">快速记录</h3>
-        <button
-          :class="['expand-toggle', { open: expanded }]"
-          type="button"
-          :aria-expanded="expanded"
-          @click="expanded = !expanded"
-        >
-          {{ expanded ? '收起' : '更多选项' }}
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </button>
-      </div>
-      <LogForm ref="quickForm" :minimal="!expanded" :loading="saving" @submit="onSubmit" />
-    </GlassCard>
-
-    <GlassCard :level="2" class="p-5 lg:col-span-4" data-reveal>
-      <h3 class="card-title mb-4">状态分布</h3>
-      <TypeDonut :by-type="weekByType" />
-    </GlassCard>
-
-    <section ref="chartsEl" class="lg:col-span-12" data-reveal-root>
-      <GlassCard :level="2" class="p-5" data-reveal>
-        <div class="mb-4 flex items-center justify-between">
-          <h3 class="card-title">近七日趋势</h3>
-          <span class="text-xs section-muted">本周专注 {{ formatDuration(weekStats?.focus_total ?? 0) || '0m' }}</span>
+        <div v-if="loading" class="flex flex-col gap-3">
+          <Skeleton height="72px" />
+          <Skeleton height="72px" />
         </div>
-        <TrendChart :days="weekDays" />
+
+        <div v-else-if="!todayLogs.length" class="empty-state">
+          <div class="radar" aria-hidden="true"><span class="radar-core"></span></div>
+          <p class="m-0">雷达上没有信号——今天还没有记录</p>
+          <button class="btn-glow btn-primary btn-sm" type="button" @click="startFirstRecord">
+            记下第一条
+          </button>
+        </div>
+
+        <div v-else class="feed">
+          <div
+            v-for="(log, i) in todayLogs"
+            :key="log.id"
+            :class="['feed-row', `tone-${LOG_TYPE_META[log.type].tone}`, 'stagger-in']"
+            :style="{ '--i': Math.min(i, 8) }"
+          >
+            <LogCard
+              :log="log"
+              show-actions
+              @edit="editing = $event"
+              @remove="onRemove"
+              @timer="onTimer"
+              @subtask-add="onSubtaskAdd"
+              @subtask-toggle="onSubtaskToggle"
+              @subtask-remove="onSubtaskRemove"
+            />
+          </div>
+        </div>
+      </GlassCard>
+
+      <aside class="rail">
+        <GlassCard :level="2" class="capture-panel p-5" data-reveal>
+          <header class="zone-head">
+            <span class="zone-tick" aria-hidden="true"></span>
+            <h3 class="zone-title">快速记录</h3>
+            <button
+              :class="['expand-toggle', { open: expanded }]"
+              type="button"
+              :aria-expanded="expanded"
+              @click="expanded = !expanded"
+            >
+              {{ expanded ? '收起' : '更多选项' }}
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+          </header>
+          <LogForm ref="quickForm" :minimal="!expanded" :loading="saving" @submit="onSubmit" />
+        </GlassCard>
+
+        <div data-reveal>
+          <FocusTimer />
+        </div>
+      </aside>
+    </section>
+
+    <!-- 本周脉搏：趋势 + 分布合并为一块宽幅面板 -->
+    <section ref="chartsEl" data-reveal-root>
+      <GlassCard :level="2" class="p-5" data-reveal>
+        <header class="zone-head">
+          <span class="zone-tick" aria-hidden="true"></span>
+          <h3 class="zone-title">本周脉搏</h3>
+          <span class="zone-meta">
+            本周专注 {{ formatDuration(weekStats?.focus_total ?? 0) || '0m' }}
+          </span>
+        </header>
+        <div class="pulse-grid">
+          <div class="pulse-trend">
+            <TrendChart :days="weekDays" />
+          </div>
+          <div class="pulse-donut">
+            <TypeDonut :by-type="weekByType" />
+          </div>
+        </div>
       </GlassCard>
     </section>
 
