@@ -22,6 +22,11 @@ INDEX = "uq_project_owner_name_active"
 BEFORE_0004 = "0003_project_name_unique"
 AUDIT = "_migration_0004_backfill"
 MARKER = "migration-0004"
+BEFORE_0005 = "0004_backfill_completed_at"
+AUDIT5_LOG = "_migration_0005_log_timer"
+AUDIT5_TASK = "_migration_0005_task_timer"
+AUDIT5_RULE = "_migration_0005_rule_timer"
+MARKER5 = "migration-0005"
 
 
 @pytest.fixture
@@ -217,3 +222,149 @@ def test_0004_on_empty_db_is_noop(alembic_cfg, db_file):
             "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER,)).fetchone()[0]
     assert audited == 0
     assert n == 0
+
+
+# ---------------- 0005：TD-29 本地时间串清洗成 UTC ----------------
+
+def _add_legacy_task(conn, log_id, status, started=None, ended=None, completed=None, version=1):
+    """直插一行 legacy task：复刻 0002 把本地串当 naive UTC 搬完后的库内状态。"""
+    return conn.execute(
+        "INSERT INTO tasks (title, status, priority, work_date, owner_id,"
+        " created_at, updated_at, version, client_uuid, started_at, ended_at, completed_at)"
+        " VALUES (?, ?, 'normal', '2026-11-27', 1, '2026-11-27 03:00:00', '2026-11-27 03:00:00', ?, ?, ?, ?, ?)",
+        (f"legacy{log_id}", status, version, f"legacy:{log_id}", started, ended, completed),
+    ).lastrowid
+
+
+def _seed_timer_dirty_db(conn):
+    """旧表 + 四种 task 形态：全脏 / 只开始 / 0004 回填的 UTC / 混合行。"""
+    conn.execute(
+        "CREATE TABLE log_entries (id INTEGER PRIMARY KEY, date TEXT, title TEXT, type TEXT,"
+        " start_time TEXT, end_time TEXT, duration_min INTEGER DEFAULT 0, created_at TEXT)"
+    )
+    conn.execute(
+        "INSERT INTO log_entries (id, date, title, type, start_time, end_time) VALUES"
+        " (1, '2026-11-27', '计时完成', 'done', '2026-11-27 18:00:00', '2026-11-27 19:30:00'),"
+        " (2, '2026-11-27', '只开始', 'doing', '2026-11-27 20:00:00', NULL)"
+    )
+    conn.execute("CREATE TABLE workflow_rules (id INTEGER PRIMARY KEY, name TEXT, last_run_at TEXT)")
+    conn.execute("INSERT INTO workflow_rules VALUES (1, '规则', '2026-11-27 19:30:05')")
+    t1 = _add_legacy_task(conn, 1, "done", "2026-11-27 18:00:00", "2026-11-27 19:30:00",
+                          "2026-11-27 19:30:00")
+    t2 = _add_legacy_task(conn, 2, "doing", "2026-11-27 20:00:00")
+    # 0004 回填的行（completed=updated_at，带微秒）：无 log 对应，一根手指都不能碰
+    t3 = _add_legacy_task(conn, 9, "done", completed="2026-12-01 10:04:55.302464")
+    # 混合行：started 是本地串，completed 是 0004 回填的 UTC → 只转 started
+    t5 = _add_legacy_task(conn, 5, "doing", "2026-11-27 21:00:00",
+                          completed="2026-12-01 10:04:55.302464")
+    conn.commit()
+    return t1, t2, t3, t5
+
+
+def test_0005_converts_local_strings_to_utc(alembic_cfg, db_file):
+    """本地串 -8h；0004 回填的 completed 不碰；补记账只含实际被转的字段。"""
+    command.upgrade(alembic_cfg, BEFORE_0005)
+    with sqlite3.connect(db_file) as conn:
+        t1, t2, t3, t5 = _seed_timer_dirty_db(conn)
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    with sqlite3.connect(db_file) as conn:
+        logs = conn.execute("SELECT id, start_time, end_time FROM log_entries ORDER BY id").fetchall()
+        rule = conn.execute("SELECT last_run_at FROM workflow_rules WHERE id = 1").fetchone()[0]
+        rows = {r[0]: r[1:] for r in conn.execute(
+            "SELECT id, started_at, ended_at, completed_at, version FROM tasks")}
+        marks = conn.execute(
+            "SELECT entity_id, patch, version_after FROM change_log WHERE device_id = ?",
+            (MARKER5,)).fetchall()
+
+    assert logs == [(1, "2026-11-27 10:00:00", "2026-11-27 11:30:00"),
+                    (2, "2026-11-27 12:00:00", None)], f"旧表清洗不对：{logs}"
+    assert rule == "2026-11-27 11:30:05"
+    assert rows[t1] == ("2026-11-27 10:00:00", "2026-11-27 11:30:00", "2026-11-27 11:30:00", 2)
+    assert rows[t2] == ("2026-11-27 12:00:00", None, None, 2)
+    assert rows[t3] == (None, None, "2026-12-01 10:04:55.302464", 1), "0004 回填的行被误转"
+    assert rows[t5] == ("2026-11-27 13:00:00", None, "2026-12-01 10:04:55.302464", 2), (
+        "混合行的 completed（0004 回填 UTC）被误转"
+    )
+    assert len(marks) == 3, f"应恰好 3 条记账（t1/t2/t5），实得 {len(marks)}"
+    by_id = {int(m[0]): m for m in marks}
+    assert json.loads(by_id[t1][1]) == {
+        "started_at": "2026-11-27T10:00:00",
+        "ended_at": "2026-11-27T11:30:00",
+        "completed_at": "2026-11-27T11:30:00",
+    }
+    assert by_id[t1][2] == 2
+    assert json.loads(by_id[t5][1]) == {"started_at": "2026-11-27T13:00:00"}, (
+        "patch 混进了未被转换的 completed_at（显式值会误导对端）"
+    )
+
+
+def test_0005_rerun_is_idempotent(alembic_cfg, db_file):
+    """版本号拨回 0004 再升：值/版本/记账都不变（审计旧值比对自熄灭）。"""
+    command.upgrade(alembic_cfg, BEFORE_0005)
+    with sqlite3.connect(db_file) as conn:
+        t1, *_ = _seed_timer_dirty_db(conn)
+    command.upgrade(alembic_cfg, HEAD)
+    with sqlite3.connect(db_file) as conn:
+        conn.execute("UPDATE alembic_version SET version_num = ?", (BEFORE_0005,))
+        conn.commit()
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    with sqlite3.connect(db_file) as conn:
+        row = conn.execute(
+            "SELECT started_at, ended_at, completed_at, version FROM tasks WHERE id = ?",
+            (t1,)).fetchone()
+        log = conn.execute("SELECT start_time, end_time FROM log_entries WHERE id = 1").fetchone()
+        n = conn.execute(
+            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER5,)).fetchone()[0]
+    assert row == ("2026-11-27 10:00:00", "2026-11-27 11:30:00", "2026-11-27 11:30:00", 2), (
+        f"重跑把值或版本又动了一遍：{row}"
+    )
+    assert log == ("2026-11-27 10:00:00", "2026-11-27 11:30:00")
+    assert n == 3, f"重跑重复记账：{n} 条"
+
+
+def test_0005_downgrade_only_reverts_untouched_rows(alembic_cfg, db_file):
+    """回滚只还原「清洗后没再动过」的行；后续写入不能被抹掉。"""
+    command.upgrade(alembic_cfg, BEFORE_0005)
+    with sqlite3.connect(db_file) as conn:
+        t1, t2, *_ = _seed_timer_dirty_db(conn)
+    command.upgrade(alembic_cfg, HEAD)
+    with sqlite3.connect(db_file) as conn:
+        # 模拟清洗后用户/桥接又写了 t1（started 已不等于清洗写入值）
+        conn.execute("UPDATE tasks SET started_at = '2026-12-02 05:00:00' WHERE id = ?", (t1,))
+        conn.commit()
+
+    command.downgrade(alembic_cfg, BEFORE_0005)
+
+    with sqlite3.connect(db_file) as conn:
+        kept = conn.execute("SELECT started_at, version FROM tasks WHERE id = ?", (t1,)).fetchone()
+        reverted = conn.execute(
+            "SELECT started_at, ended_at, completed_at, version FROM tasks WHERE id = ?",
+            (t2,)).fetchone()
+        logs = conn.execute("SELECT id, start_time, end_time FROM log_entries ORDER BY id").fetchall()
+        rule = conn.execute("SELECT last_run_at FROM workflow_rules WHERE id = 1").fetchone()[0]
+        n = conn.execute(
+            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER5,)).fetchone()[0]
+    assert kept == ("2026-12-02 05:00:00", 2), f"后续写入被回滚抹掉了：{kept}"
+    assert reverted == ("2026-11-27 20:00:00", None, None, 1), f"未动过的行没还原：{reverted}"
+    assert logs == [(1, "2026-11-27 18:00:00", "2026-11-27 19:30:00"),
+                    (2, "2026-11-27 20:00:00", None)]
+    assert rule == "2026-11-27 19:30:05"
+    assert n == 0, "清洗记的变更流没删干净"
+    tables = _tables(db_file)
+    assert not ({AUDIT5_LOG, AUDIT5_TASK, AUDIT5_RULE} & tables), "审计表残留"
+
+
+def test_0005_on_empty_db_is_noop(alembic_cfg, db_file):
+    """空库（无旧表）升上来：不记账；旧表审计表不建，tasks 审计表空。"""
+    command.upgrade(alembic_cfg, HEAD)
+    with sqlite3.connect(db_file) as conn:
+        audited = conn.execute(f"SELECT COUNT(*) FROM {AUDIT5_TASK}").fetchone()[0]
+        n = conn.execute(
+            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER5,)).fetchone()[0]
+    assert audited == 0
+    assert n == 0
+    assert AUDIT5_LOG not in _tables(db_file), "空库不该建旧表审计表"
