@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     # 刻意不进 .env.example——允许环境覆盖等于多一个隐形落点，漂移就是这么来的。
     app_version: str = "0.6.0"
 
+    # ---------- 时间基准（TD-26：D-1「今日/本周」按本地日历日）----------
+    # 时间戳存 UTC（ADR-011），但「今天」是本地概念：服务层用 core/clock.py
+    # 把本地日换算成 UTC 半开区间再查库，禁止 SQL 里 CURRENT_DATE / func.now()。
+    local_timezone: str = "Asia/Shanghai"
+
     # ---------- 数据层（ADR-003：SQLite 为主，PostgreSQL 可切换）----------
     database_path: str = "data/worklog_data.db"
     database_url: str = ""  # 显式 URL 优先，例：postgresql+psycopg://user:pw@host:5432/workai
