@@ -2,7 +2,7 @@
  * 驾驶舱交互运行时验证（puppeteer-core 驱动系统 Chrome，真实字符键派发）。
  * 用法：node scripts/verify-cockpit-keys.mjs [keys|log|caution]
  *   keys   ：后端健康态——告警条隐藏 / H 键位表 / M 音量档位循环 / T+1/2/3 视图 / X 清筛选
- *   log    ：种入历史 → L 打开 ALERT·LOG → 类型统计芯片 → 筛选 → 回放 → 清空
+ *   log    ：种入历史 → L 打开 ALERT·LOG → 类型统计芯片 → 筛选 → 回放 → ←/→↑/↓ Enter 键盘导航 → 清空
  *   caution：后端停机态——MASTER·CAUTION 出现 / 历史自动记账 / 芯片点击下达同步 / bench is-hot
  * 截图落 scripts/.verify-shots/；任一 FAIL 退出码 1。
  */
@@ -227,13 +227,77 @@ if (phase === 'keys') {
     `rows=${allRows} chip=${chipTotal}`,
   )
 
+  // 17 键盘导航：→ 光标进 NET（行数 = NET 芯片数 1），← 回 ALL
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(() => document.querySelectorAll('.alertlog-row').length === 1, {
+    timeout: 3000,
+  })
+  const netActive = await page.evaluate(
+    () => document.querySelector('.alertlog-stat.is-active')?.textContent?.trim() ?? '',
+  )
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForFunction(
+    (n) => document.querySelectorAll('.alertlog-row').length === n,
+    { timeout: 3000 },
+    chipTotal,
+  )
+  record(
+    '17 ←/→ 键盘切换筛选：→ NET / ← ALL',
+    netActive.startsWith('NET·') && netActive.endsWith('1'),
+    netActive,
+  )
+
+  // 18 环绕：ALL 时 ← 反向环绕到最后一个类型芯片，→ 环绕回 ALL
+  const lastChip = await page.evaluate(() => {
+    const bs = [...document.querySelectorAll('.alertlog-stat')]
+    return bs[bs.length - 1].textContent.trim()
+  })
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForFunction(
+    (chip) =>
+      document.querySelector('.alertlog-stat.is-active')?.textContent?.trim() === chip,
+    { timeout: 3000 },
+    lastChip,
+  )
+  const wrapRows = await page.evaluate(() => document.querySelectorAll('.alertlog-row').length)
+  await page.keyboard.press('ArrowRight')
+  await page.waitForFunction(
+    (n) =>
+      document.querySelectorAll('.alertlog-row').length === n &&
+      (document.querySelector('.alertlog-stat.is-active')?.textContent ?? '').includes('ALL·'),
+    { timeout: 3000 },
+    chipTotal,
+  )
+  record(
+    '18 芯片环绕：← 反向到末位芯片 / → 环绕回 ALL',
+    wrapRows === Number(lastChip.split('·')[1]),
+    `${lastChip} rows=${wrapRows}`,
+  )
+
+  // 19 ↓ 移动行光标到第 2 行 + Enter 回放选中行
+  const secondLabel = await page.evaluate(
+    () => document.querySelectorAll('.alertlog-row')[1]?.querySelector('.alertlog-label')?.textContent?.trim() ?? '',
+  )
+  await page.keyboard.press('ArrowDown')
+  await page.waitForFunction(
+    () => document.querySelectorAll('.alertlog-row')[1]?.classList.contains('is-cursor'),
+    { timeout: 3000 },
+  )
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.alertlog-preview', { timeout: 3000 })
+  record(
+    '19 ↓ 选行 + Enter 回放选中项',
+    secondLabel !== '' && (await text()).includes(`REPLAY · ${secondLabel}`),
+    secondLabel,
+  )
+
   await page.click('.alertlog-clear')
   await page.waitForSelector('.alertlog-empty', { timeout: 3000 })
-  record('17 清空历史 → 空态', true)
+  record('20 清空历史 → 空态', true)
 
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('.alertlog-box'), { timeout: 5000 })
-  record('18 Esc 关闭 ALERT·LOG', true)
+  record('21 Esc 关闭 ALERT·LOG', true)
 }
 
 record(
