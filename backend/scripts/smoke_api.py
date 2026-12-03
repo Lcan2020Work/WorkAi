@@ -301,7 +301,60 @@ def main() -> int:
           st == 204 and task is not None and task[4] is not None and any(o[0] == "delete" for o in ops),
           f"{st} ops={[o[0] for o in ops]}")
 
-    print("\n== 10. 旧接口回归 ==")
+    print("\n== 10. 首屏一致性（/overview vs 明细接口，§八.2 三锚点） ==")
+    # 为什么把锚点放进冒烟而不只留在 `test_overview.py`：单测跑的是临时库里的派生数据，
+    # 这里跑的是**用户真库里此刻的数据**，且打的是**正在服务的那个进程**（不是 TestClient）。
+    # 两边都漏，就只有“卡片与明细页各算一套”这一类 bug 能活到线上（TD-25 同族）。
+    st, ov = call("GET", f"{api}/overview")
+    ov_data = ov.get("data") or {}
+    cards = ov_data.get("cards") or {}
+    meta = ov_data.get("meta") or {}
+    today, week_start = meta.get("date"), meta.get("week_start")
+    check("GET /overview 200 + 九卡齐全", st == 200 and len(cards) == 9, f"{st} n={len(cards)}")
+    check("meta 带服务端日历日与周起点", bool(today) and bool(week_start), f"{today} / {week_start}")
+
+    def q(path: str, **params):
+        return call("GET", f"{api}{path}?{urllib.parse.urlencode(params)}")
+
+    def card(name: str) -> dict:
+        """取卡内层 data（先判信封 `available`，再取数）。写错这一行的现象很坑：
+        信封本身有 `available` 所以前半个断言能过，但 `count` 恒为 None，
+        三锚点全红却看不出是脚本报错还是数据不对。故降级不抛异常（中断整个冒烟），
+        而是先把卡原文贴出来再让它红——报错信息得能分清「卡坏了」和「两边不一致」。"""
+        env = cards.get(name) or {}
+        if env.get("available") is not True:
+            print(f"  !! {name} 卡不可用：{json.dumps(env, ensure_ascii=False)[:200]}")
+        return env.get("data") or {}
+
+    todo = card("todo_open")
+    st, todo_page = q("/tasks", open="true", work_date_to=today, size=200)
+    page_total = (todo_page.get("meta") or {}).get("total")
+    check("锚点 1 今日待办：卡片角标 == 明细页「共 N 条」",
+          todo.get("count") == page_total, f"card={todo.get('count')} page={page_total}")
+
+    proj = card("projects")
+    st, proj_page = q("/projects", status="active")
+    proj_rows = len(proj_page.get("data") or [])
+    check("锚点 2 进行中项目：卡片 == /projects 条数 == meta.total",
+          proj.get("count") == proj_rows == (proj_page.get("meta") or {}).get("total"),
+          f"card={proj.get('count')} rows={proj_rows}")
+
+    week = card("week_rate")
+    wbase = {"work_date_from": week_start, "work_date_to": today,
+             "exclude_status": "note,archived", "size": 1}
+    _, w_all = q("/tasks", **wbase)
+    _, w_done = q("/tasks", **{**wbase, "status": "done"})
+    check("锚点 3 本周完成率：done/total == 明细页同参数 count",
+          week.get("done") == (w_done.get("meta") or {}).get("total")
+          and week.get("total") == (w_all.get("meta") or {}).get("total"),
+          f"card={week.get('done')}/{week.get('total')} rate={week.get('rate')}")
+
+    for name in ("inbox", "schedule", "capture"):
+        c = cards.get(name) or {}
+        check(f"M2 卡 {name} 占位：available:false 且不含 data 键",
+              c.get("available") is False and "data" not in c, f"keys={list(c.keys())}")
+
+    print("\n== 11. 旧接口回归 ==")
     st, legacy = call("GET", f"{api}/logs?limit=5")
     legacy_ok = st == 200 and (isinstance(legacy, list) or "data" in legacy or "items" in legacy)
     check("GET /logs 仍可用（旧表未受影响）", legacy_ok, f"{st} {str(legacy)[:80]}")
@@ -309,7 +362,7 @@ def main() -> int:
     check("OpenAPI 可生成", call("GET", f"{args.base}/openapi.json")[0] == 200)
 
     if not args.keep:
-        print("\n== 11. 清理冒烟数据 ==")
+        print("\n== 12. 清理冒烟数据 ==")
         cleanup()
         # 已经清过了，摘掉 atexit 钩子，避免退出时再扫一遍（幂等但多一次写库）
         atexit.unregister(cleanup)
