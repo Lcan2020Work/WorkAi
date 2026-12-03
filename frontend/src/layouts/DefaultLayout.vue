@@ -7,6 +7,7 @@ import ReportModal from '@/components/business/ReportModal.vue'
 import SyncPanel from '@/components/business/SyncPanel.vue'
 import ConfettiHost from '@/components/ui/ConfettiHost.vue'
 import BootSequence from '@/components/ui/BootSequence.vue'
+import HudAlertLog from '@/components/ui/HudAlertLog.vue'
 import HudCaution from '@/components/ui/HudCaution.vue'
 import HudKeymap from '@/components/ui/HudKeymap.vue'
 import HoloHorizon from '@/components/ui/HoloHorizon.vue'
@@ -18,10 +19,11 @@ import { useViewMode } from '@/composables/useViewMode'
 import { useCockpitAlerts } from '@/composables/useCockpitAlerts'
 import { useCockpitKeys } from '@/composables/useCockpitKeys'
 import { NAV_SECTIONS, type NavItem } from '@/config/nav'
+import { useAlertHistoryStore } from '@/stores/alerts'
 import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
 import { prettyDate, todayStr } from '@/utils/date'
-import { openPalette, openReport, openSyncPanel } from '@/utils/fx'
+import { ALERT_LOG_EVENT, openPalette, openReport, openSyncPanel } from '@/utils/fx'
 import { EASE_OUT, getFxTier, gsap, modalEnter, modalLeave, pageEnter, pageLeave, prefersReducedMotion } from '@/utils/motion'
 
 const route = useRoute()
@@ -69,6 +71,14 @@ const { keymapOpen } = useCockpitKeys()
 /* 十轮：master 告警条跨页置顶，告警新增联动 alert 音效（composable 内 watch） */
 const { alerts } = useCockpitAlerts()
 const toast = useToastStore()
+
+/* 十一轮：告警历史回放面板（L 键 / LOG 芯片）+ 本机持久化历史 */
+const alertHistory = useAlertHistoryStore()
+const alertLogOpen = ref(false)
+
+function onAlertLogOpen() {
+  alertLogOpen.value = true
+}
 
 // 告警态属性：cockpit 且有告警 → data-alert=1（地平线/舱框线转红）；nominal 或标准模式移除
 watch(
@@ -181,9 +191,13 @@ onMounted(() => {
     navObserver = new ResizeObserver(() => positionGlider(false))
     navObserver.observe(navEl.value)
   }
+  window.addEventListener(ALERT_LOG_EVENT, onAlertLogOpen)
 })
 
-onBeforeUnmount(() => navObserver?.disconnect())
+onBeforeUnmount(() => {
+  navObserver?.disconnect()
+  window.removeEventListener(ALERT_LOG_EVENT, onAlertLogOpen)
+})
 
 /* ---------- 显示模式切换：GSAP 扫光幕 + 面板重启 stagger ---------- */
 const flashEl = ref<HTMLElement | null>(null)
@@ -355,7 +369,9 @@ watch(mode, () => {
         <HudCaution
           v-if="mode === 'cockpit' && alerts.length"
           :alerts="alerts"
+          :history-count="alertHistory.entries.length"
           @select="onAlertSelect"
+          @open-log="alertLogOpen = true"
         />
         <RouterView v-slot="{ Component }">
           <Transition :css="false" mode="out-in" @enter="pageEnter" @leave="pageLeave">
@@ -368,6 +384,14 @@ watch(mode, () => {
     <BootSequence v-if="showBoot" @done="onBootDone" />
     <Transition :css="false" appear @enter="modalEnter" @leave="modalLeave">
       <HudKeymap v-if="keymapOpen && mode === 'cockpit'" @close="keymapOpen = false" />
+    </Transition>
+    <Transition :css="false" appear @enter="modalEnter" @leave="modalLeave">
+      <HudAlertLog
+        v-if="alertLogOpen && mode === 'cockpit'"
+        :entries="alertHistory.entries"
+        @close="alertLogOpen = false"
+        @clear="alertHistory.clear()"
+      />
     </Transition>
     <ToastHost />
     <CommandPalette />

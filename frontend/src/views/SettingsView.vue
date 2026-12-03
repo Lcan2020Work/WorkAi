@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import GlassCard from '@/components/ui/GlassCard.vue'
 import HudSysbar from '@/components/ui/HudSysbar.vue'
@@ -27,6 +27,16 @@ import { LOG_TYPES } from '@/types/log'
 import { LOG_TYPE_META } from '@/utils/logMeta'
 import { SYNC_OPEN_EVENT } from '@/utils/fx'
 import { getFxTierSetting, setFxTier, type FxTierSetting } from '@/utils/motion'
+import {
+  getSoundTuning,
+  getVolumeLevel,
+  playSound,
+  setSoundTuning,
+  setVolumeLevel,
+  SOUND_EVENT,
+  type TuneDir,
+  type VolumeLevel,
+} from '@/utils/sound'
 
 const { theme, setTheme } = useTheme()
 const { mode, setMode } = useViewMode()
@@ -105,7 +115,10 @@ function onSysSelect(key: string) {
 onMounted(() => {
   void ov.refresh()
   void refreshTemplates().catch(() => undefined)
+  window.addEventListener(SOUND_EVENT, onSoundSync)
 })
+
+onBeforeUnmount(() => window.removeEventListener(SOUND_EVENT, onSoundSync))
 
 const themeOptions: { value: ThemeMode; label: string }[] = [
   { value: 'dark', label: '暗色（主视觉）' },
@@ -131,6 +144,50 @@ function onFxChange(v: FxTierSetting) {
   fxSetting.value = v
   setFxTier(v)
   toast.push('特效等级已切换：背景即时生效，其余特效下次进入页面生效', 'info')
+}
+
+/* 十一轮：驾驶舱音效——音量四档 + 音高/音色微调（与 M 键 / SND 灯段同源） */
+const soundLevel = ref(String(getVolumeLevel()))
+const tuning = ref(getSoundTuning())
+const soundLevelOptions: { value: string; label: string }[] = [
+  { value: '0', label: '静音' },
+  { value: '1', label: '1 档' },
+  { value: '2', label: '2 档' },
+  { value: '3', label: '3 档' },
+]
+const pitchOptions: { value: string; label: string }[] = [
+  { value: '-1', label: '低沉' },
+  { value: '0', label: '标准' },
+  { value: '1', label: '明亮' },
+]
+const toneOptions: { value: string; label: string }[] = [
+  { value: '-1', label: '暖' },
+  { value: '0', label: '标准' },
+  { value: '1', label: '亮' },
+]
+
+function onSoundSync() {
+  soundLevel.value = String(getVolumeLevel())
+  tuning.value = getSoundTuning()
+}
+
+function onSoundLevel(v: string) {
+  const level = Number(v) as VolumeLevel
+  setVolumeLevel(level)
+  soundLevel.value = v
+  if (level > 0) playSound('confirm')
+}
+
+function onPitchChange(v: string) {
+  setSoundTuning({ pitch: Number(v) as TuneDir })
+  onSoundSync()
+  playSound('confirm')
+}
+
+function onToneChange(v: string) {
+  setSoundTuning({ tone: Number(v) as TuneDir })
+  onSoundSync()
+  playSound('confirm')
 }
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -253,6 +310,48 @@ async function onRun() {
         关闭：静止界面。自动模式按设备性能与系统「减弱动态效果」设置判级。
       </p>
       <Segmented :model-value="fxSetting" :options="fxOptions" @update:model-value="onFxChange" />
+    </GlassCard>
+
+    <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 3">
+      <h3 class="mt-0 text-base font-semibold">驾驶舱音效</h3>
+      <p class="settings-desc">
+        仅驾驶舱模式生效。音量四档与总览 SND 灯段 / M 键同源；音高与音色即时生效，
+        失败 / 冲突告警联动双脉冲音。
+      </p>
+      <div class="flex flex-col gap-4">
+        <div>
+          <span class="field-label">音量</span>
+          <Segmented
+            :model-value="soundLevel"
+            :options="soundLevelOptions"
+            @update:model-value="onSoundLevel"
+          />
+        </div>
+        <div class="grid gap-4 md:grid-cols-2">
+          <div>
+            <span class="field-label">音高</span>
+            <Segmented
+              :model-value="String(tuning.pitch)"
+              :options="pitchOptions"
+              @update:model-value="onPitchChange"
+            />
+          </div>
+          <div>
+            <span class="field-label">音色</span>
+            <Segmented
+              :model-value="String(tuning.tone)"
+              :options="toneOptions"
+              @update:model-value="onToneChange"
+            />
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <button class="btn-glow btn-ghost btn-sm" type="button" @click="playSound('confirm')">
+            试听
+          </button>
+          <span class="settings-desc m-0">零音频资产 · WebAudio 实时合成</span>
+        </div>
+      </div>
     </GlassCard>
 
     <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 3">

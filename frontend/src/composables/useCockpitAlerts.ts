@@ -1,5 +1,6 @@
 import { computed, watch } from 'vue'
 
+import { useAlertHistoryStore } from '@/stores/alerts'
 import { useOfflineStore } from '@/stores/offline'
 import { playSound } from '@/utils/sound'
 
@@ -13,10 +14,11 @@ export interface CockpitAlert {
 
 /**
  * 驾驶舱告警源（跨页共享）：断网 / 后端断链 / 失败 / 冲突。
- * 告警数新增时联动 alert 音效；视觉联动见 HudCaution 与仪表 bench is-hot。
+ * 告警新增时联动 alert 音效，并按 key 增删记账进告警历史（raised / cleared）。
  */
 export function useCockpitAlerts() {
   const offline = useOfflineStore()
+  const history = useAlertHistoryStore()
 
   const alerts = computed<CockpitAlert[]>(() => {
     const list: CockpitAlert[] = []
@@ -44,12 +46,27 @@ export function useCockpitAlerts() {
     return list
   })
 
-  // immediate：路由异步导航可能晚于后端断链事件，setup 时已处告警态也要补报一次；
-  // 无手势时 ctx 挂起，resume 队列会在首次交互后补播（caution 首次交互自报）
+  // 按 key 集合差分记账：长度相同但条目换人（link 解除、fail 出现）也能正确 raised/cleared。
+  // immediate：路由异步导航可能晚于后端断链事件，setup 时已处告警态也要补记一条 raised。
+  const prev = new Map<string, string>()
   watch(
-    () => alerts.value.length,
-    (n, old) => {
-      if (n > (old ?? 0)) playSound('alert')
+    alerts,
+    (list) => {
+      const cur = new Map(list.map((a) => [a.key, a.label]))
+      let raised = 0
+      for (const [key, label] of cur) {
+        if (!prev.has(key)) {
+          history.record({ key, label, change: 'raised' })
+          raised += 1
+        }
+      }
+      for (const [key, label] of prev) {
+        if (!cur.has(key)) history.record({ key, label, change: 'cleared' })
+      }
+      prev.clear()
+      for (const [key, label] of cur) prev.set(key, label)
+      // 无手势时 ctx 挂起，resume 队列会在首次交互后补播（caution 首次交互自报）
+      if (raised > 0) playSound('alert')
     },
     { immediate: true },
   )
