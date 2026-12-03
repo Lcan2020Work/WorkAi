@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type { AlertHistoryEntry } from '@/stores/alerts'
 import { playSound } from '@/utils/sound'
@@ -10,16 +10,17 @@ import { playSound } from '@/utils/sound'
  * 点击过滤列表后逐条回放（alert 音 + 顶部预览灯条 2.2s）；Esc / 点遮罩关闭。
  * 十三轮：面板内全键盘操控——←/→ 环绕切换芯片并即时筛选，↑/↓ 在筛选结果中移动行光标，
  * Enter 回放选中行（行回放 / 清空按钮保留原生 Enter）。
+ * 十三轮审查 P2 落实：行光标改按记录 id 定位（新告警插入不漂移、被 50 条截断挤出时退回首行）；
+ * filter 为芯片唯一事实源（stats 类型消失时自动复位 ALL）；行补 aria-current、对话框补 aria-modal。
  */
 const props = defineProps<{ entries: AlertHistoryEntry[] }>()
 const emit = defineEmits<{ close: []; clear: [] }>()
 
 const preview = ref<AlertHistoryEntry | null>(null)
-/** 'all' 或告警类型 key（net/link/fail/conf/blk） */
+/** 'all' 或告警类型 key（net/link/fail/conf/blk）——芯片筛选的唯一事实源 */
 const filter = ref('all')
-/** 键盘光标：chipCursor 0 = ALL、1..n = 固定序类型芯片；rowCursor 为筛选结果内的行下标 */
-const chipCursor = ref(0)
-const rowCursor = ref(0)
+/** 行光标按记录 id 定位：面板打开期间新告警头部插入不会让高亮漂移到其他记录 */
+const cursorId = ref<string | null>(null)
 /** 对话框根节点：打开时移入焦点，使 Enter 直接走回放分支（而非触发按钮的原生 click） */
 const boxEl = ref<HTMLElement | null>(null)
 let timer: number | undefined
@@ -73,18 +74,33 @@ const filtered = computed(() =>
   filter.value === 'all' ? props.entries : props.entries.filter((e) => e.key === filter.value),
 )
 
-/** 选中芯片（0 = ALL，i+1 = 第 i 个类型芯片）：同步筛选与光标，重置行光标 */
+/** 行光标当前定位的记录 id（未手动移动时默认首行；被 50 条截断挤出筛选结果时退回首行） */
+const cursorRowId = computed(() => {
+  const list = filtered.value
+  if (!list.length) return null
+  return list.some((e) => e.id === cursorId.value) ? cursorId.value : list[0].id
+})
+
+/** 当前筛选类型被 50 条窗口挤出（stats 中消失）时复位到 ALL，避免无 active 芯片与环绕错乱 */
+watch(stats, (list) => {
+  if (filter.value !== 'all' && !list.some((s) => s.key === filter.value)) {
+    filter.value = 'all'
+    cursorId.value = null
+  }
+})
+
+/** 选中芯片（0 = ALL，i+1 = 第 i 个类型芯片）：filter 为单一事实源，行光标复位 */
 function selectChip(idx: number) {
   const s = idx > 0 ? stats.value[idx - 1] : undefined
-  chipCursor.value = s ? idx : 0
   filter.value = s?.key ?? 'all'
-  rowCursor.value = 0
+  cursorId.value = null
 }
 
-/** ←/→ 环绕移动芯片光标（范围 = ALL + 当前存在的类型芯片，固定序） */
+/** ←/→ 环绕移动芯片光标（基准由 filter 反查，范围 = ALL + 当前存在的类型芯片，固定序） */
 function stepChip(dir: 1 | -1) {
+  const base = filter.value === 'all' ? 0 : stats.value.findIndex((s) => s.key === filter.value) + 1
   const n = stats.value.length + 1
-  selectChip((((chipCursor.value + dir) % n) + n) % n)
+  selectChip((((base + dir) % n) + n) % n)
 }
 
 function replay(e: AlertHistoryEntry) {
@@ -97,15 +113,14 @@ function replay(e: AlertHistoryEntry) {
 }
 
 /** 行内回放（鼠标 ▶ 或 Enter）：同步行光标后回放 */
-function onRowReplay(e: AlertHistoryEntry, i: number) {
-  rowCursor.value = i
+function onRowReplay(e: AlertHistoryEntry) {
+  cursorId.value = e.id
   replay(e)
 }
 
 function onClear() {
   filter.value = 'all'
-  chipCursor.value = 0
-  rowCursor.value = 0
+  cursorId.value = null
   preview.value = null
   emit('clear')
 }
@@ -130,14 +145,16 @@ function onKey(e: KeyboardEvent) {
     return
   }
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-    const len = filtered.value.length
-    if (!len) return
+    const list = filtered.value
+    if (!list.length) return
+    const cur = list.findIndex((x) => x.id === cursorRowId.value)
     const d = e.key === 'ArrowDown' ? 1 : -1
-    rowCursor.value = Math.min(len - 1, Math.max(0, rowCursor.value + d))
+    const next = Math.min(list.length - 1, Math.max(0, (cur < 0 ? 0 : cur) + d))
+    cursorId.value = list[next].id
     e.preventDefault()
     // 光标移出视口时跟随滚动（列表可滚动，长列表下键盘选择不丢视线）
     void nextTick(() => {
-      document.querySelectorAll('.alertlog-row')[rowCursor.value]?.scrollIntoView({ block: 'nearest' })
+      document.querySelectorAll('.alertlog-row')[next]?.scrollIntoView({ block: 'nearest' })
     })
     return
   }
@@ -145,9 +162,9 @@ function onKey(e: KeyboardEvent) {
     const t = e.target as HTMLElement | null
     // 交互元素（芯片/回放/清空等按钮）保留原生 Enter 语义，避免吞掉筛选切换
     if (t?.closest('button, a, [role="button"]')) return
-    if (filtered.value.length) {
-      const i = Math.min(rowCursor.value, filtered.value.length - 1)
-      onRowReplay(filtered.value[i], i)
+    const target = filtered.value.find((x) => x.id === cursorRowId.value)
+    if (target) {
+      onRowReplay(target)
       e.preventDefault()
     }
   }
@@ -166,7 +183,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="alertlog-mask" @click.self="emit('close')">
-    <div ref="boxEl" class="alertlog-box" role="dialog" aria-label="告警历史回放" tabindex="-1">
+    <div ref="boxEl" class="alertlog-box" role="dialog" aria-modal="true" aria-label="告警历史回放" tabindex="-1">
       <header class="alertlog-head">
         <span class="alertlog-title">ALERT·LOG</span>
         <span class="alertlog-sub">MASTER·CAUTION 告警历史 · ←/→ 筛选 · ↑/↓ 选择 · Enter 回放 · ESC 关闭</span>
@@ -210,10 +227,11 @@ onBeforeUnmount(() => {
 
       <div v-if="filtered.length" class="alertlog-list">
         <div
-          v-for="(e, i) in filtered"
+          v-for="e in filtered"
           :key="e.id"
           class="alertlog-row"
-          :class="{ 'is-cursor': rowCursor === i }"
+          :class="{ 'is-cursor': e.id === cursorRowId }"
+          :aria-current="e.id === cursorRowId ? 'true' : undefined"
         >
           <span class="alertlog-time">{{ clock(e.ts) }}</span>
           <span class="alertlog-label">{{ e.label }}</span>
@@ -224,7 +242,7 @@ onBeforeUnmount(() => {
             type="button"
             class="alertlog-replay"
             title="回放该告警（声音 + 预览）"
-            @click="onRowReplay(e, i)"
+            @click="onRowReplay(e)"
           >
             ▶ 回放
           </button>
