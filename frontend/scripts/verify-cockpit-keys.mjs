@@ -1,8 +1,9 @@
 /**
  * 驾驶舱十轮交互运行时验证（puppeteer-core 驱动系统 Chrome，真实字符键派发）。
- * 用法：node scripts/verify-cockpit-keys.mjs [keys|caution]
- *   keys   ：后端健康态——告警条隐藏 / H 键位表 / M 音效开关 / T+1/2/3 视图 / X 清筛选
- *   caution：后端停机态——MASTER·CAUTION 出现 / 芯片点击下达同步 / bench is-hot
+ * 用法：node scripts/verify-cockpit-keys.mjs [keys|log|caution]
+ *   keys   ：后端健康态——告警条隐藏 / H 键位表 / M 音量档位循环 / T+1/2/3 视图 / X 清筛选
+ *   log    ：种入历史 → L 打开 ALERT·LOG → 回放预览 → 清空
+ *   caution：后端停机态——MASTER·CAUTION 出现 / 历史自动记账 / 芯片点击下达同步 / bench is-hot
  * 截图落 scripts/.verify-shots/；任一 FAIL 退出码 1。
  */
 import { mkdirSync } from 'node:fs'
@@ -81,12 +82,18 @@ if (phase === 'keys') {
   record('2b Esc 关闭 KEY·MAP', true)
 
   await page.keyboard.press('m')
+  await waitText('SND·3')
+  record('3a M 音量 2→3', (await text()).includes('音效音量 3/3 · M'))
+  await page.keyboard.press('m')
   await waitText('SND·OFF')
-  record('3a M 静音（SND·OFF + toast）', (await text()).includes('音效反馈已静音 · M'))
+  record('3b M 静音（SND·OFF + toast）', (await text()).includes('音效已静音 · M'))
   await page.screenshot({ path: `${OUT}/snd-off.png` })
   await page.keyboard.press('m')
-  await waitText('SND·ON')
-  record('3b M 恢复（SND·ON + toast）', (await text()).includes('音效反馈已开启 · M'))
+  await waitText('SND·1')
+  record('3c M 音量 OFF→1', true)
+  await page.keyboard.press('m')
+  await waitText('SND·2')
+  record('3d M 音量 1→2 归位', true)
 
   await page.keyboard.press('t')
   await page.waitForFunction(() => location.pathname === '/tasks/today', { timeout: 8000 })
@@ -135,9 +142,55 @@ if (phase === 'keys') {
   const oscDump = await page.evaluate(() => JSON.stringify((window.__osc ?? []).slice(0, 16)))
   record('11 alert 音效联动 233Hz', oscDump.includes('233'), oscDump)
   await page.screenshot({ path: `${OUT}/caution.png` })
+
+  // 12 告警自动记账：LINK·DOWN 出现时应写入历史，LOG 芯片可打开回放
+  await page.click('.caution-log')
+  await page.waitForSelector('.alertlog-box', { timeout: 5000 })
+  const ht = await text()
+  record('12 断链自动记账 LINK·DOWN raised', ht.includes('LINK·DOWN') && ht.includes('RAISED'))
+  await page.screenshot({ path: `${OUT}/alertlog-live.png` })
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('.alertlog-box'), { timeout: 5000 })
+
   await page.click('.caution-chip')
   await waitText('同步指令已下达')
   record('7 告警芯片点击下达同步', true)
+} else if (phase === 'log') {
+  // 种入两条历史（模拟过去的断链/失败事件），reload 让 store 从 localStorage 读取
+  await page.evaluate(() => {
+    const now = Date.now()
+    localStorage.setItem(
+      'workai:alert-history',
+      JSON.stringify([
+        { id: 'seed-1', ts: now - 60000, key: 'fail', label: 'FAIL·2', change: 'raised' },
+        { id: 'seed-2', ts: now - 120000, key: 'link', label: 'LINK·DOWN', change: 'cleared' },
+      ]),
+    )
+  })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('.hud-sysbar', { timeout: 20000 })
+  await page.keyboard.press('Shift')
+
+  await page.keyboard.press('l')
+  await page.waitForSelector('.alertlog-box', { timeout: 5000 })
+  const lt = await text()
+  record(
+    '13 L 打开 ALERT·LOG 且含种入记录',
+    lt.includes('ALERT·LOG') && lt.includes('FAIL·2') && lt.includes('LINK·DOWN'),
+  )
+  await page.screenshot({ path: `${OUT}/alertlog.png` })
+
+  await page.click('.alertlog-replay')
+  await page.waitForSelector('.alertlog-preview', { timeout: 3000 })
+  record('14 逐条回放（REPLAY 预览）', (await text()).includes('REPLAY ·'))
+
+  await page.click('.alertlog-clear')
+  await page.waitForSelector('.alertlog-empty', { timeout: 3000 })
+  record('15 清空历史 → 空态', true)
+
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('.alertlog-box'), { timeout: 5000 })
+  record('16 Esc 关闭 ALERT·LOG', true)
 }
 
 record(

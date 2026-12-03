@@ -4,9 +4,9 @@ import { useRouter } from 'vue-router'
 import { useViewMode } from '@/composables/useViewMode'
 import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
-import { KEYMAP_OPEN_EVENT, SYNC_OPEN_EVENT } from '@/utils/fx'
+import { KEYMAP_OPEN_EVENT, SYNC_OPEN_EVENT, openAlertLog } from '@/utils/fx'
 import { getFxTier, setFxTier } from '@/utils/motion'
-import { isSoundOn, playSound, setSoundOn } from '@/utils/sound'
+import { cycleVolume, playSound } from '@/utils/sound'
 
 /** 驾驶舱键盘操控表条目：键位 / 仪表语义 / 动作说明。 */
 export interface CockpitKey {
@@ -25,7 +25,8 @@ export const COCKPIT_KEYS: CockpitKey[] = [
   { key: 'A', label: 'AI', desc: 'AI 工作助手' },
   { key: 'C', label: 'CONFIG', desc: '设置中心 / 模板中心' },
   { key: 'H', label: 'KEYS', desc: '开 / 关本表（? 同效）' },
-  { key: 'M', label: 'SOUND', desc: '音效反馈开关' },
+  { key: 'M', label: 'SOUND', desc: '音量档位循环 OFF→1→2→3' },
+  { key: 'L', label: 'LOG', desc: '告警历史回放面板' },
   { key: '1/2/3', label: 'VIEW', desc: '日志页：列表 / 看板 / 时间轴' },
   { key: 'X', label: 'FILTER', desc: '日志页：清空全部筛选' },
   { key: 'N', label: 'NEW', desc: '工作流页：重置新建规则表单' },
@@ -47,7 +48,7 @@ export function cockpitKeyAllowed(e: KeyboardEvent): boolean {
       el.isContentEditable)
   )
     return false
-  if (document.querySelector('.boot-mask, .modal-mask')) return false
+  if (document.querySelector('.boot-mask, .modal-mask, .alertlog-mask')) return false
   return true
 }
 
@@ -122,10 +123,12 @@ export function useCockpitKeys() {
       window.dispatchEvent(new CustomEvent(SYNC_OPEN_EVENT))
       playSound('open')
     } else if (k === 'm') {
-      const on = !isSoundOn()
-      setSoundOn(on)
-      toast.push(on ? '音效反馈已开启 · M' : '音效反馈已静音 · M', 'info')
-      if (on) playSound('toggle')
+      const level = cycleVolume()
+      toast.push(level === 0 ? '音效已静音 · M' : `音效音量 ${level}/3 · M`, 'info')
+      if (level > 0) playSound('toggle')
+    } else if (k === 'l') {
+      openAlertLog()
+      playSound('open')
     } else if (k === 'd') {
       void router.push('/overview')
       playSound('tick')

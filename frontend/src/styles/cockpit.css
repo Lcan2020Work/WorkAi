@@ -1413,6 +1413,209 @@ html[data-mode='cockpit'] .glass-3:hover::after {
   --hud-frame: color-mix(in srgb, var(--danger) 45%, transparent);
 }
 
+/* 十一轮：告警条 LOG 芯片——虚线圈出「历史」与实心告警灯区分 */
+.caution-log {
+  padding: 2px 8px;
+  border: 1px dashed color-mix(in srgb, var(--danger) 55%, transparent);
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--danger);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.caution-log:hover {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--danger) 30%, transparent);
+}
+
+/* ---------- 十一轮：告警历史回放 ALERT·LOG ---------- */
+.alertlog-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg-base) 62%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.alertlog-box {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, calc(100vw - 48px));
+  max-height: min(72vh, 580px);
+  padding: 20px 24px 14px;
+  border-radius: var(--radius-md);
+  background: var(--field-bg);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--danger) 28%, transparent),
+    0 0 40px color-mix(in srgb, var(--danger) 12%, transparent);
+  font-family: var(--font-mono);
+}
+
+.alertlog-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.alertlog-title {
+  font-size: 13px;
+  letter-spacing: 2px;
+  color: var(--danger);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--danger) 55%, transparent);
+}
+
+.alertlog-sub {
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+}
+
+.alertlog-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.alertlog-preview-lamp {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 10px var(--danger);
+}
+
+.alertlog-preview-label {
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  color: var(--danger);
+}
+
+.alertlog-preview-change {
+  margin-left: auto;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+
+.alertlog-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.alertlog-row {
+  display: grid;
+  grid-template-columns: 128px 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--hud-line) 60%, transparent);
+}
+
+.alertlog-time {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.alertlog-label {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--text-secondary);
+}
+
+.alertlog-change {
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+
+.alertlog-change[data-change='raised'] {
+  color: var(--danger);
+}
+
+.alertlog-change[data-change='cleared'] {
+  color: var(--success);
+}
+
+.alertlog-replay {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hud-line);
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.alertlog-replay:hover {
+  color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.alertlog-empty {
+  padding: 28px 0;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+}
+
+.alertlog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+}
+
+.alertlog-clear {
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.alertlog-clear:hover {
+  color: var(--danger);
+}
+
+@media (max-width: 700px) {
+  .alertlog-row {
+    grid-template-columns: 1fr auto auto;
+  }
+
+  .alertlog-time {
+    display: none;
+  }
+}
+
 /* ---------- 降级兜底：off 级 / 系统减弱动效时驾驶舱动画全部静止 ---------- */
 @media (prefers-reduced-motion: reduce) {
   .topbar::before,
