@@ -341,6 +341,37 @@ html[data-mode='cockpit'][data-theme='light'] .tele-value {
   text-shadow: none;
 }
 
+/* 亮色灯条语义段：语义色淡底 + 加粗，修 10px 细等宽在白底上对比偏低 */
+html[data-theme='light'] .hud-sysbar {
+  font-weight: 600;
+}
+
+html[data-mode='cockpit'][data-theme='light'] .hud-seg-ok {
+  background: color-mix(in srgb, var(--success) 10%, #ffffff);
+}
+
+html[data-mode='cockpit'][data-theme='light'] .hud-seg-warn {
+  background: color-mix(in srgb, var(--warning) 12%, #ffffff);
+}
+
+html[data-mode='cockpit'][data-theme='light'] .hud-seg-bad {
+  background: color-mix(in srgb, var(--danger) 12%, #ffffff);
+}
+
+/* ===== 告警态（data-alert=1）：舱框线/暗角转红，与地平线红同步 ===== */
+html[data-mode='cockpit'][data-alert='1'] {
+  --hud-line: color-mix(in srgb, var(--danger) 75%, transparent);
+  --hud-frame: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+
+html[data-mode='cockpit'][data-alert='1'] .app-shell::after {
+  background: radial-gradient(
+    ellipse 120% 90% at 50% 42%,
+    transparent 55%,
+    color-mix(in srgb, var(--danger) 20%, transparent) 100%
+  );
+}
+
 /* ---------- 六轮：HUD 数据行 + 系统灯条 + 告警 beacon + 视野暗角 ---------- */
 /* 数据行：透明行体 + 发丝分隔 + 等宽时间戳，状态只走节点/左轨/徽章 */
 html[data-mode='cockpit'] .feed-row {

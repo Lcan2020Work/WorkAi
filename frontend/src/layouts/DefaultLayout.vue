@@ -70,6 +70,17 @@ const { keymapOpen } = useCockpitKeys()
 const { alerts } = useCockpitAlerts()
 const toast = useToastStore()
 
+// 告警态属性：cockpit 且有告警 → data-alert=1（地平线/舱框线转红）；nominal 或标准模式移除
+watch(
+  [alerts, mode],
+  () => {
+    if (mode.value === 'cockpit' && alerts.value.length)
+      document.documentElement.dataset.alert = '1'
+    else delete document.documentElement.dataset.alert
+  },
+  { immediate: true },
+)
+
 function onAlertSelect(key: string) {
   const hit = alerts.value.find((a) => a.key === key)
   if (!hit) return

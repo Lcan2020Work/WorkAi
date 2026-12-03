@@ -37,6 +37,9 @@ export const useLogStore = defineStore('log', () => {
       ])
       todayLogs.value = logs
       stats.value = todayStats
+    } catch {
+      // 离线/后端断链：保留现有数据，由离线横幅与告警条负责告知；
+      // 不外抛 rejection——多处 fire-and-forget 调用点不应产生 unhandled error
     } finally {
       loading.value = false
     }

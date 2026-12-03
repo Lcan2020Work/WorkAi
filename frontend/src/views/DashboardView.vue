@@ -60,7 +60,7 @@ const isCockpit = computed(() => mode.value === 'cockpit')
 /* 六轮系统灯条：链路/库日志模式/特效级/离线队列/阻塞 实时遥测 */
 const offline = useOfflineStore()
 const linkOk = computed(() => offline.online && offline.backendUp !== false)
-const blockedRaw = computed(() => stats.value?.by_type.blocked ?? 0)
+const blockedRaw = computed(() => stats.value?.by_type?.blocked ?? 0)
 const fxTier = ref(getFxTier())
 const dbJournal = ref('…')
 const soundOn = ref(isSoundOn())
@@ -148,7 +148,7 @@ const SCOPE_POS = [
 ] as const
 
 const scopeItems = computed<ScopeItem[]>(() =>
-  SCOPE_POS.map((p) => ({ ...p, count: stats.value?.by_type[p.key] ?? 0 })),
+  SCOPE_POS.map((p) => ({ ...p, count: stats.value?.by_type?.[p.key] ?? 0 })),
 )
 
 /* 十轮告警联动：阻塞新增联动 alert 音效；任一告警在则仪表 bench 框线转红 */
@@ -169,10 +169,10 @@ useReveal(pageEl)
 const chartsEl = ref<HTMLElement | null>(null)
 useReveal(chartsEl, { scroll: true })
 
-const doneCount = useCountUp(computed(() => stats.value?.by_type.done ?? 0))
-const doingCount = useCountUp(computed(() => stats.value?.by_type.doing ?? 0))
-const todoCount = useCountUp(computed(() => stats.value?.by_type.todo ?? 0))
-const blockedCount = useCountUp(computed(() => stats.value?.by_type.blocked ?? 0))
+const doneCount = useCountUp(computed(() => stats.value?.by_type?.done ?? 0))
+const doingCount = useCountUp(computed(() => stats.value?.by_type?.doing ?? 0))
+const todoCount = useCountUp(computed(() => stats.value?.by_type?.todo ?? 0))
+const blockedCount = useCountUp(computed(() => stats.value?.by_type?.blocked ?? 0))
 
 const focusLabel = computed(() => formatDuration(stats.value?.focus_min ?? 0) || '0m')
 const weekDays = computed(() => weekStats.value?.days ?? [])
@@ -211,20 +211,20 @@ function tickClock() {
 }
 const total = computed(() => stats.value?.total ?? 0)
 const pct = computed(() =>
-  total.value ? Math.round(((stats.value?.by_type.done ?? 0) / total.value) * 100) : 0,
+  total.value ? Math.round(((stats.value?.by_type?.done ?? 0) / total.value) * 100) : 0,
 )
 const pctCount = useCountUp(pct)
 const motto = computed(() =>
   total.value === 0
     ? '驾驶舱已就绪，等待你的第一条记录'
-    : `已关闭 ${stats.value?.by_type.done ?? 0} 项 · 先做难而重要的事`,
+    : `已关闭 ${stats.value?.by_type?.done ?? 0} 项 · 先做难而重要的事`,
 )
 
 const telemetry = computed(() => [
-  { key: 'done', label: '已完成', value: doneCount.value, tone: 'success', raw: stats.value?.by_type.done ?? 0 },
-  { key: 'doing', label: '进行中', value: doingCount.value, tone: 'primary', raw: stats.value?.by_type.doing ?? 0 },
-  { key: 'todo', label: '待办', value: todoCount.value, tone: 'warning', raw: stats.value?.by_type.todo ?? 0 },
-  { key: 'blocked', label: '阻塞', value: blockedCount.value, tone: 'danger', raw: stats.value?.by_type.blocked ?? 0 },
+  { key: 'done', label: '已完成', value: doneCount.value, tone: 'success', raw: stats.value?.by_type?.done ?? 0 },
+  { key: 'doing', label: '进行中', value: doingCount.value, tone: 'primary', raw: stats.value?.by_type?.doing ?? 0 },
+  { key: 'todo', label: '待办', value: todoCount.value, tone: 'warning', raw: stats.value?.by_type?.todo ?? 0 },
+  { key: 'blocked', label: '阻塞', value: blockedCount.value, tone: 'danger', raw: stats.value?.by_type?.blocked ?? 0 },
 ])
 
 function barWidth(raw: number): string {
