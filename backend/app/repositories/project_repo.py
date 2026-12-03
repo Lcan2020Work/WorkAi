@@ -19,13 +19,36 @@ class ProjectRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def list(self, owner_id: Optional[int], *, include_archived: bool = False) -> List[Project]:
+    def list(
+        self,
+        owner_id: Optional[int],
+        *,
+        include_archived: bool = False,
+        status: Optional[str] = None,
+        recent_first: bool = False,
+    ) -> List[Project]:
+        """项目列表。
+
+        两个参数为 `/overview` 与「卡片数 == 明细接口条数」一致性锚点（§四.4）而加：
+        - `status`：给定即**精确等于**该状态，优先级高于 `include_archived`——
+          后者是「排除」语义（`!= archived`），而卡片要的是「只要 active」（`=`），
+          将来多了 paused 等状态时两者给出的集合不同，不能混用。
+        - `recent_first`：卡片按「最近动过」排。必带 `id DESC` 做同值兜底：
+          `updated_at` 在大面积回填/迁移后极可能并列，没有次级键则排序不确定，
+          同一次首屏刷两次项目会自己换位。
+        """
         stmt = select(Project).where(
             Project.deleted_at.is_(None), Project.owner_id == owner_id
         )
-        if not include_archived:
+        if status is not None:
+            stmt = stmt.where(Project.status == status)
+        elif not include_archived:
             stmt = stmt.where(Project.status != "archived")
-        return list(self._session.execute(stmt.order_by(Project.id.asc())).scalars().all())
+        if recent_first:
+            stmt = stmt.order_by(Project.updated_at.desc(), Project.id.desc())
+        else:
+            stmt = stmt.order_by(Project.id.asc())
+        return list(self._session.execute(stmt).scalars().all())
 
     def get(self, project_id: int, owner_id: Optional[int]) -> Optional[Project]:
         return self._session.execute(

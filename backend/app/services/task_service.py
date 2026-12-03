@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.errors import ConflictError, NotFoundError, ValidationError
-from app.db.models import TASK_PRIORITIES, TASK_STATUSES, Task
+from app.db.models import OUTCOME_KINDS, TASK_PRIORITIES, TASK_STATUSES, Task
 from app.db.uow import UnitOfWork
 
 logger = logging.getLogger("workai.task")
@@ -81,6 +81,7 @@ def create_task(
     title = str(payload.get("title") or "").strip()
     if not title:
         raise ValidationError("标题不能为空", code="TASK_TITLE_REQUIRED")
+    _validate_outcome_flags(payload.get("outcome_flags"))
 
     # 幂等：同一 client_op_id 重放（离线队列补同步）不再产生第二条
     if client_op_id and uow.changes.exists_op(client_op_id):
@@ -137,6 +138,7 @@ def update_task(
         )
 
     _validate_enum(patch)
+    _validate_outcome_flags(patch.get("outcome_flags"))
     changed = uow.tasks.patch(task, _coerce(patch))
     if tags is not None:
         uow.tasks.sync_tags(task, tags)
@@ -288,6 +290,55 @@ def add_focus(
         device_id=device_id, client_op_id=client_op_id,
     )
     return serialize(task)
+
+
+def _validate_outcome_flags(flags: Any) -> None:
+    """`outcome_flags` 只能是 `{OUTCOME_KINDS 里的键: 真假值}`（§六 `TASK_OUTCOME_KIND_INVALID`）。
+
+    为什么要在校验层拦而不是随它存进去：首屏成果卡是
+    `json_extract(outcome_flags, '$.<kind>') = 1` 投影出来的，键名打错一个字母
+    （`repotr`）、值写成 `"yes"` —— 都**不会报错，只会永远不计数**。用户点了「标记成
+    果」而卡片不动，等于静默吞掉一次操作，比直接报错难查得多。
+
+    值接受 `bool` / `int` / `None`：SQLite 下 `true` 与 `1` 同形，`false`/`null` 就是
+    「取消标记」，都是合法意图。**不另发明一个错误码**：非法值与非法键对调用方是同一
+    件事（「这个 patch 的 outcome_flags 不是合法的 {kind: bool} 映射」），靠 `details`
+    里的 `bad_keys` / `bad_values` 区分即可。
+    """
+    if flags is None:
+        return
+    if not isinstance(flags, dict):
+        raise ValidationError(
+            "outcome_flags 必须是 {成果类型: true/false} 对象",
+            code="TASK_OUTCOME_KIND_INVALID",
+            details={"allowed_kinds": list(OUTCOME_KINDS)},
+        )
+    bad_keys = sorted(set(flags) - set(OUTCOME_KINDS))
+    bad_values = sorted(
+        str(key)
+        for key, value in flags.items()
+        if key in OUTCOME_KINDS and not isinstance(value, (bool, int, type(None)))
+    )
+    # `isinstance(True, int)` 为真，所以 bool 不必单独列；但要挡掉 float/str/dict
+    if bad_keys or bad_values:
+        raise ValidationError(
+            "outcome_flags 含非法项："
+            + "、".join(
+                filter(
+                    None,
+                    [
+                        f"未知类型 {bad_keys}" if bad_keys else "",
+                        f"非法取值 {bad_values}" if bad_values else "",
+                    ],
+                )
+            ),
+            code="TASK_OUTCOME_KIND_INVALID",
+            details={
+                "allowed_kinds": list(OUTCOME_KINDS),
+                "bad_keys": bad_keys,
+                "bad_values": bad_values,
+            },
+        )
 
 
 def _validate_enum(patch: dict) -> None:

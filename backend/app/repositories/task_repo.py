@@ -7,10 +7,10 @@ from datetime import date as date_type
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.db.models import OPEN_STATUSES, Tag, Task, TaskTag
+from app.db.models import OPEN_STATUSES, PROGRESS_EXCLUDED_STATUSES, Tag, Task, TaskTag
 from app.db.models.base import apply_patch, now_utc
 
 # 可创建字段
@@ -148,6 +148,208 @@ class TaskRepository:
         total_stmt = select(func.count()).select_from(Task).where(*where)
         total = int(self._session.execute(total_stmt).scalar_one())
         return items, (items[-1].id if has_more and items else None), total
+
+    # ---------------- 首屏聚合（工作中心.md §四）----------------
+    # 下面的查询一律只打 tasks 表（§八.1：/overview 的任何数字只能来自 tasks/projects）。
+    # 刻意不复用 list_page 的排序：卡片要「逾期置顶」，明细页要 id 倒序游标；但 count
+    # 谓词必须与 list_page(open=True, work_date_to=today) 等价——这条等价关系由
+    # tests/test_overview.py 的跨接口一致性断言锁住，不靠人记。
+
+    def open_until(
+        self, owner_id: Optional[int], today: date_type, *, limit: int = 10
+    ) -> Tuple[int, int, List[Task]]:
+        """今日待办（含逾期欠账）→ `(count, overdue_count, items)`（§四.2）。
+
+        为什么谓词是 `work_date <= today` 而不是 `= today`：只查当天时，昨天没做完的
+        事在新的一天**从世界上消失**，这是需求 13 之外的另一种丢数据。生产库实测过：
+        今日新增 0 条而逾期欠账 4 条（含 2 条 urgent），旧写法下首屏就是一张空卡。
+
+        `count` 是去掉 LIMIT 的总数：用户必须看到「其实还欠 7 条」而不是「只 10 条」。
+        """
+        where = [
+            Task.deleted_at.is_(None),
+            Task.owner_id == owner_id,
+            Task.status.in_(OPEN_STATUSES),
+            Task.work_date <= today,
+        ]
+        overdue_where = where + [Task.work_date < today]
+        count = int(
+            self._session.execute(
+                select(func.count()).select_from(Task).where(*where)
+            ).scalar_one()
+            or 0
+        )
+        overdue_count = int(
+            self._session.execute(
+                select(func.count()).select_from(Task).where(*overdue_where)
+            ).scalar_one()
+            or 0
+        )
+        # 逾期置顶在 SQLite 下写 `(work_date < today) DESC` 也能跑，但换 PG 就撞
+        # boolean 排序的类型坑，统一用 case()（与 project_repo.stats 同一理由）。
+        priority_rank = case(
+            (Task.priority == "urgent", 0),
+            (Task.priority == "important", 1),
+            (Task.priority == "normal", 2),
+            else_=3,
+        )
+        stmt = (
+            select(Task)
+            .options(joinedload(Task.project))
+            .where(*where)
+            .order_by(
+                case((Task.work_date < today, 1), else_=0).desc(),
+                priority_rank.asc(),
+                func.coalesce(Task.due_date, Task.work_date).asc(),
+                Task.id.desc(),
+            )
+            .limit(limit)
+        )
+        items = list(self._session.execute(stmt).unique().scalars().all())
+        return count, overdue_count, items
+
+    def done_between(
+        self,
+        owner_id: Optional[int],
+        start_utc: datetime,
+        end_utc: datetime,
+        *,
+        limit: int = 10,
+    ) -> Tuple[int, List[Task]]:
+        """今日完成（§四.3）→ `(count, items)`。
+
+        日界区间由调用方用 `clock.day_bounds_utc()` 算好后传进来，**不在 SQL 里换算
+        时区**：一来 SQLite 没有 `AT TIME ZONE`、PG 的又依赖 session TimeZone，同一段
+        SQL 在两个后端会给出不同的「今天」；二来 `date(<tz>(col))` 用不上
+        `ix_tasks_owner_completed`，首屏会退化成全表扫。
+
+        `COALESCE(completed_at, updated_at)` 不能省：0002 桥接出的行有
+        `status='done'` 但 `completed_at IS NULL`（实测 tasks.id=2），只按
+        completed_at 过滤会让「已完成」少于明细页（D-2）。
+        区间是半开的 `[start, end)`，end 是**次日本地零点**而不是「起点 + 24h」。
+        """
+        stamp = func.coalesce(Task.completed_at, Task.updated_at)
+        where = [
+            Task.deleted_at.is_(None),
+            Task.owner_id == owner_id,
+            Task.status == "done",
+            stamp >= start_utc,
+            stamp < end_utc,
+        ]
+        count = int(
+            self._session.execute(
+                select(func.count()).select_from(Task).where(*where)
+            ).scalar_one()
+            or 0
+        )
+        stmt = (
+            select(Task)
+            .options(joinedload(Task.project))
+            .where(*where)
+            .order_by(stamp.desc(), Task.id.desc())
+            .limit(limit)
+        )
+        return count, list(self._session.execute(stmt).unique().scalars().all())
+
+    def focus_on(self, owner_id: Optional[int], work_date: date_type) -> int:
+        """今日投入分钟（§四.3）。
+
+        两个刻意保留的不对称：
+        1. **继续含 note**（随笔）：随笔上花掉的时间是真发生过的，剔掉会让
+           「今天花了多久」跟着虚低——与 progress 分母排除 note 并存，
+           跟 project_repo.stats() 的 spent_min 同一个取舍。
+        2. 取 `SUM(tasks.spent_min)` 而不是 `SUM(time_entries.minutes)`：桥接只在新建时
+           补一条 manual 明细，后续增长只动 spent_min（DOMAIN-MODEL §4.2）。
+           因此**禁止**在单测里断言「spent_min == SUM(time_entries.minutes)」。
+        """
+        return int(
+            self._session.execute(
+                select(func.coalesce(func.sum(Task.spent_min), 0)).where(
+                    Task.deleted_at.is_(None),
+                    Task.owner_id == owner_id,
+                    Task.work_date == work_date,
+                )
+            ).scalar_one()
+            or 0
+        )
+
+    def daily_progress(
+        self, owner_id: Optional[int], date_from: date_type, date_to: date_type
+    ) -> List[Tuple[date_type, int, int]]:
+        """按 `work_date` 分组的 `(日, total, done)`，分母排除 note/archived（§四.5）。
+
+        一次分组查询同时供 `rate` / `prev_rate` / `trend` 三个消费者，于是
+        「trend 每日值之和 == total」这条验收（§八.5）是**由构造保证**的，
+        而不是靠两套 SQL 碰巧算得一样——旧周视图正是这么长歪的。
+
+        分组键直接用 Date 列，不套 `func.date()`：那在 SQLite 上是字符串截断、
+        在 PG 上是对 date 做无意义函数调用且挡住索引。
+
+        口径说明：分子分母都用 `work_date` 归属而不是 `completed_at`。跨日完成是常态
+        （昨天挂的活今天做完），若分子按完成时刻、分母按工作日，会出现**完成率 > 100%**。
+        """
+        rows = self._session.execute(
+            select(
+                Task.work_date,
+                func.sum(
+                    case((Task.status.notin_(PROGRESS_EXCLUDED_STATUSES), 1), else_=0)
+                ),
+                func.sum(case((Task.status == "done", 1), else_=0)),
+            )
+            .where(
+                Task.deleted_at.is_(None),
+                Task.owner_id == owner_id,
+                Task.work_date >= date_from,
+                Task.work_date <= date_to,
+            )
+            .group_by(Task.work_date)
+            .order_by(Task.work_date.asc())
+        ).all()
+        return [(r[0], int(r[1] or 0), int(r[2] or 0)) for r in rows]
+
+    def outcome_projection(
+        self,
+        owner_id: Optional[int],
+        work_date: date_type,
+        kinds: Sequence[str],
+        *,
+        limit: int = 5,
+    ) -> Tuple[Dict[str, int], Dict[str, List[Task]]]:
+        """成果计数与预览（§四.6）：M1 **不建 `outcomes` 表**，投影 `tasks.outcome_flags`。
+
+        `json_extract` 是 SQLite 方言（PG 要写 `outcome_flags ->> 'k'`），M5 切库时这里是
+        唯一要改的点。旧行 `outcome_flags IS NULL` 时 json_extract 返回 NULL，不等于 1，
+        所以不参与计数——不需要额外护栏。
+
+        counts 走一条聚合查询（**精确**），items 每类单独取前 limit 条（**预览**）。
+        刻意不合并成「扫一批行在 Python 里分桶」：那会让 count 变成「被 limit 截断后的
+        近似值」，而需求 10 的底线是数字必须真。
+        """
+        visible = [
+            Task.deleted_at.is_(None),
+            Task.owner_id == owner_id,
+            Task.work_date == work_date,
+        ]
+        sums = {
+            kind: func.sum(
+                case((func.json_extract(Task.outcome_flags, f"$.{kind}") == 1, 1), else_=0)
+            ).label(f"n_{kind}")
+            for kind in kinds
+        }
+        row = self._session.execute(select(*sums.values()).where(*visible)).one()
+        counts = {kind: int(getattr(row, f"n_{kind}") or 0) for kind in kinds}
+
+        items: Dict[str, List[Task]] = {}
+        for kind in kinds:
+            stmt = (
+                select(Task)
+                .options(joinedload(Task.project))
+                .where(*visible, func.json_extract(Task.outcome_flags, f"$.{kind}") == 1)
+                .order_by(Task.id.desc())
+                .limit(limit)
+            )
+            items[kind] = list(self._session.execute(stmt).unique().scalars().all())
+        return counts, items
 
     # ---------------- 写 ----------------
     def create(self, owner_id: Optional[int], fields: Dict[str, Any]) -> Task:
