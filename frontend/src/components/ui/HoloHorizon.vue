@@ -54,24 +54,29 @@ function applyTheme() {
   if (!THREE) return
   const p: ChartPalette = palette.value
   const three = THREE
+  // 告警态：网格/双环/星点整体转 danger 红，MASTER·CAUTION 的地平线联动
+  const hot = p.alert
+  const cPrimary = hot ? p.danger : p.primary
+  const cAccent = hot ? p.danger : p.accent
+  const cStrong = hot ? p.danger : p.primaryStrong
   // 雾色跟背景基色：远端网格溶进 CSS 背景，地平线干净不糊
   if (scene?.fog) (scene.fog as import('three').Fog).color.set(p.bgBase)
   if (grid) {
     const mat = grid.material as import('three').MeshBasicMaterial
-    mat.color.set(p.primary)
-    mat.opacity = p.isDark ? 0.16 : 0.14
+    mat.color.set(cPrimary)
+    mat.opacity = hot ? (p.isDark ? 0.22 : 0.18) : p.isDark ? 0.16 : 0.14
   }
   rings.forEach((ring, i) => {
     const mat = ring.material as import('three').MeshBasicMaterial
-    mat.color.set(i === 0 ? p.accent : p.primary)
-    mat.opacity = p.isDark ? 0.5 : 0.32
+    mat.color.set(i === 0 ? cAccent : cPrimary)
+    mat.opacity = hot ? (p.isDark ? 0.6 : 0.4) : p.isDark ? 0.5 : 0.32
   })
   if (stars) {
     const mat = stars.material as import('three').PointsMaterial
     mat.blending = p.isDark ? three.AdditiveBlending : three.NormalBlending
     mat.opacity = p.isDark ? 0.5 : 0.12
     const count = STAR_COUNT
-    const picks = [p.primary, p.primaryStrong, p.accent].map((c) => new three.Color(c))
+    const picks = [cPrimary, cStrong, cAccent].map((c) => new three.Color(c))
     const arr = new Float32Array(count * 3)
     for (let i = 0; i < count; i++) {
       const c = picks[i % picks.length]

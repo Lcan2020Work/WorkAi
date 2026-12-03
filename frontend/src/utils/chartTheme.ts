@@ -22,6 +22,8 @@ export interface ChartPalette {
   glassBg3: string
   glowPrimary: string
   isDark: boolean
+  /** 驾驶舱告警态（html[data-alert='1']）：地平线等舱内视觉转 danger 红 */
+  alert: boolean
 }
 
 function cssVar(styles: CSSStyleDeclaration, name: string): string {
@@ -56,6 +58,7 @@ export function readChartPalette(): ChartPalette {
     glassBg3: cssVar(styles, '--glass-bg-3'),
     glowPrimary: cssVar(styles, '--glow-primary'),
     isDark: document.documentElement.dataset.theme !== 'light',
+    alert: document.documentElement.dataset.alert === '1',
   }
 }
 
@@ -65,7 +68,10 @@ export function useChartTheme(): Ref<ChartPalette> {
   const observer = new MutationObserver(() => {
     palette.value = readChartPalette()
   })
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-theme', 'data-alert'],
+  })
   onScopeDispose(() => observer.disconnect())
   return palette
 }

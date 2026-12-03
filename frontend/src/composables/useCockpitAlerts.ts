@@ -44,11 +44,14 @@ export function useCockpitAlerts() {
     return list
   })
 
+  // immediate：路由异步导航可能晚于后端断链事件，setup 时已处告警态也要补报一次；
+  // 无手势时 ctx 挂起，resume 队列会在首次交互后补播（caution 首次交互自报）
   watch(
     () => alerts.value.length,
     (n, old) => {
       if (n > (old ?? 0)) playSound('alert')
     },
+    { immediate: true },
   )
 
   return { alerts }
