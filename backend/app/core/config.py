@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     # 登录总开关（M4a，权限矩阵 §2.1）：false = 单机 local 形态；true = 启用 JWT 登录全套。
     auth_enabled: bool = False
     jwt_secret: str = ""  # M4 启用真实登录时必填
+    # 登录安全（权限矩阵 §2.1 / §8.4）：token 有效期与失败锁定策略。
+    # 消费方：services/auth_service.py（login/refresh）；pwd_min_len 留给改密/建用户路由。
+    access_token_ttl_min: int = 30
+    refresh_token_ttl_days: int = 14
+    pwd_min_len: int = 10
+    login_fail_limit: int = 5
+    login_lock_minutes: int = 15
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     # 桌面精灵（Electron file:// → origin 为 null）与 Capacitor APP（https://localhost）直连放行
     cors_origin_regex: str = (

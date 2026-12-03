@@ -8,12 +8,14 @@ TD-11：`_ensure_local_user()` 刻意不再缓存（每次查库）——换库 
 """
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from typing import Iterator, Optional
+from typing import AsyncIterator, Iterator, Optional
 
-from fastapi import HTTPException
+from fastapi import Header, HTTPException
 from sqlalchemy import select
 
 from app.core.config import get_settings
+from app.core.errors import AppError, ErrorCode, UnauthorizedError
+from app.core.security import decode_access_token, token_version
 from app.db.engine import session_scope
 from app.db.models import Role, User
 from app.db.uow import UnitOfWork
@@ -84,6 +86,64 @@ def get_current_user() -> User:
 def get_current_user_id() -> int:
     """当前数据归属用户 id。签名不变（ADR-007）：M4a 解析上下文，M4 收尾换 JWT。"""
     return int(get_current_user().id)
+
+
+async def authenticate(
+    authorization: Optional[str] = Header(default=None),
+) -> AsyncIterator[None]:
+    """请求级鉴权依赖（M4a，权限矩阵 §2.1）：挂在业务路由组上（router.py）。
+
+    - `auth_enabled=false`：直接放行——单机形态行为零变化；
+    - `true`：`Authorization: Bearer <JWT>` → 校验签名/过期 → **每次查库**核对
+      is_active 与 ver（改密后旧 token 失效就靠 ver；降权/停用靠查库实时生效）
+      → 写入 ContextVar，供 15 处 `Depends(get_current_user_id)` 零改动读取；
+    - `must_change_password=true` 的账号除 `/auth/*`（不在本依赖覆盖范围）外
+      一律 403（M-15）：首次登录必须先把管理员给的临时密码改掉。
+
+    必须是 **async 依赖**：ContextVar 的 set 要发生在事件循环的请求任务上下文里；
+    sync 依赖跑在线程池（context 副本），set 不会传播回请求任务——后续
+    get_current_user_id 将读不到身份，全部业务接口 401（实测踩过）。
+    """
+    if not get_settings().auth_enabled:
+        yield
+        return
+
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise UnauthorizedError("未登录", code=ErrorCode.AUTH_TOKEN_INVALID)
+
+    payload = decode_access_token(authorization.split(" ", 1)[1].strip())
+    try:
+        user_id = int(str(payload.get("sub")))
+    except (TypeError, ValueError):
+        raise UnauthorizedError(
+            "登录凭据无效，请重新登录", code=ErrorCode.AUTH_TOKEN_INVALID
+        ) from None
+
+    with session_scope() as session:
+        user = session.get(User, user_id)
+
+    if user is None or not user.is_active:
+        raise UnauthorizedError(
+            "账号不可用，请重新登录", code=ErrorCode.AUTH_ACCOUNT_INACTIVE
+        )
+    if payload.get("ver") != token_version(user.password_hash):
+        raise UnauthorizedError(
+            "登录凭据已失效，请重新登录", code=ErrorCode.AUTH_TOKEN_INVALID
+        )
+    if user.must_change_password:
+        # 403（非 401）：凭据有效但被业务规则拦截，前端据 code 引导改密（M-15）。
+        # 本依赖只挂在业务路由组，/auth/* 不在其中，改密/刷新/登出链路不受影响。
+        raise AppError(
+            "首次登录须先修改密码",
+            code=ErrorCode.AUTH_PASSWORD_CHANGE_REQUIRED,
+            http_status=403,
+        )
+
+    token = _current_user.set(user)
+    try:
+        yield
+    finally:
+        _current_user.reset(token)
 
 
 def get_uow() -> Iterator[UnitOfWork]:

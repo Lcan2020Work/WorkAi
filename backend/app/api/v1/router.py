@@ -1,8 +1,9 @@
 """/api/v1 路由汇总。"""
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.api.v1 import (
     ai,
+    auth,
     logs,
     overview,
     projects,
@@ -12,14 +13,25 @@ from app.api.v1 import (
     templates,
     workflow,
 )
+from app.core.deps import authenticate
 
 api_router = APIRouter()
-api_router.include_router(logs.router)
-api_router.include_router(tasks.router)  # 新规范样板：M1 起 tasks 逐步取代 logs
-api_router.include_router(projects.router)  # M1 只读（写接口推迟，见 projects.py 模块注释）
-api_router.include_router(overview.router)  # M1 首屏唯一数据源
-api_router.include_router(stats.router)
-api_router.include_router(ai.router)
-api_router.include_router(templates.router)
-api_router.include_router(workflow.router)
-api_router.include_router(sync.router)
+
+# 登录三件套自带开关守卫（AUTH_ENABLED=false 时 403），不参与业务鉴权组：
+# 登录前无凭据；refresh/logout 凭 refresh token 自证身份。
+api_router.include_router(auth.router)
+
+# 业务路由统一挂请求级鉴权（M4a）：auth_enabled=false 时零行为变化；
+# true 时必须带 Bearer JWT——authenticate 写 ContextVar，15 处
+# Depends(get_current_user_id) 零改动读取（ADR-007）。
+protected = APIRouter(dependencies=[Depends(authenticate)])
+protected.include_router(logs.router)
+protected.include_router(tasks.router)  # 新规范样板：M1 起 tasks 逐步取代 logs
+protected.include_router(projects.router)  # M1 只读（写接口推迟，见 projects.py 模块注释）
+protected.include_router(overview.router)  # M1 首屏唯一数据源
+protected.include_router(stats.router)
+protected.include_router(ai.router)
+protected.include_router(templates.router)
+protected.include_router(workflow.router)
+protected.include_router(sync.router)
+api_router.include_router(protected)
