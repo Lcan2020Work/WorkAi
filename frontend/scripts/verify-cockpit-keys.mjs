@@ -2,7 +2,7 @@
  * 驾驶舱交互运行时验证（puppeteer-core 驱动系统 Chrome，真实字符键派发）。
  * 用法：node scripts/verify-cockpit-keys.mjs [keys|log|caution]
  *   keys   ：后端健康态——告警条隐藏 / H 键位表 / M 音量档位循环 / T+1/2/3 视图 / X 清筛选
- *   log    ：种入历史 → L 打开 ALERT·LOG → 类型统计芯片 → 筛选 → 回放 → ←/→↑/↓ Enter 键盘导航 → Tab 环绕 → 清空
+ *   log    ：种入历史 → L 打开 ALERT·LOG → 类型统计芯片 → 筛选 → 回放 → ←/→↑/↓ Enter 键盘导航 → Tab 环绕 → 清空 → 叠层守卫
  *   caution：后端停机态——MASTER·CAUTION 出现 / 历史自动记账 / 芯片点击下达同步 / bench is-hot
  * 截图落 scripts/.verify-shots/；任一 FAIL 退出码 1。
  */
@@ -298,7 +298,12 @@ if (phase === 'keys') {
   )
 
   // 20-22 Tab 焦点陷阱：末元素 → 首元素环绕、首元素 Shift+Tab → 末元素环绕、连续 Tab 不逃逸面板
-  await page.evaluate(() => document.querySelector('.alertlog-clear')?.focus())
+  // page.focus 在元素缺失时直接抛错（evaluate 内 ?.focus 会静默 no-op，Tab 走「面板外回拉」分支造成假阳性）
+  await page.focus('.alertlog-clear')
+  record(
+    '20a 焦点已置于末位清空按钮',
+    await page.evaluate(() => document.activeElement?.classList.contains('alertlog-clear') ?? false),
+  )
   await page.keyboard.press('Tab')
   record(
     '20 Tab 从末元素环绕回首枚芯片',
@@ -330,6 +335,28 @@ if (phase === 'keys') {
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('.alertlog-box'), { timeout: 5000 })
   record('24 Esc 关闭 ALERT·LOG', true)
+
+  // 25 上层模态让位守卫回归：命令面板叠开且焦点在 body 时，Tab 不得逃到遮罩后的背景控件
+  // （2f88914 的无条件让位在此路径会把焦点交给原生顺序焦点 → 落到被遮罩的侧栏；收窄为「焦点在上层内才让位」后由本层兜住）
+  await page.keyboard.press('l')
+  await page.waitForSelector('.alertlog-box', { timeout: 5000 })
+  await page.keyboard.down('Control')
+  await page.keyboard.press('k')
+  await page.keyboard.up('Control')
+  await page.waitForSelector('.palette-input', { timeout: 5000 })
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  })
+  await page.keyboard.press('Tab')
+  record(
+    '25 命令面板叠开时 Tab 不逃向背景',
+    await page.evaluate(() => {
+      const a = document.activeElement
+      const layers = [document.querySelector('.alertlog-box'), document.querySelector('.modal-mask')]
+      return Boolean(a && layers.some((l) => l?.contains(a)))
+    }),
+    await page.evaluate(() => document.activeElement?.className ?? ''),
+  )
 }
 
 record(
