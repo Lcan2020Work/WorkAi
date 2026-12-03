@@ -5,11 +5,14 @@
   "version": "0.6.0",
   "description": "WorkAi 桌面壳：主窗口 + 桌面精灵（可拖拽悬浮特效图标）+ 托盘",
   "main": "main.cjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "start": "electron .",
     "start:dev": "electron . --dev"
   },
   "devDependencies": {
-    "electron": "^33.2.0"
+    "electron": "^43.8.13"
   }
 }
