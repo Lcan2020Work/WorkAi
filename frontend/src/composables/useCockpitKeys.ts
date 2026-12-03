@@ -106,8 +106,8 @@ export function useCockpitKeys() {
       keymapOpen.value = false
       return
     }
-    // 自检上电 / 模态弹窗期间不抢单键
-    if (document.querySelector('.boot-mask, .modal-mask')) return
+    // 自检上电 / 模态弹窗 / 告警历史面板期间不抢单键（与 cockpitKeyAllowed 对齐）
+    if (document.querySelector('.boot-mask, .modal-mask, .alertlog-mask')) return
     const k = e.key.toLowerCase()
     if (k === 's') {
       void offline.flush(true).then(() => offline.refreshState())

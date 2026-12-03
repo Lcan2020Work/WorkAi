@@ -275,6 +275,12 @@ if (phase === 'keys') {
   )
 
   // 19 ↓ 移动行光标到第 2 行 + Enter 回放选中行
+  // 先去噪：等 15 步旧预览消失（避免同标签命中旧元素），并 blur 15 步鼠标点 ▶ 后的残留焦点
+  // （焦点在回放按钮上时 Enter 会走原生 click，绕过被测的窗口级分支）
+  await page.waitForFunction(() => !document.querySelector('.alertlog-preview'), { timeout: 5000 })
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  })
   const secondLabel = await page.evaluate(
     () => document.querySelectorAll('.alertlog-row')[1]?.querySelector('.alertlog-label')?.textContent?.trim() ?? '',
   )
