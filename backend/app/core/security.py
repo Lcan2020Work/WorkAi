@@ -19,7 +19,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 from app.core.config import get_settings
-from app.core.errors import ErrorCode, UnauthorizedError
+from app.core.errors import AppError, ErrorCode, UnauthorizedError
 from app.db.models import User
 
 ACCESS_ALGORITHM = "HS256"
@@ -70,6 +70,27 @@ _PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@
 def generate_password(length: int = 12) -> str:
     """建用户 / 重置密码的初始口令（§2.1：随机 12 位、仅展示一次）。"""
     return "".join(secrets.choice(_PASSWORD_ALPHABET) for _ in range(length))
+
+
+def validate_password_strength(username: str, password: str) -> None:
+    """新设密码的唯一校验入口（权限矩阵 §2.1）：最短 pwd_min_len、不得与用户名相同。
+
+    改密（M-15）与首位超管引导共用，两处各写一份细则必然漂移；
+    失败统一 422 AUTH_WEAK_PASSWORD（前端已有该码的展示路径）。
+    """
+    min_len = get_settings().pwd_min_len
+    if len(password) < min_len:
+        raise AppError(
+            f"密码至少 {min_len} 位",
+            code=ErrorCode.AUTH_WEAK_PASSWORD,
+            http_status=422,
+        )
+    if password == username:
+        raise AppError(
+            "密码不能与用户名相同",
+            code=ErrorCode.AUTH_WEAK_PASSWORD,
+            http_status=422,
+        )
 
 
 def _jwt_secret() -> str:

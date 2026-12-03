@@ -102,7 +102,14 @@ async function redirectToChangePassword(): Promise<void> {
 }
 
 /** 匿名凭据端点不挂 Bearer；`/auth/change-password` **不在**此列——它靠 Bearer 识别身份。 */
-const ANONYMOUS_AUTH = new Set(['/auth/login', '/auth/refresh', '/auth/logout', '/auth/mode'])
+const ANONYMOUS_AUTH = new Set([
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/mode',
+  '/setup/status',
+  '/setup/superadmin',
+])
 
 client.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   if (deviceId) config.headers.set('X-Device-Id', deviceId)
@@ -125,8 +132,10 @@ client.interceptors.response.use(
     const method = String(error.config?.method ?? '').toLowerCase()
     const url = String(error.config?.url ?? '')
 
-    // 401（凭据过期 / 被撤销）：业务请求先单飞刷新并重放一次；/auth/* 自身不重试。
-    if (status === 401 && !url.startsWith('/auth/') && !error.config?.__retried) {
+    // 401（凭据过期 / 被撤销）：业务请求先单飞刷新并重放一次；
+    // 凭据通道自身（/auth/* 与 /setup/* 引导）不重试——那里没有可刷新的会话。
+    const credentialRoute = url.startsWith('/auth/') || url.startsWith('/setup/')
+    if (status === 401 && !credentialRoute && !error.config?.__retried) {
       const rotated = await rotateSession()
       if (rotated) {
         error.config.__retried = true

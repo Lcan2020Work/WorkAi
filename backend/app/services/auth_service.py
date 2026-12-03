@@ -16,12 +16,13 @@ from typing import Optional
 from sqlalchemy import select, update
 
 from app.core.config import get_settings
-from app.core.errors import AppError, ErrorCode, UnauthorizedError
+from app.core.errors import ErrorCode, UnauthorizedError
 from app.core.security import (
     create_access_token,
     hash_password,
     new_refresh_token,
     sha256_hex,
+    validate_password_strength,
     verify_password,
 )
 from app.db.engine import session_scope
@@ -42,7 +43,8 @@ def _user_payload(user: User) -> dict:
     }
 
 
-def _token_payload(user: User, refresh_raw: str) -> dict:
+def build_token_payload(user: User, refresh_raw: str) -> dict:
+    """登录 / 刷新 / 首位超管引导共用的令牌响应体（字段口径只此一处）。"""
     settings = get_settings()
     return {
         "access_token": create_access_token(user),
@@ -139,7 +141,7 @@ def login(username: str, password: str, device_name: Optional[str] = None) -> di
         detail=f"device={device_name or '-'}",
     )
     # password_hash / role 未在上面的 UPDATE 里变，ver 仍与库一致
-    return _token_payload(user, refresh_raw)
+    return build_token_payload(user, refresh_raw)
 
 
 def refresh(refresh_token: str) -> dict:
@@ -188,7 +190,7 @@ def refresh(refresh_token: str) -> dict:
             code=ErrorCode.AUTH_REFRESH_REPLAY,
         )
 
-    return _token_payload(user, new_raw)
+    return build_token_payload(user, new_raw)
 
 
 def change_password(user_id: int, old_password: str, new_password: str) -> dict:
@@ -198,7 +200,6 @@ def change_password(user_id: int, old_password: str, new_password: str) -> dict:
     旧 access token 由 ver 机制自动失效（password_hash 变 → ver 变 → 401）；
     这里主动撤销 refresh 行是为了不让旧 refresh 把会话无感续期回来。
     """
-    settings = get_settings()
     now = now_utc()
 
     with session_scope() as session:
@@ -215,19 +216,8 @@ def change_password(user_id: int, old_password: str, new_password: str) -> dict:
         )
         raise UnauthorizedError("当前密码不正确", code=ErrorCode.AUTH_INVALID_CREDENTIALS)
 
-    # 新密码细则（权限矩阵 §2.1：最短 pwd_min_len 位、禁止与用户名相同）
-    if len(new_password) < settings.pwd_min_len:
-        raise AppError(
-            f"新密码至少 {settings.pwd_min_len} 位",
-            code=ErrorCode.AUTH_WEAK_PASSWORD,
-            http_status=422,
-        )
-    if new_password == user.username:
-        raise AppError(
-            "新密码不能与用户名相同",
-            code=ErrorCode.AUTH_WEAK_PASSWORD,
-            http_status=422,
-        )
+    # 新密码细则（权限矩阵 §2.1）：与首位超管引导共用同一校验入口
+    validate_password_strength(user.username, new_password)
 
     with session_scope() as session:
         session.execute(

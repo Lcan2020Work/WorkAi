@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
 import { fetchAuthMode, login as loginApi, logout as logoutApi } from '@/api/auth'
+import { bootstrapSuperadmin as bootstrapApi, fetchSetupStatus } from '@/api/setup'
 import {
   cacheMode,
   clearSession,
@@ -23,8 +24,13 @@ export type AuthMode = 'unknown' | 'on' | 'off'
 export const useAuthStore = defineStore('auth', () => {
   const mode = ref<AuthMode>('unknown')
   const session = ref<AuthSession | null>(loadSession())
+  /** 是否还需要创建首位超级管理员（§2.4，仅登录形态有意义）。 */
+  const setupNeeded = ref(false)
   /** 单飞探测：守卫每次导航都会调，必须只发一次请求。 */
   let probe: Promise<void> | null = null
+  /** 引导探测只做一次（创建完成后不会再翻回 true）。 */
+  let setupChecked = false
+  let bootstrapProbe: Promise<void> | null = null
 
   const isAuthed = computed(() => Boolean(session.value))
   const modeOn = computed(() => mode.value === 'on')
@@ -69,6 +75,48 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /**
+   * 探测是否需要首位超管引导（GET /setup/status，公开端点）。
+   *
+   * 仅在明确 modeOn 后调用；请求失败按「不需要引导」处理（离线优先，
+   * 下次导航再试）——引导绝不能成为离线时的又一道门。
+   */
+  async function ensureBootstrapChecked(): Promise<void> {
+    if (mode.value !== 'on' || setupChecked) return
+    if (bootstrapProbe) return bootstrapProbe
+    bootstrapProbe = fetchSetupStatus()
+      .then((info) => {
+        setupNeeded.value = info.needs_bootstrap
+        setupChecked = true
+      })
+      .catch(() => {
+        /* 后端离线：本次不引导，下次导航重试 */
+      })
+      .finally(() => {
+        bootstrapProbe = null
+      })
+    return bootstrapProbe
+  }
+
+  /**
+   * 首位超管引导（§2.4）：创建即登录——后端返回与 /auth/login 同形的
+   * TokenPayload，写入会话后引导状态立即翻面，守卫放行进工作台。
+   */
+  async function bootstrapSuperadmin(
+    username: string,
+    password: string,
+    displayName?: string,
+  ): Promise<void> {
+    const payload = await bootstrapApi({
+      username,
+      password,
+      display_name: displayName,
+    })
+    saveSession(toSession(payload))
+    setupNeeded.value = false
+    setupChecked = true
+  }
+
+  /**
    * 退出登录：先尽力撤销服务端 refresh token，再清本地会话。
    * 网络失败不阻塞退出——本地清理才是「退出」语义本身（SECURITY §四）。
    */
@@ -91,13 +139,16 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     mode,
     session,
+    setupNeeded,
     isAuthed,
     modeOn,
     mustChangePassword,
     displayName,
     init,
     ensureModeLoaded,
+    ensureBootstrapChecked,
     login,
+    bootstrapSuperadmin,
     logout,
     clear,
   }

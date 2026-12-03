@@ -49,7 +49,13 @@ function navRoutes(): RouteRecordRaw[] {
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    // 登录 / 改密不进工作台布局：未登录时连侧栏信息都不应展示
+    // 登录 / 改密 / 首位超管引导不进工作台布局：未登录时连侧栏信息都不应展示
+    {
+      path: '/setup',
+      name: 'setup',
+      component: () => import('@/views/SetupView.vue'),
+      meta: { title: '初始化' },
+    },
     {
       path: '/login',
       name: 'login',
@@ -75,6 +81,8 @@ const router = createRouter({
  *
  * - unknown（后端离线 / 尚未探测）：放行单机形态——离线优先是需求 13 硬约束，
  *   绝不能因为探测不到开关就把用户锁在登录页；
+ * - needs_bootstrap（§2.4）：库中还没有任何非虚拟用户 → 一律先进 /setup；
+ *   已有账号后再访问 /setup 按登录态回工作台或登录页；
  * - 无会话：除登录页外一律回 /login 并记住来源（?redirect=）；
  * - must_change_password：除改密页外一律先去改密（M-15）；
  * - 已有会话访问 /login：按状态回工作台或改密页。
@@ -83,6 +91,12 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
   await auth.ensureModeLoaded()
   if (!auth.modeOn) return true
+
+  // §2.4：首次启用登录且库中没有任何非虚拟用户 → 强制创建首位超级管理员，
+  // 不登录不进主界面；探测失败（后端离线）不拦，保住离线优先。
+  await auth.ensureBootstrapChecked()
+  if (auth.setupNeeded) return to.path === '/setup' ? true : '/setup'
+  if (to.path === '/setup') return auth.isAuthed ? '/overview' : '/login'
 
   if (to.path === '/login') {
     if (!auth.isAuthed) return true
