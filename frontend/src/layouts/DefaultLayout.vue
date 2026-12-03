@@ -20,6 +20,7 @@ import { useCockpitAlerts } from '@/composables/useCockpitAlerts'
 import { useCockpitKeys } from '@/composables/useCockpitKeys'
 import { NAV_SECTIONS, type NavItem } from '@/config/nav'
 import { useAlertHistoryStore } from '@/stores/alerts'
+import { useAuthStore } from '@/stores/auth'
 import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
 import { prettyDate, todayStr } from '@/utils/date'
@@ -29,6 +30,7 @@ import { EASE_OUT, getFxTier, gsap, modalEnter, modalLeave, pageEnter, pageLeave
 const route = useRoute()
 const router = useRouter()
 const offline = useOfflineStore()
+const auth = useAuthStore()
 const { mode } = useViewMode()
 const title = computed(() => (route.meta.title as string) ?? 'WorkAi')
 const subtitle = computed(() => `${prettyDate(todayStr())} · 本地优先的智能工作流`)
@@ -102,12 +104,23 @@ function onAlertSelect(key: string) {
   }
 }
 
+/** 注销（M4a）：只有登录形态才撤令牌；单机模式保持「无登录态」的既有语义。 */
+async function handleLogout() {
+  if (!auth.modeOn) {
+    toast.push('当前为单机模式（未启用登录），无需退出', 'info')
+    return
+  }
+  await auth.logout()
+  toast.push('已退出登录：本地数据完整保留', 'success')
+  await router.replace('/login')
+}
+
 /** 部分导航项是动作（命令面板 / 报告 / 同步面板），不是路由。 */
 function onNavClick(item: NavItem) {
   if (item.action === 'palette') return openPalette()
   if (item.action === 'report') return openReport('day')
   if (item.action === 'sync') return openSyncPanel()
-  if (item.action === 'logout') return router.push('/logout')
+  if (item.action === 'logout') return void handleLogout()
   return undefined
 }
 

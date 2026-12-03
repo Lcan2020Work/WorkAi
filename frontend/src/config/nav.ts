@@ -225,7 +225,7 @@ export const NAV_SECTIONS: NavSection[] = [
         milestone: 'M4',
         icon: 'M15 12H4M11 8l4 4-4 4M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4',
         planned: [
-          '本地单用户阶段暂无登录态，M4 接入 JWT 后生效',
+          '退出时撤销当前 refresh token 并回到登录页（AUTH_ENABLED=true 时生效）',
           '退出只清理令牌与会话缓存，绝不删除 SQLite / IndexedDB（需求 13 硬约束）',
           '提供「退出前先同步并备份」的可选动作',
         ],
@@ -234,10 +234,10 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ]
 
-/** 退出登录的硬约束（SECURITY §四），占位页与后续真实退出按钮共用同一段口径。 */
+/** 退出登录的硬约束（SECURITY §四），侧栏注销动作与后续退出确认共用同一段口径。 */
 export const LOGOUT_HINT =
-  '当前为本地单用户模式（无鉴权），M4 接入登录后生效。退出只清理令牌与界面缓存，' +
-  '本地 SQLite 与 IndexedDB 一律保留——重新打开即恢复完整数据。'
+  '退出只清理令牌与界面缓存，本地 SQLite 与 IndexedDB 一律保留——重新登录即恢复完整数据。' +
+  '单机模式（AUTH_ENABLED=false）下无登录态，无需退出。'
 
 export function findNavItem(to: string): NavItem | undefined {
   for (const section of NAV_SECTIONS) {
