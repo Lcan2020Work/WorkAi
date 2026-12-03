@@ -10,7 +10,7 @@ M0-A 只落了三个上下文的最小必要表（Identity 结构、Execution �
 
 | 上下文 | 已就位 | 计划新增（里程碑） |
 | --- | --- | --- |
-| Identity | `users` `groups` `group_members` `audit_logs` | `refresh_tokens`（M4）、`settings`（M4） |
+| Identity | `users` `groups` `group_members` `audit_logs` `refresh_tokens` | `settings`（M4） |
 | Execution | `projects` `tasks` `task_subtasks` `tags` `task_tags` `time_entries` | `outcomes`（M1，或先由 `tasks.outcome_flags` 投影） |
 | Sync | `change_log` `sync_conflicts` `sync_devices` `notifications` | `backup_snapshots`（M5） |
 | Schedule | — | `events` `recurrences`（M2） |
@@ -79,10 +79,11 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 
 ### 3.2 身份与组织
 
-**`users`**：`username`(uniq) · `display_name` · `email` · `phone` · `password_hash` · `role`(idx) · `job_title` · `primary_group_id` · `avatar` · `is_active` · **`is_virtual`**（M0/M1 的本地占位账号 `local`，M4 换真实登录时不改表） · `last_login_at`
+**`users`**：`username`(uniq) · `display_name` · `email` · `phone` · `password_hash` · `role`(idx) · `job_title` · `primary_group_id` · `avatar` · `is_active` · **`is_virtual`**（M0/M1 的本地占位账号 `local`，M4 换真实登录时不改表） · `last_login_at` · **`must_change_password` / `failed_count` / `locked_until`**（M4a 0006：首登强制改密与失败锁定）
 **`groups`**：`name`(uniq) · `code`(uniq) · `leader_id` · `description` · `is_active`
 **`group_members`**：`group_id` × `user_id`（唯一） · `role_in_group`
 **`audit_logs`**：`actor_id` · `actor_name` · `action`(idx) · `target_type` · `target_id` · `result`(`ok/denied/error`) · `detail`(≤500，**必须脱敏**：不存正文与完整本地路径) · `ip`
+**`refresh_tokens`**（M4a 0006）：`user_id`(CASCADE,idx) · `token_hash`(uniq，**只存 sha256**) · `issued_at` · `expires_at` · `revoked_at` · `device_name`；轮换 + 撤销语义见 [权限矩阵 §2.1](../30-PRODUCT/权限矩阵.md)
 
 角色枚举 `Role`：`member / leader / boss / admin / super_admin`
 数据范围 `DATA_SCOPE`：`self / group / all`（映射见 [SECURITY.md](SECURITY.md)）
