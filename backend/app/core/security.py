@@ -62,6 +62,16 @@ def new_refresh_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+# 初始密码字符集：剔除 0/O/1/l/I 等易混字符（管理员口头/誊抄转交场景），
+# 保留大小写字母、数字与常见符号；12 位远超 pwd_min_len 默认 10 位。
+_PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#%^&*+-="
+
+
+def generate_password(length: int = 12) -> str:
+    """建用户 / 重置密码的初始口令（§2.1：随机 12 位、仅展示一次）。"""
+    return "".join(secrets.choice(_PASSWORD_ALPHABET) for _ in range(length))
+
+
 def _jwt_secret() -> str:
     secret = get_settings().jwt_secret
     if not secret:
