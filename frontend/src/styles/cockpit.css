@@ -1572,6 +1572,12 @@ html[data-mode='cockpit'] .glass-3:hover::after {
   border-bottom: 1px solid color-mix(in srgb, var(--hud-line) 60%, transparent);
 }
 
+/* 十三轮：键盘光标行高亮（↑/↓ 选择 · Enter 回放） */
+.alertlog-row.is-cursor {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
 .alertlog-time {
   font-size: 10px;
   color: var(--text-muted);
@@ -1652,6 +1658,12 @@ html[data-mode='cockpit'] .glass-3:hover::after {
 }
 
 @media (max-width: 700px) {
+  .alertlog-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
   .alertlog-row {
     grid-template-columns: 1fr auto auto;
   }

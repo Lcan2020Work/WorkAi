@@ -26,7 +26,7 @@ export const COCKPIT_KEYS: CockpitKey[] = [
   { key: 'C', label: 'CONFIG', desc: '设置中心 / 模板中心' },
   { key: 'H', label: 'KEYS', desc: '开 / 关本表（? 同效）' },
   { key: 'M', label: 'SOUND', desc: '音量档位循环 OFF → 1/3 → 2/3 → 3/3' },
-  { key: 'L', label: 'LOG', desc: '告警历史回放面板' },
+  { key: 'L', label: 'LOG', desc: '告警历史：←/→ 筛选 · Enter 回放' },
   { key: '1/2/3', label: 'VIEW', desc: '日志页：列表 / 看板 / 时间轴' },
   { key: 'X', label: 'FILTER', desc: '日志页：清空全部筛选' },
   { key: 'N', label: 'NEW', desc: '工作流页：重置新建规则表单' },
