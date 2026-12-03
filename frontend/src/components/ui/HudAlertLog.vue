@@ -12,6 +12,8 @@ import { playSound } from '@/utils/sound'
  * Enter 回放选中行（行回放 / 清空按钮保留原生 Enter）。
  * 十三轮审查 P2 落实：行光标改按记录 id 定位（新告警插入不漂移、被 50 条截断挤出时退回首行）；
  * filter 为芯片唯一事实源（stats 类型消失时自动复位 ALL）；行补 aria-current、对话框补 aria-modal。
+ * 十三轮审查二次：Tab / Shift+Tab 在面板内环绕——兑现 aria-modal 的焦点陷阱语义；
+ * 列表补 role=list/listitem，使 aria-current 可被读屏播报。
  */
 const props = defineProps<{ entries: AlertHistoryEntry[] }>()
 const emit = defineEmits<{ close: []; clear: [] }>()
@@ -132,11 +134,47 @@ function isTyping(t: EventTarget | null): boolean {
   return /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName ?? '') || el.isContentEditable
 }
 
+/** 面板内可聚焦元素（对话框本体 tabindex=-1 不计入）：Tab 环绕的边界来源 */
+function focusables(): HTMLElement[] {
+  const box = boxEl.value
+  if (!box) return []
+  return [
+    ...box.querySelectorAll<HTMLElement>(
+      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+    ),
+  ].filter((el) => !el.hasAttribute('disabled') && el.offsetParent !== null)
+}
+
 function onKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return
   if (isTyping(e.target)) return
   if (e.key === 'Escape') {
     emit('close')
+    return
+  }
+  // 焦点陷阱：Tab / Shift+Tab 在面板内环绕，不落到遮罩背后的背景控件（与 aria-modal 声明一致）
+  if (e.key === 'Tab') {
+    const list = focusables()
+    if (!list.length) {
+      e.preventDefault()
+      return
+    }
+    const active = document.activeElement as HTMLElement | null
+    const idx = active ? list.indexOf(active) : -1
+    if (idx < 0) {
+      // 焦点在面板外（或停在对话框本体）：拉回面板内，按方向落到首/末元素
+      const fallback = e.shiftKey ? list[list.length - 1] : list[0]
+      fallback.focus()
+      e.preventDefault()
+      return
+    }
+    if (!e.shiftKey && idx === list.length - 1) {
+      list[0].focus()
+      e.preventDefault()
+    } else if (e.shiftKey && idx === 0) {
+      list[list.length - 1].focus()
+      e.preventDefault()
+    }
     return
   }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -225,11 +263,12 @@ onBeforeUnmount(() => {
         </span>
       </div>
 
-      <div v-if="filtered.length" class="alertlog-list">
+      <div v-if="filtered.length" class="alertlog-list" role="list" aria-label="告警记录">
         <div
           v-for="e in filtered"
           :key="e.id"
           class="alertlog-row"
+          role="listitem"
           :class="{ 'is-cursor': e.id === cursorRowId }"
           :aria-current="e.id === cursorRowId ? 'true' : undefined"
         >
