@@ -1,23 +1,16 @@
 """任务用例服务：事务边界与业务规则在这里，路由层只做 HTTP。
 
 写操作一律在同一事务内追加 change_log（UoW 提交），保证「实体 + 变更流」不错位。
+读取一律经 `scope_owner_ids()` 注入的数据范围（M4a 第 3 步）：None=全员（all），
+列表=限定集合；范围外单条直访 → 403 + denied 审计（权限矩阵 §2.3），不用 404 掩盖越权。
 """
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core import clock
 from app.core.errors import ConflictError, NotFoundError, ValidationError
-from app.db.models import (
-    API_SUBTASK_ORDER_BASE,
-    OUTCOME_KINDS,
-    TASK_PRIORITIES,
-    TASK_STATUSES,
-    Subtask,
-    Task,
-    TimeEntry,
-)
-from app.db.models.base import now_utc
+from app.core.policies import deny
+from app.db.models import OUTCOME_KINDS, TASK_PRIORITIES, TASK_STATUSES, Task, User
 from app.db.uow import UnitOfWork
 
 logger = logging.getLogger("workai.task")
@@ -38,6 +31,7 @@ def serialize(task: Task) -> dict:
     """实体 → 响应 dict（含 tags / subtasks / 项目名）。"""
     return {
         "id": task.id,
+        "owner_id": task.owner_id,
         "title": task.title,
         "detail": task.detail,
         "status": task.status,
@@ -59,8 +53,6 @@ def serialize(task: Task) -> dict:
             {"id": s.id, "title": s.title, "done": s.done, "sort_order": s.sort_order}
             for s in task.subtasks
         ],
-        "started_at": task.started_at.isoformat() if task.started_at else None,
-        "ended_at": task.ended_at.isoformat() if task.ended_at else None,
         "completed_at": task.completed_at.isoformat() if task.completed_at else None,
         "created_at": task.created_at.isoformat() if task.created_at else None,
         "updated_at": task.updated_at.isoformat() if task.updated_at else None,
@@ -68,15 +60,34 @@ def serialize(task: Task) -> dict:
     }
 
 
-def list_tasks(uow: UnitOfWork, owner_id: Optional[int], **filters) -> Tuple[List[dict], Optional[int], int]:
-    items, next_cursor, total = uow.tasks.list_page(owner_id, **filters)
+def list_tasks(
+    uow: UnitOfWork, scope: Optional[List[int]], **filters: Any
+) -> Tuple[List[dict], Optional[int], int]:
+    """`scope` = `scope_owner_ids(user)` 的返回值：None=全员（all），list=限定集合。"""
+    items, next_cursor, total = uow.tasks.list_page_scoped(scope, **filters)
     return [serialize(t) for t in items], next_cursor, total
 
 
-def get_task(uow: UnitOfWork, owner_id: Optional[int], task_id: int) -> dict:
-    task = uow.tasks.get(task_id, owner_id)
+def get_task(
+    uow: UnitOfWork,
+    scope: Optional[List[int]],
+    task_id: int,
+    *,
+    actor: Optional[User] = None,
+) -> dict:
+    """按数据范围读单条：不存在=404；存在但不在范围内=403 + denied（§2.3）。"""
+    task = uow.tasks.get_any(task_id)
     if task is None:
         raise NotFoundError("任务不存在", code="TASK_NOT_FOUND")
+    if scope is not None and task.owner_id not in scope:
+        deny(
+            actor,
+            "task:read",
+            target_type="task",
+            target_id=task_id,
+            message="无权读取该任务",
+            detail="任务所有人不在数据范围内",
+        )
     return serialize(task)
 
 
@@ -87,6 +98,7 @@ def create_task(
     *,
     tags: Optional[List[str]] = None,
     client_uuid: Optional[str] = None,
+    actor_id: Optional[int] = None,
     client_op_id: Optional[str] = None,
     device_id: Optional[str] = None,
 ) -> dict:
@@ -108,7 +120,7 @@ def create_task(
 
     uow.changes.record(
         "task", task.id, "create",
-        owner_id=owner_id, actor_id=owner_id,
+        owner_id=owner_id, actor_id=actor_id if actor_id is not None else owner_id,
         patch=serialize(task),
         version_after=task.version,
         device_id=device_id, client_op_id=client_op_id,
@@ -170,12 +182,14 @@ def create_from_raw(
     owner_id: Optional[int],
     raw: Dict[str, Any],
     *,
+    actor_id: Optional[int] = None,
     client_op_id: Optional[str] = None,
     device_id: Optional[str] = None,
 ) -> dict:
     """路由与 /sync/push 共用的创建入口：一次处理 tags / 项目名 / client_uuid。
 
     保留两份同样的拆字段逻辑早晚会长歪（M0-C 把它收进服务层）。
+    `actor_id` 与 `owner_id` 分离（M-07）：leader 代建时 owner=组员、actor=leader。
     """
     data = dict(raw)
     tags = data.pop("tags", None)
@@ -190,6 +204,7 @@ def create_from_raw(
         data,
         tags=tags,
         client_uuid=client_uuid,
+        actor_id=actor_id,
         client_op_id=client_op_id,
         device_id=device_id,
     )
@@ -277,6 +292,8 @@ def add_focus(
     client_op_id: Optional[str] = None,
     device_id: Optional[str] = None,
 ) -> dict:
+    from app.db.models import TimeEntry
+
     if minutes <= 0 or minutes > 1440:
         raise ValidationError("专注时长需在 1~1440 分钟之间", code="FOCUS_MINUTES_INVALID")
     task = uow.tasks.get(task_id, owner_id)
@@ -299,199 +316,6 @@ def add_focus(
         patch={"spent_min": task.spent_min}, version_after=task.version,
         device_id=device_id, client_op_id=client_op_id,
     )
-    return serialize(task)
-
-
-# ---------------- 计时 / 子任务（B5，工作中心 §四.11）----------------
-# 公共语义：不收 base_version（时间型/聚合内操作后写者胜，version bump 让并发
-# PATCH 正常吃 409）；子任务变更记聚合 patch={"subtasks":[...]}，与桥同款形状。
-
-
-def _utc_naive(moment: datetime) -> datetime:
-    """客户端带来的 at 可能是 aware ISO（带 Z）：库内约定 naive UTC（ADR-011）。"""
-    if moment.tzinfo is not None:
-        return moment.astimezone(timezone.utc).replace(tzinfo=None)
-    return moment
-
-
-def _get_task(uow: UnitOfWork, owner_id: Optional[int], task_id: int) -> Task:
-    task = uow.tasks.get(task_id, owner_id)
-    if task is None:
-        raise NotFoundError("任务不存在", code="TASK_NOT_FOUND")
-    return task
-
-
-def _record_subtasks(
-    uow: UnitOfWork,
-    task: Task,
-    owner_id: Optional[int],
-    client_op_id: Optional[str],
-    device_id: Optional[str],
-) -> None:
-    uow.changes.record(
-        "task", task.id, "update",
-        owner_id=owner_id, actor_id=owner_id,
-        patch={"subtasks": [{"title": s.title, "done": s.done, "sort_order": s.sort_order}
-                            for s in task.subtasks]},
-        version_after=task.version,
-        device_id=device_id, client_op_id=client_op_id,
-    )
-
-
-def start_timer(
-    uow: UnitOfWork,
-    owner_id: Optional[int],
-    task_id: int,
-    *,
-    at: Optional[datetime] = None,
-    client_op_id: Optional[str] = None,
-    device_id: Optional[str] = None,
-) -> dict:
-    task = _get_task(uow, owner_id, task_id)
-    if client_op_id and uow.changes.exists_op(client_op_id):
-        return serialize(task)
-    # 计时中 → 幂等 no-op：不重置起始、不 bump version，防离线重放乱序覆盖起始时间
-    if task.started_at is not None and task.ended_at is None:
-        return serialize(task)
-    moment = _utc_naive(at) if at is not None else now_utc()
-    changed = uow.tasks.patch(task, {"started_at": moment, "ended_at": None})
-    uow.changes.record(
-        "task", task.id, "update",
-        owner_id=owner_id, actor_id=owner_id,
-        patch=changed, version_after=task.version,
-        device_id=device_id, client_op_id=client_op_id,
-    )
-    return serialize(task)
-
-
-def stop_timer(
-    uow: UnitOfWork,
-    owner_id: Optional[int],
-    task_id: int,
-    *,
-    at: Optional[datetime] = None,
-    client_op_id: Optional[str] = None,
-    device_id: Optional[str] = None,
-) -> dict:
-    task = _get_task(uow, owner_id, task_id)
-    if client_op_id and uow.changes.exists_op(client_op_id):
-        return serialize(task)
-    if task.started_at is None or task.ended_at is not None:
-        raise ValidationError("任务未在计时中", code="TASK_TIMER_NOT_RUNNING")
-    moment = _utc_naive(at) if at is not None else now_utc()
-    # 与 legacy TD-29 同式：负值（客户端时钟回拨）兜底 1 分钟，不吞掉这次计时
-    minutes = max(1, round((moment - task.started_at).total_seconds() / 60))
-    started = task.started_at
-    changed = uow.tasks.patch(
-        task, {"ended_at": moment, "spent_min": int((task.spent_min or 0) + minutes)}
-    )
-    # started_at 保留（与桥 sticky 同构）：running = started_at && !ended_at
-    uow.session.add(
-        TimeEntry(
-            task_id=task.id,
-            kind="timer",
-            minutes=minutes,
-            day=clock.local_today(),
-            started_at=started,
-            ended_at=moment,
-            owner_id=owner_id,
-        )
-    )
-    uow.changes.record(
-        "task", task.id, "update",
-        owner_id=owner_id, actor_id=owner_id,
-        patch=changed, version_after=task.version,
-        device_id=device_id, client_op_id=client_op_id,
-    )
-    return serialize(task)
-
-
-def add_subtask(
-    uow: UnitOfWork,
-    owner_id: Optional[int],
-    task_id: int,
-    title: str,
-    *,
-    client_op_id: Optional[str] = None,
-    device_id: Optional[str] = None,
-) -> dict:
-    task = _get_task(uow, owner_id, task_id)
-    if client_op_id and uow.changes.exists_op(client_op_id):
-        return serialize(task)
-    clean = str(title or "").strip()[:300]
-    if not clean:
-        raise ValidationError("子任务标题不能为空", code="SUBTASK_TITLE_REQUIRED")
-    # 键空间隔离（TD-32）：新 API 行从 API_SUBTASK_ORDER_BASE 起递增，
-    # 桥的全量对账（sort_order=legacy id 作键）碰不到它们
-    next_order = max(
-        (s.sort_order for s in task.subtasks if s.sort_order >= API_SUBTASK_ORDER_BASE),
-        default=API_SUBTASK_ORDER_BASE,
-    ) + 1
-    task.subtasks.append(Subtask(title=clean, sort_order=next_order, owner_id=owner_id))
-    task.version += 1
-    uow.session.flush()
-    _record_subtasks(uow, task, owner_id, client_op_id, device_id)
-    return serialize(task)
-
-
-def _get_subtask(task: Task, subtask_id: int) -> Subtask:
-    for sub in task.subtasks:
-        if sub.id == subtask_id:
-            return sub
-    raise NotFoundError("子任务不存在", code="SUBTASK_NOT_FOUND")
-
-
-def update_subtask(
-    uow: UnitOfWork,
-    owner_id: Optional[int],
-    task_id: int,
-    subtask_id: int,
-    *,
-    title: Optional[str] = None,
-    done: Optional[bool] = None,
-    client_op_id: Optional[str] = None,
-    device_id: Optional[str] = None,
-) -> dict:
-    task = _get_task(uow, owner_id, task_id)
-    if client_op_id and uow.changes.exists_op(client_op_id):
-        return serialize(task)
-    sub = _get_subtask(task, subtask_id)
-    changed = False
-    if title is not None:
-        clean = str(title).strip()[:300]
-        if not clean:
-            raise ValidationError("子任务标题不能为空", code="SUBTASK_TITLE_REQUIRED")
-        if clean != sub.title:
-            sub.title = clean
-            changed = True
-    if done is not None and bool(done) != bool(sub.done):
-        sub.done = bool(done)
-        sub.completed_at = now_utc() if sub.done else None
-        changed = True
-    if changed:
-        task.version += 1
-        uow.session.flush()
-        _record_subtasks(uow, task, owner_id, client_op_id, device_id)
-    return serialize(task)
-
-
-def delete_subtask(
-    uow: UnitOfWork,
-    owner_id: Optional[int],
-    task_id: int,
-    subtask_id: int,
-    *,
-    client_op_id: Optional[str] = None,
-    device_id: Optional[str] = None,
-) -> dict:
-    task = _get_task(uow, owner_id, task_id)
-    if client_op_id and uow.changes.exists_op(client_op_id):
-        return serialize(task)
-    sub = _get_subtask(task, subtask_id)
-    task.subtasks.remove(sub)  # 硬删（legacy 子任务同语义，无软删列）
-    task.version += 1
-    uow.session.flush()
-    _record_subtasks(uow, task, owner_id, client_op_id, device_id)
     return serialize(task)
 
 

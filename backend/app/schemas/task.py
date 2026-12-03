@@ -63,6 +63,10 @@ class TaskCreate(BaseModel):
     source: Optional[str] = None
     source_ref: Optional[str] = None
     client_uuid: Optional[str] = Field(default=None, max_length=36, description="前端本地 id")
+    owner_id: Optional[int] = Field(
+        default=None,
+        description="代建归属人：仅 leader 可指向组内成员，缺省=自己（M-07）",
+    )
 
 
 class TaskPatch(BaseModel):
@@ -88,6 +92,7 @@ class TaskOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    owner_id: Optional[int] = None  # M4a 第 3 步：M-05「每行 owner_id 属全员」的判据字段
     title: str
     detail: Optional[str] = None
     status: str

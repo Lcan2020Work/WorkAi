@@ -35,6 +35,9 @@ class ErrorCode:
     AUTH_REFRESH_REPLAY = "AUTH_REFRESH_REPLAY"
     AUTH_PASSWORD_CHANGE_REQUIRED = "AUTH_PASSWORD_CHANGE_REQUIRED"
     AUTH_WEAK_PASSWORD = "AUTH_WEAK_PASSWORD"
+    # 权限点 / 数据范围拒绝（M4a 第 3 步，权限矩阵 §2.2）：403 但与登录态无关，
+    # 前端不得据此引导重新登录（与 AUTH_* 的 401 语义严格区分）。
+    ACL_DENIED = "ACL_DENIED"
 
 
 class AppError(Exception):
