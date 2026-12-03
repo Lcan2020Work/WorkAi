@@ -6,7 +6,7 @@ import { playSound } from '@/utils/sound'
 
 /**
  * 告警历史回放（ALERT·LOG）：最近 50 条 raised/cleared 记录。
- * 十二轮：顶部类型统计芯片兼筛选器（ALL / NET / LINK / FAIL / CONF / BLK），
+ * 十二轮：顶部类型统计芯片兼筛选器（ALL / NET / LINK / FAIL / CONF / BLK，固定类型序不随新告警重排），
  * 点击过滤列表后逐条回放（alert 音 + 顶部预览灯条 2.2s）；Esc / 点遮罩关闭。
  */
 const props = defineProps<{ entries: AlertHistoryEntry[] }>()
@@ -45,7 +45,15 @@ const stats = computed(() => {
     s[e.change] += 1
     map.set(e.key, s)
   }
-  return [...map.entries()].map(([key, s]) => ({ key, label: kindLabel(key), ...s }))
+  // 固定顺序（KIND_LABEL 声明序，未知 key 殿后按字母序）——面板打开期间新告警到达不重排芯片
+  const order = Object.keys(KIND_LABEL)
+  const rank = (key: string) => {
+    const i = order.indexOf(key)
+    return i < 0 ? order.length : i
+  }
+  return [...map.entries()]
+    .map(([key, s]) => ({ key, label: kindLabel(key), ...s }))
+    .sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key))
 })
 
 const tally = computed(() => ({
