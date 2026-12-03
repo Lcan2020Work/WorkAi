@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import AsyncIterator, Iterator, Optional
 
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
 from sqlalchemy import select
 
 from app.core.config import get_settings
@@ -89,6 +89,7 @@ def get_current_user_id() -> int:
 
 
 async def authenticate(
+    request: Request,
     authorization: Optional[str] = Header(default=None),
 ) -> AsyncIterator[None]:
     """请求级鉴权依赖（M4a，权限矩阵 §2.1）：挂在业务路由组上（router.py）。
@@ -132,12 +133,14 @@ async def authenticate(
         )
     if user.must_change_password:
         # 403（非 401）：凭据有效但被业务规则拦截，前端据 code 引导改密（M-15）。
-        # 本依赖只挂在业务路由组，/auth/* 不在其中，改密/刷新/登出链路不受影响。
-        raise AppError(
-            "首次登录须先修改密码",
-            code=ErrorCode.AUTH_PASSWORD_CHANGE_REQUIRED,
-            http_status=403,
-        )
+        # `/api/v1/auth/*` 是处理凭据问题自己的通道（改密/刷新/登出），必须网开一面:
+        # 否则首登用户连改密路由都进不去，M-15 变成死锁。
+        if not request.url.path.startswith("/api/v1/auth/"):
+            raise AppError(
+                "首次登录须先修改密码",
+                code=ErrorCode.AUTH_PASSWORD_CHANGE_REQUIRED,
+                http_status=403,
+            )
 
     token = _current_user.set(user)
     try:

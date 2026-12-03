@@ -16,9 +16,10 @@ from typing import Optional
 from sqlalchemy import select, update
 
 from app.core.config import get_settings
-from app.core.errors import ErrorCode, UnauthorizedError
+from app.core.errors import AppError, ErrorCode, UnauthorizedError
 from app.core.security import (
     create_access_token,
+    hash_password,
     new_refresh_token,
     sha256_hex,
     verify_password,
@@ -188,6 +189,71 @@ def refresh(refresh_token: str) -> dict:
         )
 
     return _token_payload(user, new_raw)
+
+
+def change_password(user_id: int, old_password: str, new_password: str) -> dict:
+    """改密（权限矩阵 §2.1）：旧密码确认身份 → 换 Argon2id 哈希 → 清首登标记
+    → **撤销该用户全部未撤销 refresh 会话**（改密即登出所有设备，必须重新登录）。
+
+    旧 access token 由 ver 机制自动失效（password_hash 变 → ver 变 → 401）；
+    这里主动撤销 refresh 行是为了不让旧 refresh 把会话无感续期回来。
+    """
+    settings = get_settings()
+    now = now_utc()
+
+    with session_scope() as session:
+        user = session.get(User, user_id)
+    if user is None or not user.is_active:  # 防御：authenticate 已拦，状态在请求间变化也兜住
+        raise UnauthorizedError(
+            "账号不可用，请重新登录", code=ErrorCode.AUTH_ACCOUNT_INACTIVE
+        )
+
+    if not verify_password(old_password, user.password_hash):
+        audit.record(
+            "auth.change_password", result="denied", actor_id=user.id,
+            actor_name=user.username, detail="旧密码校验失败",
+        )
+        raise UnauthorizedError("当前密码不正确", code=ErrorCode.AUTH_INVALID_CREDENTIALS)
+
+    # 新密码细则（权限矩阵 §2.1：最短 pwd_min_len 位、禁止与用户名相同）
+    if len(new_password) < settings.pwd_min_len:
+        raise AppError(
+            f"新密码至少 {settings.pwd_min_len} 位",
+            code=ErrorCode.AUTH_WEAK_PASSWORD,
+            http_status=422,
+        )
+    if new_password == user.username:
+        raise AppError(
+            "新密码不能与用户名相同",
+            code=ErrorCode.AUTH_WEAK_PASSWORD,
+            http_status=422,
+        )
+
+    with session_scope() as session:
+        session.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(
+                password_hash=hash_password(new_password),
+                must_change_password=False,
+                failed_count=0,
+                locked_until=None,
+            )
+        )
+        revoked = session.execute(
+            update(RefreshToken)
+            .where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+        ).rowcount
+
+    audit.record(
+        "auth.change_password", actor_id=user.id, actor_name=user.username,
+        detail=f"已撤销 {revoked or 0} 个会话，需重新登录",
+    )
+    return {"changed": True, "relogin_required": True}
 
 
 def logout(refresh_token: str) -> dict:

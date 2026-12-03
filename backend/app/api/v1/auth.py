@@ -10,8 +10,16 @@
 from fastapi import APIRouter, Depends
 
 from app.core.config import get_settings
+from app.core.deps import authenticate, get_current_user
 from app.core.errors import AppError, ErrorCode
-from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, TokenPayload
+from app.schemas.auth import (
+    ChangePasswordRequest,
+    ChangePasswordResult,
+    LoginRequest,
+    LogoutRequest,
+    RefreshRequest,
+    TokenPayload,
+)
 from app.schemas.common import ApiResponse
 from app.services import auth_service
 
@@ -53,6 +61,27 @@ def login(payload: LoginRequest):
 def refresh(payload: RefreshRequest):
     """refresh 轮换：旧令牌立即撤销并签发新令牌；已撤销令牌再用 = 重放（M-14）。"""
     return {"data": auth_service.refresh(payload.refresh_token), "meta": None}
+
+
+@router.post(
+    "/change-password",
+    response_model=ApiResponse[ChangePasswordResult],
+    dependencies=[Depends(require_auth_enabled), Depends(authenticate)],
+)
+def change_password(payload: ChangePasswordRequest):
+    """改密（M-15 的出口）：需带 Bearer JWT；旧密码确认身份。
+
+    成功后：must_change_password 清除、全部 refresh 会话撤销、旧 access token
+    因 ver 变化立即失效——前端应直接用新密码重新登录（relogin_required）。
+    authenticate 对本路径豁免「首登 403」检查，否则首登用户永远改不了密。
+    """
+    user = get_current_user()
+    return {
+        "data": auth_service.change_password(
+            int(user.id), payload.old_password, payload.new_password
+        ),
+        "meta": None,
+    }
 
 
 @router.post(
