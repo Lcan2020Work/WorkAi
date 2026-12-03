@@ -1,38 +1,27 @@
-"""登录 / 刷新 / 登出回归（M4a 第 1 步，权限矩阵 §2.1 / §五）。
+"""登录 / 刷新 / 登出 / 改密回归（M4a 第 1–2 步，权限矩阵 §2.1 / §五）。
 
 锁定四条不变量（对应 M-13 / M-14 / M-15 与 §2.1 决策表）：
 1) 失败计数必须落库——5 次连续失败即锁定，锁定期内正确密码同样拒绝；
 2) refresh 轮换：旧令牌立即撤销；已撤销令牌再用 = 重放 → 撤销该用户**全部**会话 + 审计；
 3) must_change_password 用户登录成功但业务 API 一律 403（/auth/* 链路放行）；
-4) 开关语义：AUTH_ENABLED=false 时 /auth 三路由 403 且业务 API 零变化；
-   true 时业务 API 必须带 Bearer JWT，且改密（ver 变化）后旧 token 立即失效。
+4) 开关语义：AUTH_ENABLED=false 时 /auth 四路由 403 且业务 API 零变化；
+   true 时业务 API 必须带 Bearer JWT，且改密（ver 变化）后旧 token 立即失效；
+5) 改密闭环：首登被拦 → 改密 200 → 旧 access/旧 refresh 全失效 → 新密码重登放行。
 
 审计断言只查 audit_logs 的 (action, result) 两字段——「越权/失败必留痕」是 M4 验收原文。
 """
 import hashlib
 from datetime import timedelta
 
-import pytest
 from sqlalchemy import select, update
 
 from app.core import security
-from app.core.config import get_settings
 from app.db.engine import session_scope
 from app.db.models import AuditLog, RefreshToken, User
 from app.db.models.base import now_utc
 
 PASSWORD = "Passw0rd-123"
-JWT_SECRET = "test-secret-for-auth-tests"
-
-
-@pytest.fixture
-def auth_env(monkeypatch, db_file):
-    """切到真实登录形态；用例结束清缓存让 monkeypatch 恢复的环境变量重新生效。"""
-    monkeypatch.setenv("AUTH_ENABLED", "true")
-    monkeypatch.setenv("JWT_SECRET", JWT_SECRET)
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
+NEW_PASSWORD = "NewPass-4567"
 
 
 def _create_user(username="alice", role="member", password=PASSWORD, **overrides) -> int:
@@ -76,6 +65,7 @@ def test_auth_disabled_endpoints_403(client):
     for path, body in (
         ("/api/v1/auth/login", {"username": "alice", "password": PASSWORD}),
         ("/api/v1/auth/refresh", {"refresh_token": "x" * 32}),
+        ("/api/v1/auth/change-password", {"old_password": PASSWORD, "new_password": NEW_PASSWORD}),
         ("/api/v1/auth/logout", {"refresh_token": "x" * 32}),
     ):
         resp = client.post(path, json=body)
@@ -268,3 +258,103 @@ def test_password_change_invalidates_old_token(auth_env, client):
     relogin = client.get("/api/v1/overview", headers=headers)
     assert relogin.status_code == 401
     assert relogin.json()["error"]["code"] == "AUTH_TOKEN_INVALID"
+
+
+def test_change_password_full_flow(auth_env, client):
+    """M-15 闭环：首登被拦 → 改密 200 → 旧 access/旧 refresh 失效 → 新密码重登放行。"""
+    uid = _create_user(must_change_password=True)
+    data = _login(client).json()["data"]
+    old_headers = {"Authorization": f"Bearer {data['access_token']}"}
+
+    # 首登业务 API 403（M-15）；/auth/* 放行，否则改密入口都进不去
+    blocked = client.get("/api/v1/overview", headers=old_headers)
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "AUTH_PASSWORD_CHANGE_REQUIRED"
+
+    changed = client.post(
+        "/api/v1/auth/change-password",
+        json={"old_password": PASSWORD, "new_password": NEW_PASSWORD},
+        headers=old_headers,
+    )
+    assert changed.status_code == 200
+    assert changed.json()["data"] == {"changed": True, "relogin_required": True}
+
+    # 库内：首登标记清除、哈希换新、全部 refresh 撤销、审计 ok
+    with session_scope() as session:
+        user = session.get(User, uid)
+        assert user.must_change_password is False
+        assert security.verify_password(NEW_PASSWORD, user.password_hash)
+    assert _token_rows() and all(row.revoked_at is not None for row in _token_rows())
+    assert len(_audits("auth.change_password", "ok")) == 1
+
+    # 旧 access：ver 变化 → 401；旧 refresh：已撤销 → 重放语义 401 且全员撤销
+    stale = client.get("/api/v1/overview", headers=old_headers)
+    assert stale.status_code == 401
+    assert stale.json()["error"]["code"] == "AUTH_TOKEN_INVALID"
+    replay = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": data["refresh_token"]}
+    )
+    assert replay.status_code == 401
+    assert replay.json()["error"]["code"] == "AUTH_REFRESH_REPLAY"
+
+    # 新密码重登：首登标记已清，业务 API 直接放行
+    relogin = _login(client, password=NEW_PASSWORD)
+    assert relogin.status_code == 200
+    assert relogin.json()["data"]["user"]["must_change_password"] is False
+    new_headers = {"Authorization": f"Bearer {relogin.json()['data']['access_token']}"}
+    assert client.get("/api/v1/overview", headers=new_headers).status_code == 200
+
+
+def test_change_password_wrong_old_rejected(auth_env, client):
+    """旧密码错 → 401 + 审计 denied；哈希与首登标记原样保留。"""
+    uid = _create_user(must_change_password=True)
+    data = _login(client).json()["data"]
+    resp = client.post(
+        "/api/v1/auth/change-password",
+        json={"old_password": "not-the-password", "new_password": NEW_PASSWORD},
+        headers={"Authorization": f"Bearer {data['access_token']}"},
+    )
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "AUTH_INVALID_CREDENTIALS"
+
+    with session_scope() as session:
+        user = session.get(User, uid)
+        assert security.verify_password(PASSWORD, user.password_hash)
+        assert user.must_change_password is True
+    denied = _audits("auth.change_password", "denied")
+    assert len(denied) == 1 and denied[0].actor_id == uid
+    assert _token_rows()[0].revoked_at is None  # 失败不动会话
+
+
+def test_change_password_weak_rejected(auth_env, client):
+    """弱密码 422：过短 / 与用户名相同；哈希与会话零变化。"""
+    _create_user(username="abcdefghij", must_change_password=True)
+    data = _login(client, username="abcdefghij").json()["data"]
+    headers = {"Authorization": f"Bearer {data['access_token']}"}
+
+    short = client.post(
+        "/api/v1/auth/change-password",
+        json={"old_password": PASSWORD, "new_password": "short"},
+        headers=headers,
+    )
+    assert short.status_code == 422
+    assert short.json()["error"]["code"] == "AUTH_WEAK_PASSWORD"
+
+    same = client.post(
+        "/api/v1/auth/change-password",
+        json={"old_password": PASSWORD, "new_password": "abcdefghij"},
+        headers=headers,
+    )
+    assert same.status_code == 422
+    assert same.json()["error"]["code"] == "AUTH_WEAK_PASSWORD"
+    assert _token_rows()[0].revoked_at is None
+
+
+def test_change_password_requires_bearer(auth_env, client):
+    """无 Bearer → 401（authenticate 拦在路由体之前，不存在匿名改密）。"""
+    resp = client.post(
+        "/api/v1/auth/change-password",
+        json={"old_password": PASSWORD, "new_password": NEW_PASSWORD},
+    )
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "AUTH_TOKEN_INVALID"

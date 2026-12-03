@@ -118,3 +118,20 @@ def owner_id(db):
     from app.core.deps import get_current_user_id
 
     return get_current_user_id()
+
+
+@pytest.fixture
+def auth_env(monkeypatch, db_file):
+    """切到真实登录形态（M4a）：test_auth / test_permissions 共用。
+
+    依赖 db_file 保证开关在应用读配置之前落位；teardown 再清一次缓存，
+    让 monkeypatch 恢复的环境变量（AUTH_ENABLED 默认 false）对下一个用例生效。
+    """
+    monkeypatch.setenv("AUTH_ENABLED", "true")
+    monkeypatch.setenv("JWT_SECRET", "test-secret-for-auth-tests")
+
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()

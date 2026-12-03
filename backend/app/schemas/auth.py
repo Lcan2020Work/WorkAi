@@ -20,6 +20,19 @@ class LogoutRequest(RefreshRequest):
     """登出只凭 refresh token——access 过期后也必须能退得出去。"""
 
 
+class ChangePasswordRequest(BaseModel):
+    """改密：旧密码确认身份 + 新密码（长度/与用户名相同的细则在 service 层校验，
+    那里才是 pwd_min_len 配置真源的消费点）。"""
+
+    old_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=1, max_length=128)
+
+
+class ChangePasswordResult(BaseModel):
+    changed: bool = True
+    relogin_required: bool = True
+
+
 class AuthUserInfo(BaseModel):
     id: int
     username: str
