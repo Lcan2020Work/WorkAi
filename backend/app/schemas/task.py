@@ -82,6 +82,10 @@ class TaskOut(BaseModel):
     spent_min: int = 0
     is_key: bool = False
     sort_order: int = 0
+    # `serialize()` 一直在输出这一列，但模型里没有它 → FastAPI 按 response_model
+    # 静默过滤掉，打完标回不到前端（M1 成果卡的写链路必需，2026-12-03 补）。
+    # 同类缺失还有 started_at / ended_at，那个要改前端类型，不本轮动。
+    outcome_flags: Optional[dict] = None
     tags: List[str] = Field(default_factory=list)
     subtasks: List[SubtaskOut] = Field(default_factory=list)
     completed_at: Optional[datetime] = None
