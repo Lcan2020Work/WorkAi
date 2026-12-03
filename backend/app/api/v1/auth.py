@@ -1,7 +1,9 @@
 """登录 / 刷新 / 登出（M4a，权限矩阵 §2.1 / §2.2）。
 
-三条路由的边界：
-- `auth_enabled=false` 时统一 403（AUTH_DISABLED）——单机形态没有可登录的账号，
+本组路由的边界：
+- `GET /auth/mode` 是唯一**公开且不受开关拦截**的探测端点（前端守卫据此区分
+  单机形态与登录形态，只返回布尔值）；
+- `auth_enabled=false` 时登录/刷新/改密/登出统一 403（AUTH_DISABLED）——单机形态没有可登录的账号，
   开关就是唯一判据（§2.1「false 保持 local 单机形态；true 启用 /auth 全套」）；
 - 本组路由**不经过** Bearer 鉴权（登录前无凭据；refresh/logout 凭 refresh token
   自证身份，access 过期后也必须退得出去）；
@@ -13,6 +15,7 @@ from app.core.config import get_settings
 from app.core.deps import authenticate, get_current_user
 from app.core.errors import AppError, ErrorCode
 from app.schemas.auth import (
+    AuthModeOut,
     ChangePasswordRequest,
     ChangePasswordResult,
     LoginRequest,
@@ -34,6 +37,16 @@ def require_auth_enabled() -> None:
             code=ErrorCode.AUTH_DISABLED,
             http_status=403,
         )
+
+
+@router.get("/mode", response_model=ApiResponse[AuthModeOut])
+def auth_mode():
+    """公开探测登录开关（M4a 前端对接）：**不挂** require_auth_enabled。
+
+    单机形态下前端必须能直接得知「没有登录这回事」，而不是收到 403 再猜；
+    本端点只返回布尔开关，不泄露任何账号信息。
+    """
+    return {"data": {"auth_enabled": get_settings().auth_enabled}, "meta": None}
 
 
 @router.post(

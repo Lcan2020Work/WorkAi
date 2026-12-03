@@ -4,6 +4,12 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 
+class AuthModeOut(BaseModel):
+    """登录开关公开探测（前端守卫唯一判据）：只暴露布尔值，不泄露账号信息。"""
+
+    auth_enabled: bool
+
+
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64, description="登录用户名（users.username）")
     password: str = Field(min_length=1, max_length=128, description="明文密码，仅用于本次校验")

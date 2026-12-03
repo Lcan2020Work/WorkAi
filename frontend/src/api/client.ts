@@ -1,10 +1,15 @@
 import axios from 'axios'
 import type { InternalAxiosRequestConfig } from 'axios'
 
+import { clearSession, getAccessToken, loadSession, readCachedMode, saveSession } from './authSession'
+import { toSession } from '@/types/auth'
+
 declare module 'axios' {
   export interface AxiosRequestConfig {
     /** 同步自身的请求不进离线队列，避免「把同步请求排队再触发同步」的自指循环。 */
     __noQueue?: boolean
+    /** 401 刷新后重放的原请求标记：只重放一次，杜绝「刷新→重放→再 401」的死循环。 */
+    __retried?: boolean
   }
 }
 
@@ -51,8 +56,59 @@ export function setDeviceId(id: string): void {
   deviceId = id
 }
 
+/** 401 单飞刷新：并发请求同时 401 时只换一次令牌，其余等同一个 Promise 后重放。 */
+let rotateInFlight: Promise<boolean> | null = null
+
+async function rotateSession(): Promise<boolean> {
+  if (rotateInFlight) return rotateInFlight
+  const refreshToken = loadSession()?.refreshToken
+  if (!refreshToken) return false
+  rotateInFlight = (async () => {
+    try {
+      // 动态 import：api/auth 静态依赖本模块，静态反向引用会形成循环依赖
+      const { refreshTokens } = await import('@/api/auth')
+      saveSession(toSession(await refreshTokens(refreshToken)))
+      return true
+    } catch {
+      return false
+    } finally {
+      rotateInFlight = null
+    }
+  })()
+  return rotateInFlight
+}
+
+/** 凭据失效回登录页并记住来源；路由未就绪（极早期请求）时静默，守卫会兜底。 */
+async function redirectToLogin(): Promise<void> {
+  try {
+    const { default: router } = await import('@/router')
+    const current = router.currentRoute.value
+    if (current.path === '/login') return
+    await router.replace({ path: '/login', query: { redirect: current.fullPath } })
+  } catch {
+    /* 路由尚未安装 */
+  }
+}
+
+/** 首登未改密：跳改密页（M-15 前端出口）。 */
+async function redirectToChangePassword(): Promise<void> {
+  try {
+    const { default: router } = await import('@/router')
+    if (router.currentRoute.value.path === '/change-password') return
+    await router.replace('/change-password')
+  } catch {
+    /* 同上 */
+  }
+}
+
+/** 匿名凭据端点不挂 Bearer；`/auth/change-password` **不在**此列——它靠 Bearer 识别身份。 */
+const ANONYMOUS_AUTH = new Set(['/auth/login', '/auth/refresh', '/auth/logout', '/auth/mode'])
+
 client.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   if (deviceId) config.headers.set('X-Device-Id', deviceId)
+  const url = String(config.url ?? '').split('?')[0]
+  const token = getAccessToken()
+  if (token && !ANONYMOUS_AUTH.has(url)) config.headers.set('Authorization', `Bearer ${token}`)
   return config
 })
 
@@ -64,8 +120,29 @@ client.interceptors.response.use(
   async (error) => {
     const down = isBackendDown(error)
     markBackend(!down)
-    // 新接口给 error.code，旧接口给 detail；优先展示服务端原因，别让离线提示盖住真实错误
+    const status = error?.response?.status
     const data = error?.response?.data
+    const method = String(error.config?.method ?? '').toLowerCase()
+    const url = String(error.config?.url ?? '')
+
+    // 401（凭据过期 / 被撤销）：业务请求先单飞刷新并重放一次；/auth/* 自身不重试。
+    if (status === 401 && !url.startsWith('/auth/') && !error.config?.__retried) {
+      const rotated = await rotateSession()
+      if (rotated) {
+        error.config.__retried = true
+        return client.request(error.config)
+      }
+      // 刷新失败：只清本地会话；后端在线才踢回登录页——离线时放行保住本地优先（需求 13）
+      clearSession()
+      if (!down && readCachedMode() !== false) void redirectToLogin()
+    }
+
+    // 首登未改密：403 AUTH_PASSWORD_CHANGE_REQUIRED → 引导改密（M-15 前端出口）
+    if (status === 403 && data?.error?.code === 'AUTH_PASSWORD_CHANGE_REQUIRED') {
+      void redirectToChangePassword()
+    }
+
+    // 新接口给 error.code，旧接口给 detail；优先展示服务端原因，别让离线提示盖住真实错误
     const serverMsg = typeof data?.detail === 'string' ? data.detail : data?.error?.message
     error.message = down
       ? '后端未连接：当前离线模式，数据保留在本机'
@@ -73,8 +150,6 @@ client.interceptors.response.use(
         ? serverMsg
         : (error.message ?? '网络请求失败')
 
-    const method = String(error.config?.method ?? '').toLowerCase()
-    const url = String(error.config?.url ?? '')
     if (
       down &&
       MUTATIONS.has(method) &&

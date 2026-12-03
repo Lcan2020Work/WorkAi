@@ -79,6 +79,20 @@ def test_auth_disabled_business_api_unaffected(client):
     assert resp.status_code == 200
 
 
+def test_auth_mode_endpoint_default_off(client):
+    """M4a 前端对接：公开探测端点——单机形态返回 false，且不因开关关闭而 403。"""
+    resp = client.get("/api/v1/auth/mode")
+    assert resp.status_code == 200
+    assert resp.json()["data"] == {"auth_enabled": False}
+
+
+def test_auth_mode_endpoint_enabled(auth_env, client):
+    """开关打开后探测端点返回 true（前端守卫的唯一判据）。"""
+    resp = client.get("/api/v1/auth/mode")
+    assert resp.status_code == 200
+    assert resp.json()["data"] == {"auth_enabled": True}
+
+
 def test_login_success_issues_tokens(auth_env, client):
     uid = _create_user()
     resp = _login(client)

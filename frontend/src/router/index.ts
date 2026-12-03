@@ -3,6 +3,7 @@ import type { RouteRecordRaw } from 'vue-router'
 
 import { NAV_SECTIONS } from '@/config/nav'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
+import { useAuthStore } from '@/stores/auth'
 
 /** 已有真实视图的路径；其余导航项自动挂占位页（菜单不断链，也不假装能用）。 */
 const READY_VIEWS: Record<string, RouteRecordRaw['component']> = {
@@ -48,12 +49,52 @@ function navRoutes(): RouteRecordRaw[] {
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    // 登录 / 改密不进工作台布局：未登录时连侧栏信息都不应展示
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('@/views/LoginView.vue'),
+      meta: { title: '登录' },
+    },
+    {
+      path: '/change-password',
+      name: 'change-password',
+      component: () => import('@/views/ChangePasswordView.vue'),
+      meta: { title: '修改密码' },
+    },
     {
       path: '/',
       component: DefaultLayout,
       children: [...LEGACY_REDIRECTS, ...navRoutes()],
     },
   ],
+})
+
+/**
+ * 登录守卫（M4a 前端对接）：只有明确 `auth_enabled=true` 才启用鉴权。
+ *
+ * - unknown（后端离线 / 尚未探测）：放行单机形态——离线优先是需求 13 硬约束，
+ *   绝不能因为探测不到开关就把用户锁在登录页；
+ * - 无会话：除登录页外一律回 /login 并记住来源（?redirect=）；
+ * - must_change_password：除改密页外一律先去改密（M-15）；
+ * - 已有会话访问 /login：按状态回工作台或改密页。
+ */
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+  await auth.ensureModeLoaded()
+  if (!auth.modeOn) return true
+
+  if (to.path === '/login') {
+    if (!auth.isAuthed) return true
+    return auth.mustChangePassword ? '/change-password' : '/overview'
+  }
+  if (!auth.isAuthed) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
+  if (auth.mustChangePassword && to.path !== '/change-password') {
+    return '/change-password'
+  }
+  return true
 })
 
 router.afterEach((to) => {
