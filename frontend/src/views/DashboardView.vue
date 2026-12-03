@@ -37,7 +37,7 @@ import {
   modalLeave,
   setFxTier,
 } from '@/utils/motion'
-import { cycleVolume, getVolumeLevel, playSound, SOUND_EVENT } from '@/utils/sound'
+import { cycleVolume, getVolumeLevel, playSound, SOUND_EVENT, volumeLabel, volumeToast } from '@/utils/sound'
 
 const {
   todayLogs,
@@ -116,9 +116,9 @@ const sysSegments = computed<HudSegment[]>(() => [
   { key: 'keys', label: 'KEYS·H', action: true, title: '键盘操控表（H / ?）' },
   {
     key: 'snd',
-    label: `SND·${soundLevel.value ? soundLevel.value : 'OFF'}`,
+    label: `SND·${volumeLabel(soundLevel.value)}`,
     action: true,
-    title: '音效音量档位循环（M，OFF→1→2→3）',
+    title: `音效音量 ${volumeLabel(soundLevel.value)} · 点击或按 M 循环（OFF→1→2→3）`,
   },
 ])
 
@@ -138,7 +138,7 @@ function onSysSelect(key: string) {
     openKeymap()
   } else if (key === 'snd') {
     const level = cycleVolume()
-    toast.push(level === 0 ? '音效已静音' : `音效音量 ${level}/3`, 'info')
+    toast.push(volumeToast(level), 'info')
     if (level > 0) playSound('toggle')
   }
 }

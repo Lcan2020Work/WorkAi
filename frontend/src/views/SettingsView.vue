@@ -149,11 +149,12 @@ function onFxChange(v: FxTierSetting) {
 /* 十一轮：驾驶舱音效——音量四档 + 音高/音色微调（与 M 键 / SND 灯段同源） */
 const soundLevel = ref(String(getVolumeLevel()))
 const tuning = ref(getSoundTuning())
+/* 档位标签与 M 键 toast / SND 灯段同口径（OFF / 1⁄3 / 2⁄3 / 3⁄3） */
 const soundLevelOptions: { value: string; label: string }[] = [
-  { value: '0', label: '静音' },
-  { value: '1', label: '1 档' },
-  { value: '2', label: '2 档' },
-  { value: '3', label: '3 档' },
+  { value: '0', label: 'OFF' },
+  { value: '1', label: '1/3' },
+  { value: '2', label: '2/3' },
+  { value: '3', label: '3/3' },
 ]
 const pitchOptions: { value: string; label: string }[] = [
   { value: '-1', label: '低沉' },
@@ -315,8 +316,8 @@ async function onRun() {
     <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 3">
       <h3 class="mt-0 text-base font-semibold">驾驶舱音效</h3>
       <p class="settings-desc">
-        仅驾驶舱模式生效。音量四档与总览 SND 灯段 / M 键同源；音高与音色即时生效，
-        失败 / 冲突告警联动双脉冲音。
+        仅驾驶舱模式生效。音量四档（OFF → 1/3 → 2/3 → 3/3）与 M 键 / 总览 SND 灯段同源；
+        音高与音色即时生效，失败 / 冲突告警联动双脉冲音。
       </p>
       <div class="flex flex-col gap-4">
         <div>

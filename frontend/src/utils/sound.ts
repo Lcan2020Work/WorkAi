@@ -75,6 +75,16 @@ export function cycleVolume(): VolumeLevel {
   return next
 }
 
+/** 三入口统一档位文案（M 键 toast / SND 灯段 / 设置中心同源）：OFF、1/3、2/3、3/3。 */
+export function volumeLabel(level: VolumeLevel): string {
+  return level === 0 ? 'OFF' : `${level}/3`
+}
+
+/** 三入口统一档位提示语（静音特判，其余与 volumeLabel 同口径）。 */
+export function volumeToast(level: VolumeLevel): string {
+  return level === 0 ? '音效已静音 · M' : `音效音量 ${volumeLabel(level)} · M`
+}
+
 export function setSoundTuning(patch: Partial<SoundTuning>) {
   const tuning = { ...getSoundTuning(), ...patch }
   localStorage.setItem(TUNE_KEY, JSON.stringify(tuning))
