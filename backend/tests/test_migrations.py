@@ -55,7 +55,7 @@ def test_clean_db_chain_is_repeatable(alembic_cfg, db_file):
     for _ in range(2):
         command.upgrade(alembic_cfg, HEAD)
         tables = _tables(db_file)
-        assert {"tasks", "projects", "change_log", "sync_conflicts"} <= tables
+        assert {"tasks", "projects", "change_log", "sync_conflicts", "refresh_tokens"} <= tables
         assert INDEX in _indexes(db_file, "projects"), (
             "唯一索引没跟上：0001 走 create_all 会带，走 0003 要补，两条路都得有"
         )
@@ -368,3 +368,58 @@ def test_0005_on_empty_db_is_noop(alembic_cfg, db_file):
     assert audited == 0
     assert n == 0
     assert AUDIT5_LOG not in _tables(db_file), "空库不该建旧表审计表"
+
+
+# ---------------- 0006：refresh_tokens + users 登录安全三列（M4a） ----------------
+
+BEFORE_0006 = "0005_timer_utc_cleansing"
+LOGIN_COLUMNS = {"must_change_password", "failed_count", "locked_until"}
+TOKEN_COLUMNS = {"id", "user_id", "token_hash", "issued_at", "expires_at",
+                 "revoked_at", "device_name", "created_at", "updated_at"}
+
+
+def test_0006_adds_refresh_tokens_and_login_columns(alembic_cfg, db_file):
+    """旧库补结构：新列带默认值；refresh_tokens 列/索引齐备且 hash 唯一。"""
+    command.upgrade(alembic_cfg, BEFORE_0006)
+    with sqlite3.connect(db_file) as conn:
+        conn.execute(
+            "INSERT INTO users (username, display_name, role, created_at, updated_at)"
+            " VALUES ('u1', 'U1', 'member', '2026-12-02 00:00:00', '2026-12-02 00:00:00')"
+        )
+        conn.commit()
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    with sqlite3.connect(db_file) as conn:
+        user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+        defaults = conn.execute(
+            "SELECT must_change_password, failed_count, locked_until"
+            " FROM users WHERE username = 'u1'").fetchone()
+        token_cols = {r[1] for r in conn.execute("PRAGMA table_info(refresh_tokens)")}
+        indexes = _indexes(db_file, "refresh_tokens")
+        inserted = conn.execute(
+            "INSERT INTO refresh_tokens (user_id, token_hash, issued_at, expires_at)"
+            " VALUES (1, 'dup-hash', '2026-12-02 00:00:00', '2026-12-16 00:00:00')"
+        ).lastrowid
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO refresh_tokens (user_id, token_hash, issued_at, expires_at)"
+                " VALUES (1, 'dup-hash', '2026-12-02 00:00:00', '2026-12-16 00:00:00')"
+            )
+        conn.rollback()
+
+    assert LOGIN_COLUMNS <= user_cols
+    assert defaults == (0, 0, None), f"新列默认值不对：{defaults}"
+    assert TOKEN_COLUMNS <= token_cols
+    assert "ix_refresh_tokens_user_id" in indexes
+    assert isinstance(inserted, int) and inserted > 0
+
+
+def test_0006_downgrade_drops_columns_and_table(alembic_cfg, db_file):
+    """降级三列与表全部消失（原生 DROP COLUMN，不走 batch 重建）。"""
+    command.upgrade(alembic_cfg, HEAD)
+    command.downgrade(alembic_cfg, BEFORE_0006)
+    with sqlite3.connect(db_file) as conn:
+        user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+    assert not (LOGIN_COLUMNS & user_cols), "users 登录列没删干净"
+    assert "refresh_tokens" not in _tables(db_file)

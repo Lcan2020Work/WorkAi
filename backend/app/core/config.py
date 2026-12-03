@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     backup_keep_daily: int = 14
 
     # ---------- 安全 ----------
+    # 登录总开关（M4a，权限矩阵 §2.1）：false = 单机 local 形态；true = 启用 JWT 登录全套。
+    auth_enabled: bool = False
     jwt_secret: str = ""  # M4 启用真实登录时必填
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     # 桌面精灵（Electron file:// → origin 为 null）与 Capacitor APP（https://localhost）直连放行

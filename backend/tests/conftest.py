@@ -16,7 +16,7 @@
 需要重置的进程态一共四处（少重置一个就会出现「上一个用例的数据还在」的假绿）：
   - `app.db.engine._engine` / `_session_factory`（模块级单例，绑着旧文件的连接池）
   - `app.core.config.get_settings`（`@lru_cache`）
-  - `app.core.deps._local_user_id`（`@lru_cache(maxsize=1)`，见 TD-11）
+  - `app.core.deps` 的身份上下文（ContextVar；`_local_user_id` 的 lru_cache 已按 TD-11 移除）
   - `app.services.template_runner._last_materialized`（TD-28 的当日桩，不清会让下一个
     用例的启动钩子直接跳过物化，看着像「功能坏了」其实是测试脏了）
 """
@@ -51,7 +51,7 @@ def _reset_process_state() -> None:
     if stale_engine is not None:
         stale_engine.dispose()          # 不 dispose 会留着旧文件的连接（Windows 上文件删不掉）
     config_mod.get_settings.cache_clear()
-    deps_mod._local_user_id.cache_clear()
+    deps_mod.clear_current_user()  # M4a：身份上下文；TD-11 后不再有 lru_cache 可清
     template_runner.reset_state()
 
 

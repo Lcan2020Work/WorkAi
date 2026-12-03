@@ -1,6 +1,6 @@
 """模型注册出口：import 本包即获得 Base 与全部表（create_all / alembic 依赖此处）。"""
 from app.db.models.base import Base, Baseline, apply_patch, now_utc
-from app.db.models.auth import AuditLog, DATA_SCOPE, Group, GroupMember, Role, User, Visibility
+from app.db.models.auth import AuditLog, DATA_SCOPE, Group, GroupMember, RefreshToken, Role, User, Visibility
 from app.db.models.sync import ChangeLog, Notification, SyncConflict, SyncDevice
 from app.db.models.work import (
     API_SUBTASK_ORDER_BASE,
@@ -30,6 +30,7 @@ __all__ = [
     "Visibility",
     "DATA_SCOPE",
     "AuditLog",
+    "RefreshToken",
     "Project",
     "Task",
     "Subtask",

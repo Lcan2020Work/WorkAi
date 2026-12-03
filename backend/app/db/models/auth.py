@@ -64,6 +64,12 @@ class User(Base, TimestampMixin):
     # 本地单用户占位账号：M0/M1 阶段数据都归属它，M4 换真实登录
     is_virtual: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    # 登录安全（M4a，0006）：首登强制改密 / 连续失败计数 / 锁定截止（UTC naive）
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime)
 
 
 class Group(Base, TimestampMixin):
@@ -87,6 +93,25 @@ class GroupMember(Base, TimestampMixin):
     role_in_group: Mapped[str] = mapped_column(
         String(24), default=Role.MEMBER.value, server_default=text("'member'")
     )
+
+
+class RefreshToken(Base, TimestampMixin):
+    """refresh 令牌（M4a，0006）：只存 sha256，轮换 + 撤销见权限矩阵 §2.1。
+
+    登出撤销当前行（revoked_at）；重放检测命中后撤销该用户全部未撤销行。
+    """
+
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    device_name: Mapped[Optional[str]] = mapped_column(String(120))
 
 
 class AuditLog(Base, TimestampMixin):
