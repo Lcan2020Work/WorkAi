@@ -1460,6 +1460,11 @@ html[data-mode='cockpit'] .glass-3:hover::after {
   font-family: var(--font-mono);
 }
 
+/* 焦点移入对话框（tabindex=-1）不显示描边，键盘操控态由芯片/行光标表达 */
+.alertlog-box:focus {
+  outline: none;
+}
+
 .alertlog-head {
   display: flex;
   align-items: baseline;

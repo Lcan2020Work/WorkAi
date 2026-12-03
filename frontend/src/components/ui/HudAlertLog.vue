@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import type { AlertHistoryEntry } from '@/stores/alerts'
 import { playSound } from '@/utils/sound'
@@ -20,6 +20,8 @@ const filter = ref('all')
 /** 键盘光标：chipCursor 0 = ALL、1..n = 固定序类型芯片；rowCursor 为筛选结果内的行下标 */
 const chipCursor = ref(0)
 const rowCursor = ref(0)
+/** 对话框根节点：打开时移入焦点，使 Enter 直接走回放分支（而非触发按钮的原生 click） */
+const boxEl = ref<HTMLElement | null>(null)
 let timer: number | undefined
 
 /** 类型 key → HUD 短标签（未知类型回落大写 key，未来新增告警源无需改面板） */
@@ -108,8 +110,16 @@ function onClear() {
   emit('clear')
 }
 
+/** 输入态守卫：叠加的命令面板等输入框内的按键直接放行，避免双触发 */
+function isTyping(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null
+  if (!el) return false
+  return /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName ?? '') || el.isContentEditable
+}
+
 function onKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return
+  if (isTyping(e.target)) return
   if (e.key === 'Escape') {
     emit('close')
     return
@@ -125,12 +135,16 @@ function onKey(e: KeyboardEvent) {
     const d = e.key === 'ArrowDown' ? 1 : -1
     rowCursor.value = Math.min(len - 1, Math.max(0, rowCursor.value + d))
     e.preventDefault()
+    // 光标移出视口时跟随滚动（列表可滚动，长列表下键盘选择不丢视线）
+    void nextTick(() => {
+      document.querySelectorAll('.alertlog-row')[rowCursor.value]?.scrollIntoView({ block: 'nearest' })
+    })
     return
   }
   if (e.key === 'Enter') {
     const t = e.target as HTMLElement | null
-    // 行回放 / 清空按钮保留原生 Enter 语义
-    if (t?.closest('.alertlog-replay, .alertlog-clear')) return
+    // 交互元素（芯片/回放/清空等按钮）保留原生 Enter 语义，避免吞掉筛选切换
+    if (t?.closest('button, a, [role="button"]')) return
     if (filtered.value.length) {
       const i = Math.min(rowCursor.value, filtered.value.length - 1)
       onRowReplay(filtered.value[i], i)
@@ -139,7 +153,11 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKey))
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  // 焦点移入对话框：打开即 Enter 直接回放，不依赖触发按钮的焦点位置
+  boxEl.value?.focus({ preventScroll: true })
+})
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   window.clearTimeout(timer)
@@ -148,7 +166,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="alertlog-mask" @click.self="emit('close')">
-    <div class="alertlog-box" role="dialog" aria-label="告警历史回放">
+    <div ref="boxEl" class="alertlog-box" role="dialog" aria-label="告警历史回放" tabindex="-1">
       <header class="alertlog-head">
         <span class="alertlog-title">ALERT·LOG</span>
         <span class="alertlog-sub">MASTER·CAUTION 告警历史 · ←/→ 筛选 · ↑/↓ 选择 · Enter 回放 · ESC 关闭</span>
