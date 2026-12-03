@@ -1,10 +1,12 @@
-"""五角色权限矩阵用例（M4a 第 2 步建骨架，第 3 步点亮 M-02~M-05 / M-07）。
+"""五角色权限矩阵用例（M4a 第 2 步建骨架，第 3/4 步逐步点亮）。
 
-真跑：M-01、M-02、M-03、M-04、M-05、M-07、M-12（查询层 DATA_SCOPE 过滤已落地）。
+真跑：M-01、M-02、M-03、M-04、M-05、M-07、M-08、M-09、M-12、M-16（查询层
+DATA_SCOPE 过滤 + 管理路由 / 角色范围 / local 接管均已落地）。
 M-13/14/15 的真用例在 `tests/test_auth.py`（避免双写），本文件 skip 占位。
 M-06 依赖复盘模块（reviews 表/接口，属 M3 上下文，当前仓库未落地）——保留 skip，
 落地后再实现「private 正文仅作者可读、事实字段仍可见」。
-M-08~M-11 / M-16 依赖管理路由 / 危险操作 / 接管动作，保留 skip 待后续步骤。
+M-10（备份/恢复）与 M-11（db:reset 危险区）属 M4b 数据管理页 / super_admin
+危险区，保留 skip 待 M4b 实现。
 
 审计口径（§5.1 尾注）：每条用例同时断言 `audit_logs(action, result, actor_id)`——
 「越权必被拒 + 审计」是 M4 验收原文，缺审计即失败。
@@ -326,27 +328,137 @@ def test_m07_leader_assigns_task_in_group_only(auth_env, client):
     assert as_admin.json()["error"]["code"] == "ACL_DENIED"
 
 
-@pytest.mark.skip(
-    reason="依赖 /admin/users 创建 / 重置密码 / 停用路由（M4a 第 3 步）"
-)
 def test_m08_admin_manages_accounts(auth_env, client):
-    """M-08：admin 创建五类账号、重置密码、停用 → 200；停用后登录 401。"""
+    """M-08：admin 建三类账号 + 超管补齐五类；重置密码、停用 → 200，停用后登录 401。"""
+    _create_user(username="m08_actor", role="admin")
+    headers = _bearer(_login(client, "m08_actor").json()["data"]["access_token"])
+
+    # admin 仅限三类（§五「✅限三类」）：member / leader / boss
+    created = {}
+    for role in ("member", "leader", "boss"):
+        resp = client.post(
+            "/api/v1/admin/users",
+            json={"username": f"m08_{role}", "role": role, "display_name": f"M08 {role}"},
+            headers=headers,
+        )
+        assert resp.status_code == 201, role
+        body = resp.json()["data"]
+        assert body["user"]["role"] == role
+        assert body["user"]["must_change_password"] is True  # 首登强制改密（M-15）
+        created[role] = body
+
+    # admin / super_admin 两类由超管创建，补齐五类账号
+    _create_user(username="m08_root", role="super_admin")
+    root_headers = _bearer(_login(client, "m08_root").json()["data"]["access_token"])
+    for role in ("admin", "super_admin"):
+        resp = client.post(
+            "/api/v1/admin/users",
+            json={"username": f"m08_{role}", "role": role},
+            headers=root_headers,
+        )
+        assert resp.status_code == 201, role
+
+    assert len(_audits(action="user.create", result="ok")) == 5  # 五类齐 + 审计
+
+    member = created["member"]
+    member_id = member["user"]["id"]
+    initial_password = member["initial_password"]
+
+    # 初始口令可登录（must_change_password 只拦业务 API）
+    first_login = _login(client, "m08_member", initial_password)
+    assert first_login.status_code == 200
+    assert first_login.json()["data"]["user"]["must_change_password"] is True
+
+    # 重置密码：旧口令 401、新口令 200，既有会话被撤销
+    reset = client.post(
+        f"/api/v1/admin/users/{member_id}/reset-password", headers=headers
+    )
+    assert reset.status_code == 200
+    new_password = reset.json()["data"]["initial_password"]
+    assert new_password != initial_password
+    assert reset.json()["data"]["revoked_sessions"] >= 1
+    assert _login(client, "m08_member", initial_password).status_code == 401
+    assert _login(client, "m08_member", new_password).status_code == 200
+
+    # 停用：登录 401 + AUTH_ACCOUNT_INACTIVE
+    deactivated = client.post(
+        f"/api/v1/admin/users/{member_id}/deactivate", headers=headers
+    )
+    assert deactivated.status_code == 200
+    blocked = _login(client, "m08_member", new_password)
+    assert blocked.status_code == 401
+    assert blocked.json()["error"]["code"] == "AUTH_ACCOUNT_INACTIVE"
+
+    # 审计三件套（§5.1 尾注）
+    assert _audits(action="user.reset_password", result="ok")
+    assert _audits(action="user.deactivate", result="ok")
 
 
-@pytest.mark.skip(
-    reason="依赖 role:assign 范围校验（admin 仅 member/leader/boss，M4a 第 3 步）"
-)
 def test_m09_admin_cannot_grant_admin_role(auth_env, client):
-    """M-09：admin 分配 role=admin / super_admin → 403 + 审计（防提权）。"""
+    """M-09：admin 分配 role=admin / super_admin → 403 + denied 审计；超管对照 200。"""
+    admin_id = _create_user(username="m09_admin", role="admin")
+    member_id = _create_user(username="m09_member", role="member")
+    headers = _bearer(_login(client, "m09_admin").json()["data"]["access_token"])
+
+    # 建号时提权：两个管理员角色均 403 + ACL_DENIED，且用户不落库
+    for role in ("admin", "super_admin"):
+        resp = client.post(
+            "/api/v1/admin/users",
+            json={"username": f"m09_escalate_{role}", "role": role},
+            headers=headers,
+        )
+        assert resp.status_code == 403, role
+        assert resp.json()["error"]["code"] == "ACL_DENIED"
+
+    denied = _audits(result="denied", action="role:assign(all)")
+    assert {a.target_id for a in denied} == {"admin", "super_admin"}
+    assert all(a.actor_id == admin_id for a in denied)
+    with session_scope() as session:
+        usernames = set(session.execute(select(User.username)).scalars())
+    assert "m09_escalate_admin" not in usernames
+    assert "m09_escalate_super_admin" not in usernames
+
+    # PATCH 改角色同理：member → admin 被拒，库内角色不变
+    patched = client.patch(
+        f"/api/v1/admin/users/{member_id}/role",
+        json={"role": "admin"},
+        headers=headers,
+    )
+    assert patched.status_code == 403
+    assert patched.json()["error"]["code"] == "ACL_DENIED"
+    with session_scope() as session:
+        assert session.get(User, member_id).role == "member"
+
+    # 条件②范围内放行：admin 可把 member 改为 leader
+    allowed = client.patch(
+        f"/api/v1/admin/users/{member_id}/role",
+        json={"role": "leader"},
+        headers=headers,
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()["data"]["user"]["role"] == "leader"
+
+    # super_admin 对照组：授予 admin 放行 + 成功审计
+    root_id = _create_user(username="m09_root", role="super_admin")
+    root_headers = _bearer(_login(client, "m09_root").json()["data"]["access_token"])
+    granted = client.patch(
+        f"/api/v1/admin/users/{member_id}/role",
+        json={"role": "admin"},
+        headers=root_headers,
+    )
+    assert granted.status_code == 200
+    assert granted.json()["data"]["user"]["role"] == "admin"
+    ok_audit = _audits(action="user.assign_role", result="ok")
+    assert any(a.actor_id == root_id and a.target_id == str(member_id) for a in ok_audit)
 
 
-@pytest.mark.skip(reason="依赖 /admin/backup 与恢复演练路由（M4a 第 3 步 / M4b）")
+@pytest.mark.skip(reason="依赖备份 / 恢复动作（数据管理页属 M4b）；行数一致 + backup.restore 审计届时实现")
 def test_m10_admin_backup_and_restore(auth_env, client):
     """M-10：admin 备份 → 恢复演练一次；行数一致；action='backup.restore' 留痕。"""
 
 
 @pytest.mark.skip(
-    reason="依赖 /admin/db/reset 二次确认与审计（M4a 第 3 步）；admin 调用恒 403"
+    reason="依赖 super_admin 危险区（属 M4b）：db:reset 需前置导出 + 二次确认；admin 调用届时恒 403"
 )
 def test_m11_super_admin_dangerous_ops_need_confirm(auth_env, client):
     """M-11：super_admin db:reset 不带二次确认 400 / 带确认 200 + action='db.reset'。"""
@@ -373,8 +485,60 @@ def test_m15_must_change_password_blocks_api(auth_env, client):
     """M-15：must_change_password=true 调业务 API → 403；改密后放行。"""
 
 
-@pytest.mark.skip(
-    reason="依赖 local 数据接管动作（M4a 第 3 步）；全业务表 owner 从 local→新 id 且行数不变"
-)
 def test_m16_takeover_local_data(auth_env, client):
-    """M-16：接管 local 数据 → 全业务表 owner 迁移、行数不变、审计含行数。"""
+    """M-16：接管 local 数据 → owner 迁移、行数不变、审计含行数；幂等可重跑。"""
+    root_id = _create_user(username="m16_root", role="super_admin")
+    local_id = _create_user(
+        username="local", role="super_admin", password=None, is_virtual=True
+    )
+    _make_task(local_id, "历史任务-1")
+    _make_task(local_id, "历史任务-2")
+    headers = _bearer(_login(client, "m16_root").json()["data"]["access_token"])
+
+    before = _row_counts()
+    resp = client.post("/api/v1/admin/adopt-local-data", headers=headers)
+    assert resp.status_code == 200
+    body = resp.json()["data"]
+    assert body["local_user_id"] == local_id
+    assert body["moved"] == 2
+    assert body["tables"]["tasks"] == 2
+
+    # 全业务表行数不变（只改 owner_id，不删不插）
+    after = _row_counts()
+    for table in BUSINESS_TABLES:
+        assert after[table] == before[table], f"接管后 {table} 行数被改动"
+    assert after["audit_logs"] == before["audit_logs"] + 1
+
+    with session_scope() as session:
+        migrated = session.execute(
+            select(Task).where(Task.owner_id == root_id)
+        ).scalars().all()
+        assert {task.title for task in migrated} == {"历史任务-1", "历史任务-2"}
+        assert (
+            session.execute(select(Task.id).where(Task.owner_id == local_id)).first()
+            is None
+        )
+        local = session.get(User, local_id)
+        assert local is not None and local.is_active is False  # 退役但保留行
+
+    audits = _audits(action="user.adopt_local", result="ok")
+    assert len(audits) == 1
+    assert audits[0].actor_id == root_id
+    assert "rows=2" in (audits[0].detail or "")  # §2.4：detail 记行数
+
+    # 幂等：重复接管 0 行（数据管理页可重复调用，不是一次性脚本）
+    again = client.post("/api/v1/admin/adopt-local-data", headers=headers)
+    assert again.status_code == 200
+    assert again.json()["data"]["moved"] == 0
+    assert len(_audits(action="user.adopt_local", result="ok")) == 2
+
+    # 仅超管可接管：admin → 403 + denied
+    admin_id = _create_user(username="m16_admin", role="admin")
+    admin_headers = _bearer(_login(client, "m16_admin").json()["data"]["access_token"])
+    forbidden = client.post("/api/v1/admin/adopt-local-data", headers=admin_headers)
+    assert forbidden.status_code == 403
+    assert forbidden.json()["error"]["code"] == "ACL_DENIED"
+    assert any(
+        a.actor_id == admin_id
+        for a in _audits(result="denied", action="user:adopt_local")
+    )

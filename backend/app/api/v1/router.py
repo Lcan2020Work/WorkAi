@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.v1 import (
+    admin,
     ai,
     auth,
     logs,
@@ -34,4 +35,5 @@ protected.include_router(ai.router)
 protected.include_router(templates.router)
 protected.include_router(workflow.router)
 protected.include_router(sync.router)
+protected.include_router(admin.router)  # M4a 第 4 步：用户管理 / 角色分配 / local 接管
 api_router.include_router(protected)

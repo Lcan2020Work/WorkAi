@@ -9,7 +9,9 @@
 - `has_permission` / `require`：权限点判定；拒绝 → denied 审计 + 403 `ACL_DENIED`；
 - `scope_owner_ids`：§2.2 数据范围算法（**唯一实现**，业务代码禁止自行展开）；
 - `ensure_assign_capability`：`task:assign(group)` 的资源级判定（M-07：只有 leader
-  能把任务写到组内成员名下，boss/admin/super_admin 也不行）。
+  能把任务写到组内成员名下，boss/admin/super_admin 也不行）；
+- `ensure_role_assignable`：`role:assign` 的范围判定（§四 条件②：admin 只能授予
+  member/leader/boss；admin/super_admin 需 `role:assign(all)`，仅 super_admin 持有）。
 
 红线（§2.2 原文）：业务代码禁止 `if role == "leader"` 分支——一律
 `require("<domain>:<action>")` + `scope_owner_ids()`。
@@ -67,7 +69,16 @@ _ADMIN = _MEMBER | _GROUP_READ | {
     "audit:read",
     "rule:manage",
 }
-_SUPER_ADMIN = _ADMIN | {"db:reset", "secret:rotate", "registration:toggle", "vm:provision"}
+_SUPER_ADMIN = _ADMIN | {
+    # 条件②的技术承载：普通 role:assign 只够授予 member/leader/boss；
+    # 授予 admin / super_admin 另需 role:assign(all)——五角色里只有超管持有。
+    "role:assign(all)",
+    "user:adopt_local",  # §2.4 local 历史数据接管的唯一执行者
+    "db:reset",
+    "secret:rotate",
+    "registration:toggle",
+    "vm:provision",
+}
 
 ROLE_PERMISSIONS = {
     Role.MEMBER.value: frozenset(_MEMBER),
@@ -165,6 +176,35 @@ def require(permission: str) -> Callable[..., User]:
         return user
 
     return dependency
+
+
+def ensure_role_assignable(actor: User, role: str) -> None:
+    """分配角色（§四 条件②，防提权）：两层判定，拒绝一律 denied 审计 + 403。
+
+    - 授予 member/leader/boss：需 `role:assign`（admin / super_admin）；
+    - 授予 admin/super_admin：另需 `role:assign(all)`（仅 super_admin）——
+      用权限点数据化条件②，业务代码不出现 `if actor.role == ...` 分支。
+    """
+    if not has_permission(actor, "role:assign"):
+        deny(
+            actor,
+            "role:assign",
+            target_type="role",
+            target_id=role,
+            message="无权分配角色",
+            detail=f"尝试授予角色 {role}",
+        )
+    if role in (Role.ADMIN.value, Role.SUPER_ADMIN.value) and not has_permission(
+        actor, "role:assign(all)"
+    ):
+        deny(
+            actor,
+            "role:assign(all)",
+            target_type="role",
+            target_id=role,
+            message="无权授予管理员角色",
+            detail="admin 仅能分配 member/leader/boss（条件②）",
+        )
 
 
 def ensure_assign_capability(actor: User, target_owner_id: int) -> None:
