@@ -7,7 +7,7 @@ from datetime import date as date_type
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, false, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.db.models import (
@@ -31,6 +31,9 @@ CREATABLE = {
 }
 # 可 patch 字段（不含 client_uuid 等只写字段）
 PATCHABLE = CREATABLE - {"client_uuid"}
+
+# 查询范围哨兵（M4a 第 3 步）：区分「没传该参数」与「明确传 None=不过滤」。
+_UNSET: Any = object()
 
 
 def _as_date(value: Any) -> Optional[date_type]:
@@ -65,8 +68,22 @@ class TaskRepository:
         self._session = session
 
     # ---------------- 读 ----------------
-    def _base(self, owner_id: Optional[int]):
-        return (
+    def _owner_predicates(
+        self, *, owner_id: Any = _UNSET, owner_ids: Any = _UNSET
+    ) -> List[Any]:
+        """归属谓词（M4a 第 3 步）：owner_id=精确匹配；owner_ids=None 不过滤（all），
+        空列表给恒假谓词（不返回任何行，绝不退化成不过滤）。"""
+        preds: List[Any] = []
+        if owner_id is not _UNSET:
+            preds.append(Task.owner_id == owner_id)
+        if owner_ids is not _UNSET:
+            if owner_ids is not None:
+                ids = [int(i) for i in owner_ids]
+                preds.append(Task.owner_id.in_(ids) if ids else false())
+        return preds
+
+    def _base_scoped(self, *, owner_id: Any = _UNSET, owner_ids: Any = _UNSET):
+        stmt = (
             select(Task)
             .options(
                 joinedload(Task.project),
@@ -74,11 +91,23 @@ class TaskRepository:
                 joinedload(Task.task_tags).joinedload(TaskTag.tag),
             )
             .where(Task.deleted_at.is_(None))
-            .where(Task.owner_id == owner_id)
         )
+        for pred in self._owner_predicates(owner_id=owner_id, owner_ids=owner_ids):
+            stmt = stmt.where(pred)
+        return stmt
+
+    def _base(self, owner_id: Optional[int]):
+        """M0–M3 单归属基座（get / get_by_client_uuid 沿用）；新查询走 _base_scoped。"""
+        return self._base_scoped(owner_id=owner_id)
 
     def get(self, task_id: int, owner_id: Optional[int]) -> Optional[Task]:
         stmt = self._base(owner_id).where(Task.id == task_id)
+        return self._session.execute(stmt).unique().scalar_one_or_none()
+
+    def get_any(self, task_id: int) -> Optional[Task]:
+        """不按归属人过滤的单条读取（M4a 第 3 步）：调用方必须先算好 scope 再自行
+        比对——「不存在(404) / 越权(403)」的区分发生在服务层，而不是靠 WHERE 掩盖。"""
+        stmt = self._base_scoped().where(Task.id == task_id)
         return self._session.execute(stmt).unique().scalar_one_or_none()
 
     def get_by_client_uuid(self, client_uuid: str, owner_id: Optional[int]) -> Optional[Task]:
@@ -94,7 +123,25 @@ class TaskRepository:
     def list_page(
         self,
         owner_id: Optional[int],
+        **filters: Any,
+    ) -> Tuple[List[Task], Optional[int], int]:
+        """单归属分页（M0–M3 调用口径不变）。"""
+        return self._list_page(owner_id=owner_id, **filters)
+
+    def list_page_scoped(
+        self,
+        owner_ids: Optional[Sequence[int]],
+        **filters: Any,
+    ) -> Tuple[List[Task], Optional[int], int]:
+        """按数据范围分页（M4a 第 3 步）：owner_ids=None 不过滤（all 范围），
+        列表=限定集合；空集合给恒假谓词（**绝不**退化成不过滤）。"""
+        return self._list_page(owner_ids=owner_ids, **filters)
+
+    def _list_page(
+        self,
         *,
+        owner_id: Any = _UNSET,
+        owner_ids: Any = _UNSET,
         status: Optional[str] = None,
         priority: Optional[str] = None,
         project_id: Optional[int] = None,
@@ -111,7 +158,10 @@ class TaskRepository:
     ) -> Tuple[List[Task], Optional[int], int]:
         # 谓词只拼一次，列表与 total 共用（TD-25）：两处各写一套迟早会长歪，
         # 而明细页「共 N 条」一旦与首屏卡片不一致，用户第一反应是数据错了。
-        where: List[Any] = [Task.deleted_at.is_(None), Task.owner_id == owner_id]
+        where: List[Any] = [
+            Task.deleted_at.is_(None),
+            *self._owner_predicates(owner_id=owner_id, owner_ids=owner_ids),
+        ]
         if status:
             where.append(Task.status == status)
         elif not include_note:
@@ -140,7 +190,7 @@ class TaskRepository:
             like = f"%{keyword}%"
             where.append(or_(Task.title.like(like), Task.detail.like(like)))
 
-        stmt = self._base(owner_id).where(*where)
+        stmt = self._base_scoped().where(*where)
         if cursor:
             # 游标只负责翻页，**不进 total**：否则翻到第二页「共 N 条」会缩水
             stmt = stmt.where(Task.id < cursor)  # 倒序游标：更小的 id 即下一页
