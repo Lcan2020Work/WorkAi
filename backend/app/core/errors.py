@@ -22,8 +22,18 @@ class ErrorCode:
     NOT_FOUND = "NOT_FOUND"
     CONFLICT = "CONFLICT"
     FORBIDDEN = "FORBIDDEN"
+    UNAUTHORIZED = "UNAUTHORIZED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
     DB_UNAVAILABLE = "DB_UNAVAILABLE"
+    # 鉴权细分（M4a，权限矩阵 §2.1）：前端据此决定「刷新令牌 / 重新登录 / 引导改密」
+    AUTH_DISABLED = "AUTH_DISABLED"
+    AUTH_INVALID_CREDENTIALS = "AUTH_INVALID_CREDENTIALS"
+    AUTH_ACCOUNT_LOCKED = "AUTH_ACCOUNT_LOCKED"
+    AUTH_ACCOUNT_INACTIVE = "AUTH_ACCOUNT_INACTIVE"
+    AUTH_TOKEN_INVALID = "AUTH_TOKEN_INVALID"
+    AUTH_TOKEN_EXPIRED = "AUTH_TOKEN_EXPIRED"
+    AUTH_REFRESH_REPLAY = "AUTH_REFRESH_REPLAY"
+    AUTH_PASSWORD_CHANGE_REQUIRED = "AUTH_PASSWORD_CHANGE_REQUIRED"
 
 
 class AppError(Exception):
@@ -65,6 +75,13 @@ class ConflictError(AppError):
 class ForbiddenError(AppError):
     code = ErrorCode.FORBIDDEN
     http_status = status.HTTP_403_FORBIDDEN
+
+
+class UnauthorizedError(AppError):
+    """401 基类（M4a）：具体场景传 code=ErrorCode.AUTH_* 细分。"""
+
+    code = ErrorCode.UNAUTHORIZED
+    http_status = status.HTTP_401_UNAUTHORIZED
 
 
 def _payload(exc: AppError) -> dict:

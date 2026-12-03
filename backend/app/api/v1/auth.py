@@ -1,0 +1,65 @@
+"""登录 / 刷新 / 登出（M4a，权限矩阵 §2.1 / §2.2）。
+
+三条路由的边界：
+- `auth_enabled=false` 时统一 403（AUTH_DISABLED）——单机形态没有可登录的账号，
+  开关就是唯一判据（§2.1「false 保持 local 单机形态；true 启用 /auth 全套」）；
+- 本组路由**不经过** Bearer 鉴权（登录前无凭据；refresh/logout 凭 refresh token
+  自证身份，access 过期后也必须退得出去）；
+- 响应统一 ApiResponse 包裹（ADR-012）；错误走 AppError → 结构化 error{}。
+"""
+from fastapi import APIRouter, Depends
+
+from app.core.config import get_settings
+from app.core.errors import AppError, ErrorCode
+from app.schemas.auth import LoginRequest, LogoutRequest, RefreshRequest, TokenPayload
+from app.schemas.common import ApiResponse
+from app.services import auth_service
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def require_auth_enabled() -> None:
+    """登录功能总开关守卫（三路由共用）。"""
+    if not get_settings().auth_enabled:
+        raise AppError(
+            "登录功能未启用（AUTH_ENABLED=false）",
+            code=ErrorCode.AUTH_DISABLED,
+            http_status=403,
+        )
+
+
+@router.post(
+    "/login",
+    response_model=ApiResponse[TokenPayload],
+    dependencies=[Depends(require_auth_enabled)],
+)
+def login(payload: LoginRequest):
+    """用户名 + 密码换双令牌。
+
+    失败一律 401 + 统一文案（防枚举）；连续失败达上限锁定（M-13）。
+    must_change_password 用户登录成功后，业务 API 会在鉴权依赖处 403（M-15）。
+    """
+    return {
+        "data": auth_service.login(payload.username, payload.password, payload.device_name),
+        "meta": None,
+    }
+
+
+@router.post(
+    "/refresh",
+    response_model=ApiResponse[TokenPayload],
+    dependencies=[Depends(require_auth_enabled)],
+)
+def refresh(payload: RefreshRequest):
+    """refresh 轮换：旧令牌立即撤销并签发新令牌；已撤销令牌再用 = 重放（M-14）。"""
+    return {"data": auth_service.refresh(payload.refresh_token), "meta": None}
+
+
+@router.post(
+    "/logout",
+    response_model=ApiResponse[dict],
+    dependencies=[Depends(require_auth_enabled)],
+)
+def logout(payload: LogoutRequest):
+    """只撤销当前 refresh token（幂等）；绝不清理本地库与离线队列（需求 13 红线）。"""
+    return {"data": auth_service.logout(payload.refresh_token), "meta": None}

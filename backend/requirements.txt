@@ -16,3 +16,9 @@ greenlet>=3.0,<4
 tzdata>=2024.1
 # PostgreSQL 驱动：本地/内网默认 SQLite，M5 上线按需启用
 # psycopg[binary]>=3.1,<4
+
+# ── 鉴权（M4a，权限矩阵 §2.1）──
+# 密码存储 Argon2id（argon2-cffi，含 C 扩展但有预编译轮子）；
+# access token 用 JWT HS256（PyJWT，纯 Python）。
+pyjwt>=2.10,<3
+argon2-cffi>=23.1,<26
