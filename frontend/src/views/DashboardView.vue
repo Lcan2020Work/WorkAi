@@ -118,7 +118,7 @@ const sysSegments = computed<HudSegment[]>(() => [
     key: 'snd',
     label: `SND·${volumeLabel(soundLevel.value)}`,
     action: true,
-    title: `音效音量 ${volumeLabel(soundLevel.value)} · 点击或按 M 循环（OFF→1→2→3）`,
+    title: `音效音量 ${volumeLabel(soundLevel.value)} · 点击或按 M 循环（OFF → 1/3 → 2/3 → 3/3）`,
   },
 ])
 

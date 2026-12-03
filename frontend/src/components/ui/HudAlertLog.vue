@@ -92,7 +92,7 @@ onBeforeUnmount(() => {
         <span class="alertlog-sub">MASTER·CAUTION 告警历史 · ESC 关闭</span>
       </header>
 
-      <div v-if="entries.length" class="alertlog-stats" role="tablist" aria-label="按类型筛选">
+      <div v-if="entries.length" class="alertlog-stats" role="group" aria-label="按类型筛选">
         <span class="alertlog-tally">
           RAISED·{{ tally.raised }}&nbsp;&nbsp;CLEARED·{{ tally.cleared }}
         </span>
@@ -100,6 +100,7 @@ onBeforeUnmount(() => {
           type="button"
           class="alertlog-stat"
           :class="{ 'is-active': filter === 'all' }"
+          :aria-pressed="filter === 'all'"
           @click="filter = 'all'"
         >
           ALL·{{ tally.total }}
@@ -110,7 +111,9 @@ onBeforeUnmount(() => {
           type="button"
           class="alertlog-stat"
           :class="{ 'is-active': filter === s.key }"
+          :aria-pressed="filter === s.key"
           :title="`${s.label}：出现 ${s.raised} / 解除 ${s.cleared}`"
+          :aria-label="`${s.label}：出现 ${s.raised} / 解除 ${s.cleared}`"
           @click="filter = s.key"
         >
           {{ s.label }}·{{ s.total }}

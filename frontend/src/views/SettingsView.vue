@@ -35,6 +35,7 @@ import {
   setVolumeLevel,
   SOUND_EVENT,
   type TuneDir,
+  volumeLabel,
   type VolumeLevel,
 } from '@/utils/sound'
 
@@ -149,13 +150,10 @@ function onFxChange(v: FxTierSetting) {
 /* 十一轮：驾驶舱音效——音量四档 + 音高/音色微调（与 M 键 / SND 灯段同源） */
 const soundLevel = ref(String(getVolumeLevel()))
 const tuning = ref(getSoundTuning())
-/* 档位标签与 M 键 toast / SND 灯段同口径（OFF / 1⁄3 / 2⁄3 / 3⁄3） */
-const soundLevelOptions: { value: string; label: string }[] = [
-  { value: '0', label: 'OFF' },
-  { value: '1', label: '1/3' },
-  { value: '2', label: '2/3' },
-  { value: '3', label: '3/3' },
-]
+/* 档位标签直接由 volumeLabel 生成——与 M 键 toast / SND 灯段真同源，口径改动不漂移 */
+const soundLevelOptions: { value: string; label: string }[] = ([0, 1, 2, 3] as VolumeLevel[]).map(
+  (lv) => ({ value: String(lv), label: volumeLabel(lv) }),
+)
 const pitchOptions: { value: string; label: string }[] = [
   { value: '-1', label: '低沉' },
   { value: '0', label: '标准' },
