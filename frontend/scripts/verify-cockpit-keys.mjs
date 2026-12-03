@@ -336,8 +336,8 @@ if (phase === 'keys') {
   await page.waitForFunction(() => !document.querySelector('.alertlog-box'), { timeout: 5000 })
   record('24 Esc 关闭 ALERT·LOG', true)
 
-  // 25 上层模态让位守卫回归：命令面板叠开且焦点在 body 时，Tab 不得逃到遮罩后的背景控件
-  // （2f88914 的无条件让位在此路径会把焦点交给原生顺序焦点 → 落到被遮罩的侧栏；收窄为「焦点在上层内才让位」后由本层兜住）
+  // 25 上层模态叠开守卫回归：命令面板叠开且焦点在 body 时，Tab 不得逃到遮罩后的背景控件
+  // （2f88914 无条件让位把焦点交给原生顺序焦点 → 落到被遮罩的侧栏；现行守卫把焦点补进上层首个可聚焦元素）
   await page.keyboard.press('l')
   await page.waitForSelector('.alertlog-box', { timeout: 5000 })
   await page.keyboard.down('Control')
@@ -347,6 +347,7 @@ if (phase === 'keys') {
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   })
+  record('25a 焦点已置于 body', await page.evaluate(() => document.activeElement === document.body))
   await page.keyboard.press('Tab')
   record(
     '25 命令面板叠开时 Tab 不逃向背景',
@@ -357,6 +358,12 @@ if (phase === 'keys') {
     }),
     await page.evaluate(() => document.activeElement?.className ?? ''),
   )
+  // 收尾：焦点在输入框时 Esc 只关命令面板（isTyping 拦下本层）——等其离场后再 Esc 关告警面板，
+  // 避免离场过渡期（输入框仍在 DOM 且持有焦点）第二次 Esc 被 isTyping 吞掉
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('.palette-mask'), { timeout: 5000 })
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('.alertlog-box'), { timeout: 5000 })
 }
 
 record(
