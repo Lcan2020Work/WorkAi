@@ -2,7 +2,7 @@
  * 驾驶舱交互运行时验证（puppeteer-core 驱动系统 Chrome，真实字符键派发）。
  * 用法：node scripts/verify-cockpit-keys.mjs [keys|log|caution]
  *   keys   ：后端健康态——告警条隐藏 / H 键位表 / M 音量档位循环 / T+1/2/3 视图 / X 清筛选
- *   log    ：种入历史 → L 打开 ALERT·LOG → 类型统计芯片 → 筛选 → 回放 → ←/→↑/↓ Enter 键盘导航 → 清空
+ *   log    ：种入历史 → L 打开 ALERT·LOG → 类型统计芯片 → 筛选 → 回放 → ←/→↑/↓ Enter 键盘导航 → Tab 环绕 → 清空
  *   caution：后端停机态——MASTER·CAUTION 出现 / 历史自动记账 / 芯片点击下达同步 / bench is-hot
  * 截图落 scripts/.verify-shots/；任一 FAIL 退出码 1。
  */
@@ -297,13 +297,39 @@ if (phase === 'keys') {
     secondLabel,
   )
 
+  // 20-22 Tab 焦点陷阱：末元素 → 首元素环绕、首元素 Shift+Tab → 末元素环绕、连续 Tab 不逃逸面板
+  await page.evaluate(() => document.querySelector('.alertlog-clear')?.focus())
+  await page.keyboard.press('Tab')
+  record(
+    '20 Tab 从末元素环绕回首枚芯片',
+    await page.evaluate(() => document.activeElement?.classList.contains('alertlog-stat') ?? false),
+    await page.evaluate(() => document.activeElement?.className ?? ''),
+  )
+  await page.keyboard.down('Shift')
+  await page.keyboard.press('Tab')
+  await page.keyboard.up('Shift')
+  record(
+    '21 Shift+Tab 从首元素环绕回清空按钮',
+    await page.evaluate(() => document.activeElement?.classList.contains('alertlog-clear') ?? false),
+  )
+  const stay = []
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab')
+    stay.push(
+      await page.evaluate(
+        () => document.querySelector('.alertlog-box')?.contains(document.activeElement) ?? false,
+      ),
+    )
+  }
+  record('22 连续 Tab 12 次不逃逸面板', stay.every(Boolean), `in=${stay.filter(Boolean).length}/12`)
+
   await page.click('.alertlog-clear')
   await page.waitForSelector('.alertlog-empty', { timeout: 3000 })
-  record('20 清空历史 → 空态', true)
+  record('23 清空历史 → 空态', true)
 
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('.alertlog-box'), { timeout: 5000 })
-  record('21 Esc 关闭 ALERT·LOG', true)
+  record('24 Esc 关闭 ALERT·LOG', true)
 }
 
 record(

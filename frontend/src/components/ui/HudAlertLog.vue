@@ -14,6 +14,7 @@ import { playSound } from '@/utils/sound'
  * filter 为芯片唯一事实源（stats 类型消失时自动复位 ALL）；行补 aria-current、对话框补 aria-modal。
  * 十三轮审查二次：Tab / Shift+Tab 在面板内环绕——兑现 aria-modal 的焦点陷阱语义；
  * 列表补 role=list/listitem，使 aria-current 可被读屏播报。
+ * 三次审查补充：上层模态（.modal-mask）在场时 Tab 让位不抢焦；无可聚焦元素时焦点落回对话框本体。
  */
 const props = defineProps<{ entries: AlertHistoryEntry[] }>()
 const emit = defineEmits<{ close: []; clear: [] }>()
@@ -154,8 +155,12 @@ function onKey(e: KeyboardEvent) {
   }
   // 焦点陷阱：Tab / Shift+Tab 在面板内环绕，不落到遮罩背后的背景控件（与 aria-modal 声明一致）
   if (e.key === 'Tab') {
+    // 上层模态（命令面板/报告/同步面板）叠加时让位：Tab 交给上层，退出上层后自然恢复
+    if (document.querySelector('.modal-mask')) return
     const list = focusables()
     if (!list.length) {
+      // 兜底：焦点落回对话框本体（与 aria-modal 语义一致），不吞键后焦点悬空
+      boxEl.value?.focus({ preventScroll: true })
       e.preventDefault()
       return
     }
