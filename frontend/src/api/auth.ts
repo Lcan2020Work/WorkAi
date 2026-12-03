@@ -15,7 +15,7 @@ interface Envelope<T> {
 }
 
 /** 设备名落 refresh_tokens.device_name（权限矩阵 §2.1），截断到后端 120 上限。 */
-function deviceName(): string {
+export function deviceName(): string {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : 'Web'
   return ua.slice(0, 120)
 }

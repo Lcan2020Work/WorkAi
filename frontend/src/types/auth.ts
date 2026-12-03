@@ -28,6 +28,26 @@ export interface AuthModeInfo {
   auth_enabled: boolean
 }
 
+/** GET /setup/status 的响应体（§2.4 首位超管引导探测）。 */
+export interface SetupStatus {
+  auth_enabled: boolean
+  needs_bootstrap: boolean
+}
+
+/** POST /setup/superadmin 的请求体：密码由本人设定（非临时口令流程）。 */
+export interface BootstrapRequest {
+  username: string
+  password: string
+  display_name?: string
+}
+
+/** POST /admin/adopt-local-data 的响应体（§2.4 第 2 步，幂等动作）。 */
+export interface AdoptLocalResult {
+  local_user_id: number | null
+  moved: number
+  tables: Record<string, number>
+}
+
 /** 改密结果：成功后必须重新登录（ver 变化使旧 access 立即失效）。 */
 export interface ChangePasswordResult {
   changed: boolean

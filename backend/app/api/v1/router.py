@@ -8,6 +8,7 @@ from app.api.v1 import (
     logs,
     overview,
     projects,
+    setup,
     stats,
     sync,
     tasks,
@@ -21,6 +22,8 @@ api_router = APIRouter()
 # 登录三件套自带开关守卫（AUTH_ENABLED=false 时 403），不参与业务鉴权组：
 # 登录前无凭据；refresh/logout 凭 refresh token 自证身份。
 api_router.include_router(auth.router)
+# 首位超管引导（§2.4）：首次启用登录时库中还没有可登录账号，同样不能挂 Bearer。
+api_router.include_router(setup.router)
 
 # 业务路由统一挂请求级鉴权（M4a）：auth_enabled=false 时零行为变化；
 # true 时必须带 Bearer JWT——authenticate 写 ContextVar，15 处
