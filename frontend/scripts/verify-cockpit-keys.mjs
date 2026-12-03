@@ -177,15 +177,17 @@ if (phase === 'keys') {
   await page.keyboard.press('l')
   await page.waitForSelector('.alertlog-box', { timeout: 5000 })
   const lt = await text()
+  // 芯片聚合与行标签解耦：FAIL·2 与种子行 label 字面相同，必须单独取芯片文本验证聚合
+  const chips = await page.evaluate(() =>
+    [...document.querySelectorAll('.alertlog-stat')].map((b) => b.textContent.trim()),
+  )
   record(
     // 总数动态：种入 5 条 + 页面加载时 BLK 数据态可能额外记 1 条，故只验芯片存在与分型计数
     '13 L 打开 ALERT·LOG：记录 + 类型统计芯片',
     lt.includes('ALERT·LOG') &&
-      lt.includes('FAIL·2') &&
       lt.includes('LINK·DOWN') &&
-      lt.includes('ALL·') &&
-      lt.includes('LINK·2') &&
-      lt.includes('NET·1'),
+      ['ALL·', 'NET·1', 'LINK·2', 'FAIL·2'].every((c) => chips.some((t) => t.startsWith(c))),
+    chips.join('|'),
   )
   await page.screenshot({ path: `${OUT}/alertlog.png` })
 
