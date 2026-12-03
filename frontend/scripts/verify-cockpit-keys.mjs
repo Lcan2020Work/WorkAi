@@ -1,8 +1,8 @@
 /**
- * 驾驶舱十轮交互运行时验证（puppeteer-core 驱动系统 Chrome，真实字符键派发）。
+ * 驾驶舱交互运行时验证（puppeteer-core 驱动系统 Chrome，真实字符键派发）。
  * 用法：node scripts/verify-cockpit-keys.mjs [keys|log|caution]
  *   keys   ：后端健康态——告警条隐藏 / H 键位表 / M 音量档位循环 / T+1/2/3 视图 / X 清筛选
- *   log    ：种入历史 → L 打开 ALERT·LOG → 回放预览 → 清空
+ *   log    ：种入历史 → L 打开 ALERT·LOG → 类型统计芯片 → 筛选 → 回放 → 清空
  *   caution：后端停机态——MASTER·CAUTION 出现 / 历史自动记账 / 芯片点击下达同步 / bench is-hot
  * 截图落 scripts/.verify-shots/；任一 FAIL 退出码 1。
  */
@@ -82,18 +82,18 @@ if (phase === 'keys') {
   record('2b Esc 关闭 KEY·MAP', true)
 
   await page.keyboard.press('m')
-  await waitText('SND·3')
-  record('3a M 音量 2→3', (await text()).includes('音效音量 3/3 · M'))
+  await waitText('SND·3/3')
+  record('3a M 音量 2/3→3/3', (await text()).includes('音效音量 3/3 · M'))
   await page.keyboard.press('m')
   await waitText('SND·OFF')
   record('3b M 静音（SND·OFF + toast）', (await text()).includes('音效已静音 · M'))
   await page.screenshot({ path: `${OUT}/snd-off.png` })
   await page.keyboard.press('m')
-  await waitText('SND·1')
-  record('3c M 音量 OFF→1', true)
+  await waitText('SND·1/3')
+  record('3c M 音量 OFF→1/3', true)
   await page.keyboard.press('m')
-  await waitText('SND·2')
-  record('3d M 音量 1→2 归位', true)
+  await waitText('SND·2/3')
+  record('3d M 音量 1/3→2/3 归位', true)
 
   await page.keyboard.press('t')
   await page.waitForFunction(() => location.pathname === '/tasks/today', { timeout: 8000 })
@@ -156,7 +156,7 @@ if (phase === 'keys') {
   await waitText('同步指令已下达')
   record('7 告警芯片点击下达同步', true)
 } else if (phase === 'log') {
-  // 种入两条历史（模拟过去的断链/失败事件），reload 让 store 从 localStorage 读取
+  // 种入五条历史（模拟过去的断链/失败/离线事件），reload 让 store 从 localStorage 读取
   await page.evaluate(() => {
     const now = Date.now()
     localStorage.setItem(
@@ -164,6 +164,9 @@ if (phase === 'keys') {
       JSON.stringify([
         { id: 'seed-1', ts: now - 60000, key: 'fail', label: 'FAIL·2', change: 'raised' },
         { id: 'seed-2', ts: now - 120000, key: 'link', label: 'LINK·DOWN', change: 'cleared' },
+        { id: 'seed-3', ts: now - 180000, key: 'fail', label: 'FAIL·2', change: 'cleared' },
+        { id: 'seed-4', ts: now - 240000, key: 'link', label: 'LINK·DOWN', change: 'raised' },
+        { id: 'seed-5', ts: now - 300000, key: 'net', label: 'NET·OFF', change: 'raised' },
       ]),
     )
   })
@@ -175,22 +178,60 @@ if (phase === 'keys') {
   await page.waitForSelector('.alertlog-box', { timeout: 5000 })
   const lt = await text()
   record(
-    '13 L 打开 ALERT·LOG 且含种入记录',
-    lt.includes('ALERT·LOG') && lt.includes('FAIL·2') && lt.includes('LINK·DOWN'),
+    // 总数动态：种入 5 条 + 页面加载时 BLK 数据态可能额外记 1 条，故只验芯片存在与分型计数
+    '13 L 打开 ALERT·LOG：记录 + 类型统计芯片',
+    lt.includes('ALERT·LOG') &&
+      lt.includes('FAIL·2') &&
+      lt.includes('LINK·DOWN') &&
+      lt.includes('ALL·') &&
+      lt.includes('LINK·2') &&
+      lt.includes('NET·1'),
   )
   await page.screenshot({ path: `${OUT}/alertlog.png` })
 
+  // 筛选回放：点 LINK·2 芯片 → 列表只剩 2 条 LINK 记录
+  await page.evaluate(() => {
+    ;[...document.querySelectorAll('.alertlog-stat')]
+      .find((b) => b.textContent.includes('LINK·'))
+      .click()
+  })
+  const filteredRows = await page.evaluate(() => document.querySelectorAll('.alertlog-row').length)
+  record('14 筛选 LINK → 2 行', filteredRows === 2)
+  await page.screenshot({ path: `${OUT}/alertlog-filter.png` })
+
   await page.click('.alertlog-replay')
   await page.waitForSelector('.alertlog-preview', { timeout: 3000 })
-  record('14 逐条回放（REPLAY 预览）', (await text()).includes('REPLAY ·'))
+  record('15 筛选态逐条回放（REPLAY 预览）', (await text()).includes('REPLAY ·'))
+
+  await page.evaluate(() => {
+    ;[...document.querySelectorAll('.alertlog-stat')]
+      .find((b) => b.textContent.includes('ALL·'))
+      .click()
+  })
+  // 等 Vue 刷完再取行数，并与 ALL 芯片总数对账（总数随 BLK 数据态记账浮动）
+  await page.waitForFunction(() => document.querySelectorAll('.alertlog-row').length >= 5, {
+    timeout: 3000,
+  })
+  const allRows = await page.evaluate(() => document.querySelectorAll('.alertlog-row').length)
+  const chipTotal = await page.evaluate(() => {
+    const b = [...document.querySelectorAll('.alertlog-stat')].find((x) =>
+      x.textContent.includes('ALL·'),
+    )
+    return Number(b.textContent.split('·')[1])
+  })
+  record(
+    '16 ALL 复位 → 行数 = 统计总数',
+    allRows === chipTotal && allRows >= 5,
+    `rows=${allRows} chip=${chipTotal}`,
+  )
 
   await page.click('.alertlog-clear')
   await page.waitForSelector('.alertlog-empty', { timeout: 3000 })
-  record('15 清空历史 → 空态', true)
+  record('17 清空历史 → 空态', true)
 
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('.alertlog-box'), { timeout: 5000 })
-  record('16 Esc 关闭 ALERT·LOG', true)
+  record('18 Esc 关闭 ALERT·LOG', true)
 }
 
 record(

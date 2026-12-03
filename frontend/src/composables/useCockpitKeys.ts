@@ -6,7 +6,7 @@ import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
 import { KEYMAP_OPEN_EVENT, SYNC_OPEN_EVENT, openAlertLog } from '@/utils/fx'
 import { getFxTier, setFxTier } from '@/utils/motion'
-import { cycleVolume, playSound } from '@/utils/sound'
+import { cycleVolume, playSound, volumeToast } from '@/utils/sound'
 
 /** 驾驶舱键盘操控表条目：键位 / 仪表语义 / 动作说明。 */
 export interface CockpitKey {
@@ -124,7 +124,7 @@ export function useCockpitKeys() {
       playSound('open')
     } else if (k === 'm') {
       const level = cycleVolume()
-      toast.push(level === 0 ? '音效已静音 · M' : `音效音量 ${level}/3 · M`, 'info')
+      toast.push(volumeToast(level), 'info')
       if (level > 0) playSound('toggle')
     } else if (k === 'l') {
       openAlertLog()

@@ -1480,6 +1480,51 @@ html[data-mode='cockpit'] .glass-3:hover::after {
   color: var(--text-muted);
 }
 
+/* 十二轮：类型统计芯片兼筛选器（ALL / NET / LINK / FAIL / CONF / BLK） */
+.alertlog-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.alertlog-tally {
+  margin-right: auto;
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+}
+
+.alertlog-stat {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hud-line) 70%, transparent);
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.alertlog-stat:hover {
+  color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.alertlog-stat.is-active {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 60%, transparent);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
 .alertlog-preview {
   display: flex;
   align-items: center;
@@ -1613,6 +1658,11 @@ html[data-mode='cockpit'] .glass-3:hover::after {
 
   .alertlog-time {
     display: none;
+  }
+
+  .alertlog-tally {
+    flex-basis: 100%;
+    margin-right: 0;
   }
 }
 
