@@ -2014,6 +2014,103 @@ select.field-input {
   }
 }
 
+/* 数字来源标注：切读路径期间新旧口径并存，靠这两行标签区分，旧口径退役后一并删除 */
+.deck-pct-sub {
+  font-size: 10px;
+  letter-spacing: 0.6px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.deck-quote-meta {
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.tele-legend {
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 1.2px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  opacity: 0.7;
+}
+
+/* ---------- 首屏读数：/overview 九卡（四格 M1 读数 + 三格 M2 占位） ---------- */
+.ov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+  gap: 12px;
+}
+
+.ov-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--field-bg);
+  border: 1px solid var(--field-border);
+}
+
+.ov-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.8px;
+  color: var(--text-muted);
+}
+
+.ov-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.ov-value {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 里程碑未到 / 还没拉到快照：虚线框降透明，读数仍是「—」而不是 0 */
+.ov-tile.is-pending,
+.ov-tile.is-idle {
+  border-style: dashed;
+  opacity: 0.62;
+}
+
+.ov-tile.is-pending .ov-value,
+.ov-tile.is-idle .ov-value {
+  font-size: 20px;
+  color: var(--text-muted);
+}
+
+/* 单卡取数失败：只红这一格，其余照常——§三 规则 2 的局部降级 */
+.ov-tile.is-failed {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, var(--field-bg));
+}
+
+.ov-tile.is-failed .ov-value {
+  font-size: 20px;
+  color: var(--danger);
+}
+
 /* ---------- 分区头：渐变刻度条 + 标题 + 右侧元信息 ---------- */
 .zone-head {
   display: flex;

@@ -19,7 +19,9 @@ import { useLogs } from '@/composables/useLogs'
 import { useReveal } from '@/composables/useReveal'
 import { useViewMode } from '@/composables/useViewMode'
 import { useOfflineStore } from '@/stores/offline'
+import { useOverviewStore } from '@/stores/overview'
 import { useToastStore } from '@/stores/toast'
+import { cardData, type CardState, type OverviewCardKey, type Unavailable } from '@/types/overview'
 import type { LogCreatePayload, LogEntry, LogType } from '@/types/log'
 import type { HudSegment, ScopeItem } from '@/types/hud'
 import { prettyDate, todayStr } from '@/utils/date'
@@ -59,6 +61,8 @@ const isCockpit = computed(() => mode.value === 'cockpit')
 
 /* 六轮系统灯条：链路/库日志模式/特效级/离线队列/阻塞 实时遥测 */
 const offline = useOfflineStore()
+/** /overview 读数（M1 切读路径）。与 legacy `stats`（/stats/today）并存一个迭代做对照。 */
+const ov = useOverviewStore()
 const linkOk = computed(() => offline.online && offline.backendUp !== false)
 const blockedRaw = computed(() => stats.value?.by_type?.blocked ?? 0)
 const fxTier = ref(getFxTier())
@@ -209,16 +213,59 @@ function tickClock() {
   const p = (n: number) => String(n).padStart(2, '0')
   clock.value = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
+/** `total` 只服务 legacy 仪表（旧遥测带的条形宽度、「今日任务」栏头），**不是**环的分母。 */
 const total = computed(() => stats.value?.total ?? 0)
-const pct = computed(() =>
-  total.value ? Math.round(((stats.value?.by_type?.done ?? 0) / total.value) * 100) : 0,
-)
+
+/**
+ * 卡片不可用时怎么说。两种成因必须分开（§三 规则 2 / D-4）：里程碑未到≠取数失败，
+ * 且读数恒为「—」——**绝不拿 0 顶替**，那是把「没接上」伪装成「没有」。
+ */
+function unavailableText(card: Unavailable): string {
+  if (card.error) return `取数失败 · ${card.error.details?.card ?? '本卡'}`
+  return `${card.reason || '后续里程碑'} 起提供`
+}
+
+const weekCard = computed(() => cardData(ov.cards?.week_rate))
+const quoteCard = computed(() => cardData(ov.cards?.quote))
+
+/**
+ * 环 = §四.5 本周完成率，直接吃服务端的 `rate`，**前端不做任何除法**（§五.3）。
+ *
+ * 原来这里算的是 `by_type.done / total`（16.7%）：分母把 `note`（随笔）也算进去了，
+ * 而 §四.1 已定「`OPEN` 不含 note」——legacy 写法会系统性压低完成率。
+ * 改名「本周」不是换皮：契约里**没有**「今日完成率」这个字段（§二.1 九张卡不含它），
+ * 要保住日粒度得先扩契约并拍板今日分母，那一刀记在 §十二，不在本轮。
+ */
+const pct = computed(() => {
+  const r = weekCard.value?.rate
+  return r == null ? 0 : Math.round(r * 100)
+})
+/** 无分母（rate=null）与取数失败都要显式成「—」，不能让 0% 冒充。 */
+const rateKnown = computed(() => weekCard.value?.rate != null)
+const ringHint = computed(() => {
+  const card = ov.cards?.week_rate
+  if (!card) return '等待 /overview'
+  if (!card.available) return unavailableText(card)
+  const d = card.data
+  if (d.rate == null) return `${d.week_start.slice(5)} 起无任务分母`
+  // `prev_rate` 是「同比上周」的唯一来源，前端不得另算（§五.3）
+  return `${d.done}/${d.total} · ${d.prev_rate == null ? '上周无数据' : `上周 ${Math.round(d.prev_rate * 100)}%`}`
+})
 const pctCount = useCountUp(pct)
-const motto = computed(() =>
-  total.value === 0
-    ? '驾驶舱已就绪，等待你的第一条记录'
-    : `已关闭 ${stats.value?.by_type?.done ?? 0} 项 · 先做难而重要的事`,
-)
+
+/**
+ * 勉励的话语（§四.7）。
+ *
+ * ⚠️ 刻意**不做「换一条」按钮**：契约只下发当日一条 `{text, day, source, index, count}`，
+ * 而 §四.7 写的「前端本地 `(index+1)%count` 轮换」需要**全量数组**才能转起来——拿得到下一个
+ * **序号**、拿不到下一条**文本**。按钮做出来就是个假动作（刷新回同一句），已登记 TD-31。
+ */
+const motto = computed(() => {
+  const card = ov.cards?.quote
+  if (!card) return '驾驶舱已就绪，等待首屏快照'
+  if (!card.available) return unavailableText(card)
+  return card.data.text
+})
 
 const telemetry = computed(() => [
   { key: 'done', label: '已完成', value: doneCount.value, tone: 'success', raw: stats.value?.by_type?.done ?? 0 },
@@ -231,6 +278,99 @@ function barWidth(raw: number): string {
   if (!total.value || !raw) return '0%'
   return `${Math.max((raw / total.value) * 100, 6)}%`
 }
+
+/* ---------- /overview 首屏读数（§二.1 九卡：六张 M1 + 三张 M2 占位） ---------- */
+
+/** 成果五类的中文名，与 `OUTCOME_KINDS`（`db/models/work.py`）及 nav「工作成果」逐项对应。 */
+const OUTCOME_LABELS: Record<string, string> = {
+  report: '汇报',
+  material: '资料',
+  content: '内容',
+  customer: '客户',
+  experience: '沉淀',
+}
+
+interface Readout {
+  key: OverviewCardKey
+  label: string
+  /** 已格式化的读数；占位格恒为 '—'，**不会是 0**（§八 验收第 4 项）。 */
+  value: string
+  note: string
+  tone: string
+  /** ok 有数 / pending 里程碑未到（D-4）/ failed 该卡取数失败 / idle 还没拉到快照 */
+  state: 'ok' | 'pending' | 'failed' | 'idle'
+}
+
+/**
+ * 九卡里除 `week_rate`（上环）与 `quote`（上口号）之外的七张做成读数格。
+ *
+ * 坏一张只灰它自己那一格（`state:'failed'`），其余照常——这就是 §三 规则 2
+ * 「首屏局部降级远好于整屏 500」在 UI 上的落点；M2 三格靠 `state:'pending'` 常驻，
+ * 让需求 4 的 15 项内容「看得出规划」而不是被悄悄咽掉。
+ */
+const readouts = computed<Readout[]>(() => {
+  const cards = ov.cards
+  const out: Readout[] = []
+
+  function push<T>(
+    key: OverviewCardKey,
+    label: string,
+    card: CardState<T> | undefined,
+    tone: string,
+    fmt: (data: T) => [string, string],
+  ): void {
+    if (!card) {
+      out.push({ key, label, value: '—', note: '等待 /overview', tone: 'neutral', state: 'idle' })
+      return
+    }
+    if (!card.available) {
+      out.push({
+        key,
+        label,
+        value: '—',
+        note: unavailableText(card),
+        tone: 'neutral',
+        state: card.error ? 'failed' : 'pending',
+      })
+      return
+    }
+    const [value, note] = fmt(card.data)
+    out.push({ key, label, value, note, tone, state: 'ok' })
+  }
+
+  // D-5 已拍板：该数按 `work_date` 算、与 due_date 无关 → 文案写「欠账」，不写「逾期」
+  push('todo_open', '今日待办', cards?.todo_open, 'warning', (d) => [
+    String(d.count),
+    d.overdue_count ? `含欠账 ${d.overdue_count} 条` : '无欠账',
+  ])
+  push('done_today', '今日完成', cards?.done_today, 'success', (d) => [
+    String(d.count),
+    // 「完成 N 条 + 投入 0 分钟」是契约允许的正确组合（§四.3），两者口径独立、不得互推
+    `专注 ${formatDuration(d.focus_min) || '0m'}`,
+  ])
+  push('projects', '进行中项目', cards?.projects, 'primary', (d) => [
+    String(d.count),
+    d.items.length
+      ? d.items
+          .slice(0, 2)
+          .map((p) => p.name)
+          .join('、')
+      : '暂无活跃项目',
+  ])
+  push('outcomes', '今日成果', cards?.outcomes, 'accent', (d) => {
+    if (!d.flagged) return ['0', '标记一条今天的工作成果']
+    const kinds = Object.entries(d.counts)
+      .filter(([, n]) => (n ?? 0) > 0)
+      .map(([k, n]) => `${OUTCOME_LABELS[k] ?? k} ${n}`)
+    // counts 求和只作读数展示，不参与任何比率计算（§五.3 禁的是另算口径）
+    const sum = Object.values(d.counts).reduce((a, n) => a + (n ?? 0), 0)
+    return [String(sum), kinds.join(' · ') || '今日无打标']
+  })
+  push('inbox', '待处理资料', cards?.inbox, 'neutral', () => ['—', ''])
+  push('schedule', '今日日程', cards?.schedule, 'neutral', () => ['—', ''])
+  push('capture', '快速收集', cards?.capture, 'neutral', () => ['—', ''])
+  return out
+})
 
 // 完成率环：GSAP 驱动 stroke-dashoffset，off 级直接赋值
 const R = 62
@@ -290,6 +430,8 @@ onMounted(() => {
   ringBar.value?.setAttribute('stroke-dashoffset', String(C * (1 - pct.value / 100)))
   void refresh()
   void refreshWeek().catch(() => undefined)
+  // /overview 是只读 GET，不进离线队列也不会自动补传，只能显式拉一次
+  void ov.refresh()
   tickClock()
   clockTimer = window.setInterval(tickClock, 1000)
   window.addEventListener(FX_TIER_EVENT, onFxTier)
@@ -360,10 +502,22 @@ onBeforeUnmount(() => {
   window.removeEventListener(SOUND_EVENT, onSound)
 })
 
+/**
+ * 写一次就补一次快照。
+ *
+ * 写入链路这一批**仍然走 legacy `/logs`**（双写桥会同步 `tasks`），所以新数字与旧列表
+ * 会短暂对不上账——这正是「保留旧视图对照一个迭代」要看的差异。子任务不影响 `tasks`
+ * 行与任何卡的分母，故不重拉。
+ */
+function syncOverview() {
+  void ov.refresh()
+}
+
 async function onSubmit(payload: LogCreatePayload) {
   saving.value = true
   try {
     await create(payload)
+    syncOverview()
     if (payload.type === 'done') fireConfetti()
     toast.push('记录已保存')
   } catch (err) {
@@ -389,6 +543,7 @@ async function onSave(payload: LogCreatePayload) {
   saving.value = true
   try {
     await update(editing.value.id, payload)
+    syncOverview()
     toast.push('记录已更新')
     editing.value = null
   } catch (err) {
@@ -402,6 +557,7 @@ async function onRemove(id: number) {
   if (!window.confirm('确定删除这条记录吗？')) return
   try {
     await remove(id)
+    syncOverview()
     toast.push('记录已删除', 'info')
   } catch (err) {
     toast.pushError(err, '删除失败')
@@ -412,6 +568,7 @@ async function onTimer(log: LogEntry) {
   try {
     if (log.start_time && !log.end_time) {
       const stopped = await stopTimer(log.id)
+      syncOverview()
       toast.push(`计时结束，本段专注 ${stopped.duration_min} 分钟`, 'info')
     } else {
       await startTimer(log.id)
@@ -474,8 +631,11 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
             <circle ref="pulseBar" cx="70" cy="70" :r="R" class="deck-ring-pulse" />
           </svg>
           <div class="deck-ring-center">
-            <span ref="pctEl" class="deck-pct">{{ pctCount }}<i>%</i></span>
-            <span class="deck-pct-label">今日完成率</span>
+            <span ref="pctEl" class="deck-pct">
+              {{ rateKnown ? pctCount : '—' }}<i v-if="rateKnown">%</i>
+            </span>
+            <span class="deck-pct-label">本周完成率</span>
+            <span class="deck-pct-sub">{{ ringHint }}</span>
           </div>
         </div>
 
@@ -496,6 +656,17 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
           </div>
           <div class="deck-hello">{{ greeting }} · {{ dateLine }}</div>
           <h2 class="deck-motto">{{ motto }}</h2>
+          <div v-if="quoteCard" class="deck-quote-meta">
+            第 {{ quoteCard.index + 1 }}/{{ quoteCard.count }} 条 · {{ quoteCard.source }} ·
+            {{ quoteCard.day }}
+          </div>
+          <!-- 旧仪表带：来自 legacy /stats/today（log_entries 口径），本周与 /overview 并存做对照 -->
+          <div
+            class="tele-legend"
+            title="旧接口 /stats/today 的分状态计数，含 note；与下方 OVERVIEW 读数不同口径"
+          >
+            LEGACY·/stats/today
+          </div>
           <div class="deck-telemetry">
             <div v-for="t in telemetry" :key="t.key" class="tele-item">
               <span class="tele-top">
@@ -522,6 +693,29 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
 
       <BriefingCard class="deck-brief h-full" />
     </section>
+
+    <!-- /overview 首屏读数：四张 M1 卡（待办/完成/项目/成果）+ 三张 M2 占位；
+         week_rate 上了大环、quote 上了口号，不重复占格。坏一张只灰那一格，
+         占位格显示「—」+ 里程碑，**绝不显示 0**（§二.1 / §八 验收第 4 项）。 -->
+    <GlassCard :level="2" class="p-5" data-reveal>
+      <header class="zone-head">
+        <span class="zone-tick" aria-hidden="true"></span>
+        <h3 class="zone-title">首屏读数</h3>
+        <span class="zone-meta">
+          OVERVIEW·{{ ov.snapDate ?? '—' }}{{ ov.staleError ? ` · ${ov.staleError}` : '' }}
+        </span>
+      </header>
+      <div class="ov-grid">
+        <div v-for="r in readouts" :key="r.key" :class="['ov-tile', `is-${r.state}`]">
+          <span class="ov-top">
+            <i class="ov-dot" :style="{ background: `var(--${r.tone})` }" aria-hidden="true"></i>
+            {{ r.label }}
+          </span>
+          <span class="ov-value">{{ r.value }}</span>
+          <span class="ov-note">{{ r.note || '—' }}</span>
+        </div>
+      </div>
+    </GlassCard>
 
     <!-- 九轮仪表 bench：专注计量 / 同步队列灯 / 周负载 / 会话 uptime -->
     <HudGauges
