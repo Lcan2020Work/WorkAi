@@ -10,9 +10,11 @@
  * 1. **不分页**：`meta.total` 恒等于返回条数。所以项目卡的 `count == 明细页条数`
  *    可以直接断言；但将来若给 `/projects` 加分页，§八.2 锚点必须改成比 `meta.total`，
  *    否则会把「截断」误判成「不一致」。
- * 2. **`overdue_count` 与待办卡不是同一把尺**（§九 **D-6** 未裁决）：这里用
- *    `COALESCE(due_date, work_date) < today`，待办卡用 `work_date < today`。
- *    两个数字**不保证相等**，UI 上别互相引用、别说「项目里显示 1 条逾期，怎么列表里 4 条」。
+ * 2. **`overdue_count` 与待办卡不是同一把尺**（§九 **D-6** 已于 2026-12-03 定案：**各自换名，
+ *    两个谓词都不动**）：这里用 `COALESCE(due_date, work_date) < today`，待办卡用
+ *    `work_date < today`。所以 UI 文案**必须分开**：项目侧写「超期未交付」、待办侧写
+ *    「欠账」，两边都不许用「逾期」这种让人以为同一把尺的词，也不得互相引用或对账
+ *    （实测同批 8 条：4 vs 1）。
  */
 import client from './client'
 import { unwrapList, type ApiEnvelope, type Paged } from '@/types/api'

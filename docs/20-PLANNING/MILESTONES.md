@@ -41,15 +41,29 @@
 
 ## 三、M1 · 工作中心闭环（当前）
 
-- **技术任务**：`tasks/projects/events/outcomes` 全栈 CRUD；**工作总览 v2 全部 P0 卡片**（需求 10 清单逐条）；今日任务页 + 看板 + 日程视图；统计聚合接口；后端 `modules/` 收敛（work/sync 两个模块作样板）；旧 `logs` 路由降级为只读兼容；OpenAPI → TS 类型；`events` 表落地。
+- **技术任务（2026-12-04 修订，与 [工作中心.md](../30-PRODUCT/工作中心.md) 对齐）**：`tasks` 全栈 CRUD（M0 已备）+ **工作总览 v2 六张 P0 卡**（`/overview` 单事务快照）+ `/projects` **只读** + 成果打标校验（`outcome_flags` 投影，不建表）；今日任务页切 `/tasks`；旧 `logs` 降级只读兼容；后端 `modules/` 收敛；TD-30 收尾。**明确移出 M1**（原稿曾列、现按范围裁决后移）：`events`/`captures`/`outcomes` 表（M2/M3）、`projects` **写**接口（M2，sync 协议只认 `entity:'task'`）、OpenAPI→TS 生成（M2，M1 用手写契约层）、日程视图（M2）。
 - **开工文档**：[docs/30-PRODUCT/工作中心.md](../30-PRODUCT/工作中心.md)（含总览卡片数据契约）—— **2026-12-02 已建立**：9 张 P0 卡片逐条定口径（M1 落 6 张，余 3 张依赖 M2 表必须 `available:false` 而非渲染 0），新登 TD-25～TD-28 四条阻塞项，M1 验收七条已可执行化。
 - **进度（2026-12-02）**：M0 已重启后端补跑 `--release` **10/10 全 PASS（exit 0）**并打 tag `v0.6.0`（仓库第一个 tag，原指向 `c53d176`，2026-12-02 挪至 M0 收工点 `ceec159`）；M1 首项 **TD-25 已修**——`list_page` 的 `total` 改为与列表共用同一套谓词，并新增 `open` / `work_date_from` / `work_date_to` / `exclude_status`（§八.2 一致性验收的前置已解除）；`tasks` 仓储从 **0 用例**补到 23 例，全库回归 **61 → 84 例**。同日接着修 **TD-27**——`ProjectRepository.stats()` 的分母改为排除 `note`/`archived`（落常量 `PROGRESS_EXCLUDED_STATUSES`），新增 `progress`（零分母 → `null`）与 `overdue_count`（`today` 由调用方注入），`projects` 仓储 7 → 19 例，回归 **84 → 96 例**（默认闸门四项全绿；`--release` 未跑——本改动无 HTTP 入口，而其中的 `--smoke`/崩溃演练会动到运行中的后端）。接着修 **TD-28**——`GET /stats/today` 不再写库：新建 `app/services/template_runner.py`，把模板物化收到**启动钩子 + 跨日兜底协程（默认 600s）+ 既有 `POST /templates/run`** 三个允许写的时机（取证发现桌面精灵每 60 秒轮询该接口，旧写法量级 1440 次/天，且物化报错会把首屏打成 500），新增 `test_template_runner.py` 10 例（退回旧写法可复现 **3 例红**），回归 **96 → 106 例**。最后修 **TD-26**——新增 `app/core/clock.py` 时间基准唯一入口（`LOCAL_TIMEZONE` + tzdata，日界末端=次日本地零点，DST 日 23/25h），`0004_backfill_completed_at` 回填历史 done 行的 `completed_at` 并补记 `change_log`（device=`migration-0004`，审计表精确回滚），`test_clock.py` 11 例 + `test_migrations.py` 4 例，回归 **106 → 122 例**；生产库经用户确认已升级并对账通过（漂移 0），后端重启实测 TD-28 GET 只读生效。另登记 TD-29（旧计时器本地时间被当 UTC 搬运，修需洗数据、单独授权）。同日经用户确认方案 A 后修完 **TD-29**——`_now_str()`/`stop_timer` 改 UTC，排查新发现两处一并修（`task_repo` 白名单丢计时字段 → 幻影漂移，补白名单 + 桥接 sticky；前端 `prettyTime` 把 UTC 串当本地解析显示慢 8h，`asUtcDate`/`prettyDateTime`）；新增 `0005_timer_utc_cleansing` 防御性清洗（生产库实测 **0 污染行** no-op，旧备份还原场景有防线；0005 与代码同进同退），`test_timer_utc.py` 5 例 + 迁移 4 例，回归 **122 → 131 例**，闸门 7/7 全绿（含前端三项）；生产库备份 + 预览后升级，后端重启实测计时 UTC + 桥接通过。
-- **收工文档**：`iterations/M1.md`、API 契约变更、验收清单
-- **验收**：一天的工作可以完全在工作台内完成与回顾；首屏数字与明细页一致；type-check/lint/build/冒烟全绿。
+- **进度（2026-12-04 盘点）**：12-02 修完 TD-25/26/27/28/29（回归 131 例）；12-03 **后端闭环** `eb28747`（`/overview` 九卡 + `/projects` 只读 + 打标校验，`test_overview.py` 28 例 → 159 例）与**前端切读路径** `c69aa6f`（契约层 + `stores/overview` + DashboardView 吃 `/overview` + 冒烟三锚点上生产实例 **59/59**）；D-5/D-6 同日定案（各自换名、谓词不动）；新登 TD-30（部分修）/TD-31；`quality_gate --release` **10/10**。**未 push**。同日 **B1 成果打标闭环落地**：`/outcomes` 真页（读 `/tasks?work_date`、五类 chip 走 `flagOutcome` 整体覆盖）+ 首屏成果卡可点入口 + 新增 `utils/taskMeta.ts` 单一标签源；冒烟补**锚点 4** 与打标写回环（含整体覆盖不 merge 验证），生产实例 **64/64**；vue-tsc/eslint/build/quality_gate 全绿。
+- **M1 收尾批次清单（2026-12-04 盘点，防遗漏）**：
+
+  | 批次 | 内容 | 关联 | 状态 |
+  | --- | --- | --- | --- |
+  | B1 成果打标闭环 | `/outcomes` 真页 + `flagOutcome()` 接 UI + 首屏成果卡入口（现 0 调用方，引导文案是断头路） | §四.6、D-3 | ✅ 已落地（12-04） |
+  | B2 驾驶舱数字口径收尾 | `sysSegments`/`scopeItems`/`weekTotals` 切 `/overview`；`dateLine` 吃 `ov.snapDate`；`isOverdue()` 第三套尺改名（D-6 边界）；`PetApp` 切 `/overview`（第三个错数消费者） | D-5/D-6、TD-28 | ⏳ |
+  | B3 今日任务页切 `/tasks` | LogsView 读路径切 tasks + 旧 `logs` 降级只读 | TD-12 | ⏳ |
+  | B4 项目页只读落地 | `/projects` 真页（读）；**写**接口移 M2 | §四.4 | ⏳ |
+  | B5 TD-30 收尾 | `TaskOut` 露出 `started_at`/`ended_at` + 前端计时展示 | TD-30 | ⏳ |
+  | B6 离线体验 | optimistic 本地缓存 + 字段级冲突选择 | TD-13/TD-15 | ⏳ |
+  | B7 结构收敛 | `modules/` 骨架；OpenAPI→TS 移 M2 | TD-06、M0-C | ⏳ |
+  | B8 格式与收工 | prettier/ruff 存量**单独**提交；`iterations/M1.md` + REQUIREMENTS 两处回写（§2.2）+ CHANGELOG + tag `v0.7.0` | TD-08、§2.2 | ⏳ |
+
+- **收工文档**：`iterations/M1.md`（含 REQUIREMENTS `resources`→`captures`、今日重点任务补 P1 两处回写）、API 契约变更、验收清单
+- **验收**：一天的工作可以完全在工作台内完成与回顾（**含成果打标入口可用**）；首屏数字与明细页一致（三锚点 + 成果锚点）；type-check/lint/build/冒烟全绿。
 
 ## 四、M2 · 信息管理 + 本地工作区桥（兑现「不去翻盘」）
 
-- **技术任务**：`captures` 灵感池（语音/剪贴板/全局快捷键）、`materials` 资料库（全文抽取/预览/关联）、**Electron IPC 文件桥 + `file_roots` 白名单 + PathGuard**、目录树浏览与「打开目录/定位/Pin/最近」、FTS5 全局搜索（含增量索引）、`notifications` 接提醒中心（修 TD-07）。
+- **技术任务**：`captures` 灵感池（语音/剪贴板/全局快捷键）、`materials` 资料库（全文抽取/预览/关联）、**Electron IPC 文件桥 + `file_roots` 白名单 + PathGuard**、目录树浏览与「打开目录/定位/Pin/最近」、FTS5 全局搜索（含增量索引）、`notifications` 接提醒中心（修 TD-07）。**自 M1 移入**：`events` 表 + 日程视图、`projects` **写**接口（先扩 sync 协议认 `entity:'project'`）、OpenAPI→TS 生成（取代 M1 手写契约层）、`quote` 卡「可手动换一条」（TD-31，`items[]` 全量或按需取）。
 - **开工文档**：`docs/10-ARCHITECTURE/LOCAL-BRIDGE.md`、`SECURITY.md` 增补
 - **收工文档**：`iterations/M2.md`、权限与路径守卫说明、索引范围与清除方式
 - **验收**：从「搜某项目某文件」到「打开目录」≤ 2 步；断网仍可搜可录；越界路径 100% 被拒且落审计。
