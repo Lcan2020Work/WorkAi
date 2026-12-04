@@ -3,7 +3,7 @@ import { ref } from 'vue'
 
 import { isQueuedError } from '@/api/client'
 
-export type ToastTone = 'success' | 'danger' | 'info'
+export type ToastTone = 'success' | 'danger' | 'info' | 'warning'
 
 export interface ToastItem {
   id: number

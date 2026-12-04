@@ -9,7 +9,8 @@ from typing import List, Optional
 from pydantic import ValidationError as PydanticValidationError
 
 from app.core.config import get_settings
-from app.core.errors import AppError, ConflictError, ValidationError
+from app.core.errors import AppError, ConflictError, NotFoundError, ValidationError
+from app.db.models import SyncConflict
 from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
 from app.schemas.sync import PushOp
@@ -50,11 +51,64 @@ def conflict_summary(uow: UnitOfWork, owner_id: Optional[int] = None) -> dict:
                 "reason": c.reason,
                 "base_version": c.base_version,
                 "device_id": c.device_id,
+                # B6 / TD-15：客户端对账 outbox 冲突条目 → 服务端 sync_conflicts 行的唯一精确匹配键
+                "client_op_id": c.client_op_id,
                 "created_at": c.created_at.isoformat() if c.created_at else None,
             }
             for c in recent
         ],
     }
+
+
+def conflict_detail(
+    uow: UnitOfWork, conflict_id: int, owner_id: Optional[int] = None
+) -> dict:
+    """单条冲突的两端内容 —— 字段级 diff 的唯一数据源（B6 / §四.12 D-12）。
+
+    `local_patch` / `server_snapshot` 自 M0-C 起就在落库，但此前**只写不读**（幻影数据）；
+    本函数是第一个读出口。摘要端点仍只回摘要字段：20 条 × 全量快照会把列表撑爆。
+    """
+    conflict = _require_conflict(uow, conflict_id, owner_id)
+    return {
+        "id": conflict.id,
+        "entity_type": conflict.entity_type,
+        "entity_id": conflict.entity_id,
+        "reason": conflict.reason,
+        "base_version": conflict.base_version,
+        "device_id": conflict.device_id,
+        "client_op_id": conflict.client_op_id,
+        "created_at": conflict.created_at.isoformat() if conflict.created_at else None,
+        "resolution": conflict.resolution,
+        "resolved_at": conflict.resolved_at.isoformat() if conflict.resolved_at else None,
+        "local_patch": conflict.local_patch,
+        "server_snapshot": conflict.server_snapshot,
+    }
+
+
+def resolve_conflict(
+    uow: UnitOfWork, conflict_id: int, resolution: str, owner_id: Optional[int] = None
+) -> dict:
+    """冲突销账：只写 `resolution` / `resolved_at`，**不动实体**（§四.12 红线）。
+
+    实体落定由客户端配套的 push 完成，顺序必须是「merged payload push 到 applied」→ 再
+    resolve；反过来会得到「账已销、服务端还是旧值」的假销账。
+    已 resolved 的行允许重写：客户端可能在 applied 与 resolve 之间崩溃，重放必须能收敛，
+    因此这里按幂等处理而不是报错（历史行走 `conflict_detail` 仍可取回）。
+    """
+    conflict = _require_conflict(uow, conflict_id, owner_id)
+    return uow.conflicts.resolve(conflict, resolution)
+
+
+def _require_conflict(
+    uow: UnitOfWork, conflict_id: int, owner_id: Optional[int]
+) -> SyncConflict:
+    conflict = uow.conflicts.get(conflict_id, owner_id)
+    if conflict is None:
+        raise NotFoundError(
+            f"冲突记录 {conflict_id} 不存在或不属于当前用户",
+            code="SYNC_CONFLICT_NOT_FOUND",
+        )
+    return conflict
 
 
 def sync_state(uow: UnitOfWork, owner_id: Optional[int] = None) -> dict:

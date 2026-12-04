@@ -1,4 +1,4 @@
-"""同步接口：push（批量应用离线操作）+ pull（增量变更流）+ 冲突可见性。
+"""同步接口：push（批量应用离线操作）+ pull（增量变更流）+ 冲突可见性与销账。
 
 协议约定（ADR-004 / DOMAIN-MODEL §五）：
   - push 逐条独立事务，返回每条的 applied/duplicate/conflict/failed，绝不整批 4xx；
@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Header, Query
 from app.core.deps import get_current_user_id, get_uow
 from app.db.uow import UnitOfWork
 from app.schemas.common import ApiResponse, ok
-from app.schemas.sync import PushRequest, PushResult, SyncState
+from app.schemas.sync import PushRequest, PushResult, ResolveRequest, SyncState
 from app.services import sync_service
 
 router = APIRouter(prefix="/sync", tags=["sync"])
@@ -59,3 +59,24 @@ def get_conflicts(
     uow: UnitOfWork = Depends(get_uow),
 ):
     return ok(sync_service.conflict_summary(uow, owner_id))
+
+
+@router.get("/conflicts/{conflict_id}")
+def get_conflict(
+    conflict_id: int,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    """单条冲突详情（带两端内容），字段级 diff 的数据源（B6 / §四.12）。"""
+    return ok(sync_service.conflict_detail(uow, conflict_id, owner_id))
+
+
+@router.post("/conflicts/{conflict_id}/resolve")
+def resolve_conflict(
+    conflict_id: int,
+    payload: ResolveRequest,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    """冲突销账。**只记决定，不改实体** —— 实体落定由客户端配套的 push 完成（§四.12 红线）。"""
+    return ok(sync_service.resolve_conflict(uow, conflict_id, payload.resolution, owner_id))

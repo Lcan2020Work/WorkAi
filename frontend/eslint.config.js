@@ -21,6 +21,11 @@ export default tseslint.config(
       'vue/html-self-closing': 'off',
       'vue/html-indent': 'off',
       'vue/multi-word-component-names': 'off',
+      // 允许 `_` 前缀变量表示故意不使用（解构排除字段等）
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { varsIgnorePattern: '^_', argsIgnorePattern: '^_' },
+      ],
     },
   },
 )

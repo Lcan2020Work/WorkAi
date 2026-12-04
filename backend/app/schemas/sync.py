@@ -76,3 +76,17 @@ class SyncState(BaseModel):
     server_cursor: int = 0
     open_conflicts: int = 0
     server_time: Optional[str] = None
+
+
+# 冲突销账四值，与 `SyncConflict.resolution` 列注释一一对应（models/sync.py）。
+ConflictResolution = Literal["local", "remote", "merged", "discarded"]
+
+
+class ResolveRequest(BaseModel):
+    """冲突销账入参（B6 / §四.12 D-12）。
+
+    与文件头「push 入参刻意不用 Literal」相反，这里**该**用：resolve 是单条同步请求，
+    422 会当场回到调用方，不存在批量路径那种「客户端不敢丢、重发又永远 422」的死循环。
+    """
+
+    resolution: ConflictResolution

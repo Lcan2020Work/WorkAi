@@ -2,7 +2,8 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
 import client, { BACKEND_EVENT, getDeviceId, setDeviceId } from '@/api/client'
-import { fetchChanges, fetchConflicts, fetchSyncState, pushOps } from '@/api/sync'
+import { fetchConflicts, fetchSyncState, pushOps, resolveConflict } from '@/api/sync'
+import { useEntityCacheStore } from '@/stores/entityCache'
 import { useToastStore } from '@/stores/toast'
 import type { ConflictItem, OpResult, OutboxOp, PushOp, SyncEntity, SyncOpKind } from '@/types/sync'
 import * as idb from '@/utils/idb'
@@ -199,6 +200,7 @@ export const useOfflineStore = defineStore('offline', () => {
 
   async function reload() {
     ops.value = await idb.opsAll()
+    syncPending()
   }
 
   async function loadDeviceId() {
@@ -216,6 +218,9 @@ export const useOfflineStore = defineStore('offline', () => {
     const op = opFromRequest(method, url, data)
     await idb.opsAdd(op)
     ops.value = [...ops.value, op]
+    // B6 / TD-13：入队即乐观应用到实体缓存，行立即出现在列表里（不等 flush）
+    await useEntityCacheStore().applyOp(op)
+    syncPending()
     void flush()
   }
 
@@ -230,6 +235,9 @@ export const useOfflineStore = defineStore('offline', () => {
     }
     await idb.opsAdd(op)
     ops.value = [...ops.value, op]
+    // B6 / TD-13
+    await useEntityCacheStore().applyOp(op)
+    syncPending()
     void flush()
     return op
   }
@@ -240,6 +248,8 @@ export const useOfflineStore = defineStore('offline', () => {
       await idb.opsRemove(op.client_op_id)
       ops.value = ops.value.filter((o) => o.client_op_id !== op.client_op_id)
       if (op.op === 'create' && result.entity_id && op.ref_uuid) {
+        // B6：loc 键 → srv 键迁移（与下方依赖回填同处）
+        await useEntityCacheStore().migrateKey(op.ref_uuid, result.entity_id)
         // 离线新建的本地引用回填服务端 id，后续编辑不用再造一条
         const dependents = ops.value.filter(
           (o) => !o.entity_id && o.ref_uuid && o.ref_uuid === op.ref_uuid,
@@ -253,6 +263,15 @@ export const useOfflineStore = defineStore('offline', () => {
             : o,
         )
       }
+      // B6 / forceLocal 路径：create 落定后销服务端冲突记录（不是关键路径，失败下次 refreshState 重拉到）
+      const sc = conflicts.value.find((c) => c.client_op_id === op.client_op_id)
+      if (sc && online.value) {
+        try {
+          await resolveConflict(sc.id, 'local')
+          conflicts.value = conflicts.value.filter((c) => c.id !== sc.id)
+        } catch { /* 非关键路径 */ }
+      }
+      syncPending()
       return true
     }
     const next: OutboxOp = {
@@ -326,7 +345,7 @@ export const useOfflineStore = defineStore('offline', () => {
     try {
       await reload()
       for (;;) {
-        const queue = ops.value.filter((o) => o.state === 'pending')
+        const queue = ops.value.filter((o) => o.state === 'pending' && !isBlocked(o))
         if (!queue.length) break
         const batch = queue.slice(0, BATCH_LIMIT)
         const taskOps = batch.filter((o) => o.entity !== 'unknown' && !o.legacy)
@@ -370,7 +389,7 @@ export const useOfflineStore = defineStore('offline', () => {
     }
   }
 
-  /** 拉服务端游标与待处理冲突；顺带增量拉一次变更流（缓存落地在 M1）。 */
+  /** 拉服务端游标与待处理冲突；顺带增量拉一次变更流（B6 起落地到 entityCache）。 */
   async function refreshState() {
     if (!online.value) return
     try {
@@ -378,12 +397,18 @@ export const useOfflineStore = defineStore('offline', () => {
       serverCursor.value = state.server_cursor
       const summary = await fetchConflicts()
       conflicts.value = summary.items
-      if (state.server_cursor > localCursor.value) {
-        // 只算差距，**不推进游标**：此刻变更内容没有落地成任何本地状态，
-        // 推进游标等于把这批变更对本设备永久划掉（本次只拉 200 条，剩下的再也取不回）。
-        // M1 做本地实体缓存时，改成「逐条应用成功 → 才 metaSet('cursor', next_cursor)」。
-        const pulled = await fetchChanges(localCursor.value, 200)
-        remoteChanges.value = pulled.changes.length
+
+      const cache = useEntityCacheStore()
+      await cache.hydrate()
+      // B6 / TD-14 收口：逐条应用成功才推进游标，不跳号
+      if (!cache.baselined) {
+        await cache.ensureBaseline(state.server_cursor)
+        localCursor.value = (await idb.metaGet<number>('cursor')) ?? 0
+      } else if (state.server_cursor > localCursor.value) {
+        const { applied, cursor } = await cache.applyChanges(localCursor.value)
+        // cursor 已在 applyChanges 内逐条 metaSet，这里只需同步内存
+        localCursor.value = cursor
+        remoteChanges.value = applied
       }
     } catch (err) {
       lastError.value = (err as Error).message
@@ -407,15 +432,28 @@ export const useOfflineStore = defineStore('offline', () => {
       last_error: null,
       updated_at: Date.now(),
     })
-    await reload()
+    ops.value = ops.value.map((o) =>
+      o.client_op_id === op.client_op_id
+        ? { ...o, state: 'pending' as const, base_version: null, last_error: null }
+        : o,
+    )
     nextRetryAt = 0
     void flush(true)
+    // 服务端冲突销账在 settle(applied) 里统一处理，这里不需重复
   }
 
   /** 人工处理：冲突时接受服务端版本，丢弃本地这条改动（必须由人点，代码不能自动做）。 */
   async function acceptRemote(op: OutboxOp) {
     await idb.opsRemove(op.client_op_id)
     await reload()
+    // B6：同步销账服务端冲突记录（失败不阻止本地队列清理，下次 refreshState 重拉到）
+    const sc = conflicts.value.find((c) => c.client_op_id === op.client_op_id)
+    if (sc && online.value) {
+      try {
+        await resolveConflict(sc.id, 'remote')
+        conflicts.value = conflicts.value.filter((c) => c.id !== sc.id)
+      } catch { /* 销账失败不影响队列清理 */ }
+    }
     useToastStore().push('已按服务端版本处理该条冲突', 'info')
   }
 
@@ -423,6 +461,56 @@ export const useOfflineStore = defineStore('offline', () => {
   async function drop(op: OutboxOp) {
     await idb.opsRemove(op.client_op_id)
     await reload()
+  }
+
+  /** 从 outbox 派生 pending 集推到 entityCache，视图打「待同步」徽章。 */
+  function syncPending() {
+    const active = ops.value.filter((o) => o.state === 'pending' || o.state === 'inflight')
+    const ids = [...new Set(active.filter((o) => o.entity_id && o.entity_id > 0).map((o) => o.entity_id!))]
+    const refs = [...new Set(active.filter((o) => o.ref_uuid).map((o) => o.ref_uuid!))]
+    useEntityCacheStore().markPending(ids, refs)
+  }
+
+  /**
+   * B6 / 推迟发送逻辑：没有 entity_id 但等待同 ref_uuid 的 create 落定的 op 本批不发。
+   * create 一旦 settle 会回填 entity_id 到 dependent，下轮 flush 就能发出。
+   */
+  function isBlocked(op: OutboxOp): boolean {
+    if (op.op === 'create') return false
+    if (op.entity_id && op.entity_id > 0) return false
+    if (!op.ref_uuid) return false
+    return ops.value.some(
+      (o) =>
+        o.op === 'create' &&
+        o.ref_uuid === op.ref_uuid &&
+        (o.state === 'pending' || o.state === 'inflight'),
+    )
+  }
+
+  /**
+   * B6 / 离线新建行编辑：将新改动 merge 进尚未发送的 create op 的 payload。
+   * 一旦 create 已 settle（从队列中移除），这个方法就失效，调用方应走正常 update 路径。
+   */
+  async function mergeIntoCreateOp(ref: string, patch: Record<string, unknown>): Promise<void> {
+    const op = ops.value.find(
+      (o) => o.op === 'create' && o.ref_uuid === ref && (o.state === 'pending' || o.state === 'inflight'),
+    )
+    if (!op) return
+    const merged = { ...(op.payload ?? {}), ...patch }
+    delete merged.base_version
+    await idb.opsPut({ ...op, payload: merged })
+    ops.value = ops.value.map((o) =>
+      o.client_op_id === op.client_op_id ? { ...o, payload: merged } : o,
+    )
+  }
+
+  /** B6 / 删除尚未同步的本地新建行：干掉队列里的 create 及所有引用它的 dependent 条目。 */
+  async function dropPendingCreate(ref: string): Promise<boolean> {
+    const toRemove = ops.value.filter((o) => o.ref_uuid === ref)
+    if (!toRemove.length) return false
+    for (const o of toRemove) await idb.opsRemove(o.client_op_id)
+    await reload()
+    return true
   }
 
   function onBackend(e: Event) {
@@ -479,6 +567,8 @@ export const useOfflineStore = defineStore('offline', () => {
     forceLocal,
     acceptRemote,
     drop,
+    mergeIntoCreateOp,
+    dropPendingCreate,
     init,
     destroy,
     reload,

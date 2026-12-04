@@ -7,15 +7,17 @@ import Segmented from '@/components/ui/Segmented.vue'
 import SigScope from '@/components/ui/SigScope.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { isQueuedError } from '@/api/client'
-import { flagOutcome, listTasks } from '@/api/tasks'
+import { flagOutcome } from '@/api/tasks'
 import { usePageKeys } from '@/composables/useCockpitKeys'
 import { useReveal } from '@/composables/useReveal'
 import { useViewMode } from '@/composables/useViewMode'
+import { useEntityCacheStore, isLocalRow } from '@/stores/entityCache'
 import { useOfflineStore } from '@/stores/offline'
 import { useOverviewStore } from '@/stores/overview'
 import { useToastStore } from '@/stores/toast'
 import type { HudSegment, ScopeItem } from '@/types/hud'
-import type { OutcomeKind, Task } from '@/types/task'
+import type { OutcomeKind } from '@/types/task'
+import type { CachedTask } from '@/stores/entityCache'
 import { SYNC_OPEN_EVENT } from '@/utils/fx'
 import { todayStr } from '@/utils/date'
 import { fadeEnter, fadeLeave } from '@/utils/motion'
@@ -29,17 +31,15 @@ import {
 /**
  * 工作成果页（M1 B1）：把首屏成果卡的「标记一条今天的工作成果」从断头路变成真入口。
  *
- * 数据源是 `/tasks?work_date=<日>`——与成果卡 `outcome_projection` 的谓词
- * （`work_date == today`、不看 status）**完全同口径**，所以本页带标记行数与卡片
- * counts 求和应当相等（§八.2 锚点 4）。刻意不按 done 过滤：D-3 只认显式标记，
- * 一条 `todo` 也可以先标「汇报」。
- *
- * 写入口唯一走 `flagOutcome()`，它是**整体覆盖** `outcome_flags`：必须传合并后的
- * 完整对象，传 `{report:true}` 会把已有 `customer:true` 清掉（api/tasks.ts 顶注）。
+ * 数据源是 entityCache（B6 / TD-13），过滤条件与 /tasks 同口径：
+ *   - `work_date == date`，
+ *   - 排 archived（首屏成果卡的 `outcome_projection` 谓词相同）。
+ * 离线新建行立即出现；待同步行打待同步徽章。
  */
 const toast = useToastStore()
 const offline = useOfflineStore()
 const ov = useOverviewStore()
+const cache = useEntityCacheStore()
 const { mode: viewMode } = useViewMode()
 const isCockpit = computed(() => viewMode.value === 'cockpit')
 
@@ -57,25 +57,15 @@ const scopeOptions: { value: Scope; label: string }[] = [
 /** 默认吃服务端快照日（§五.4：前端不得用 new Date() 另取「今天」）。 */
 const date = ref(ov.snapDate ?? todayStr())
 const dateTouched = ref(false)
-const rows = ref<Task[]>([])
-const total = ref(0)
-const loading = ref(false)
+
+/** B6：从 entityCache 读取当日行，过滤等价于 `listTasks({ work_date: date })`。 */
+const rows = computed(() => cache.query({ date: date.value }))
+const total = computed(() => rows.value.length)
+const loading = computed(() => !cache.hydrated)
 const savingId = ref<number | null>(null)
-/** 离线入队的行：标记未生效，禁用 chips 防二次 toggle 造成 base_version 过期。 */
-const pendingIds = ref<number[]>([])
 
 async function load() {
-  loading.value = true
-  try {
-    const page = await listTasks({ work_date: date.value, size: 200 })
-    rows.value = page.items
-    total.value = page.total
-    pendingIds.value = []
-  } catch (err) {
-    toast.push(err instanceof Error ? err.message : '加载失败', 'danger')
-  } finally {
-    loading.value = false
-  }
+  await offline.refreshState()
 }
 
 onMounted(async () => {
@@ -95,7 +85,8 @@ const visibleRows = computed(() => {
   return rows.value
 })
 const flaggedCount = computed(() => rows.value.filter((r) => hasAnyFlag(r.outcome_flags)).length)
-const truncated = computed(() => total.value > rows.value.length)
+/** B6：缓存全量，无分页截断。 */
+const truncated = computed(() => false)
 
 const kindCounts = computed<Record<OutcomeKind, number>>(() => {
   const acc = { report: 0, material: 0, content: 0, customer: 0, experience: 0 }
@@ -156,14 +147,21 @@ usePageKeys({
   },
 })
 
-function isOn(row: Task, kind: OutcomeKind): boolean {
+function isOn(row: CachedTask, kind: OutcomeKind): boolean {
   return Boolean(row.outcome_flags?.[kind])
 }
 
-async function toggle(row: Task, kind: OutcomeKind) {
-  if (savingId.value !== null || pendingIds.value.includes(row.id)) return
+async function toggle(row: CachedTask, kind: OutcomeKind) {
+  if (savingId.value !== null || cache.isPending(row)) return
+  if (isLocalRow(row)) {
+    // B6 / §四.12：本地行打标，更新缓存 + merge 进队列里的 create op
+    const merged = { ...(row.outcome_flags ?? {}), [kind]: !isOn(row, kind) }
+    await cache.updateLocal(row.key, { outcome_flags: merged })
+    await offline.mergeIntoCreateOp(row.ref_uuid!, { outcome_flags: merged })
+    toast.push(!isOn(row, kind) ? `已标记「${OUTCOME_LABELS[kind]}」` : `已取消「${OUTCOME_LABELS[kind]}」`, 'info')
+    return
+  }
   const next = !isOn(row, kind)
-  // 整体覆盖：合并现有 flags 再翻转目标键，绝不只传单个键
   const merged = { ...(row.outcome_flags ?? {}), [kind]: next }
   savingId.value = row.id
   try {
@@ -174,20 +172,16 @@ async function toggle(row: Task, kind: OutcomeKind) {
       `flag-${row.id}-${kind}-${next ? 1 : 0}-${Date.now()}`,
     )
     if (updated) {
-      rows.value = rows.value.map((r) => (r.id === updated.id ? updated : r))
+      await cache.applyTask(updated)
       toast.push(next ? `已标记「${OUTCOME_LABELS[kind]}」` : `已取消「${OUTCOME_LABELS[kind]}」`, 'info')
-      // 让首屏成果卡下次进入时就是新数（store 持有唯一快照）
       void ov.refresh()
-    } else {
-      await load()
     }
   } catch (err) {
     if (isQueuedError(err)) {
-      // 拦截器已提示入队；这里只把行标记为待同步，不改本地 flags（TD-13 无 optimistic 缓存）
-      pendingIds.value = [...pendingIds.value, row.id]
+      // 拦截器已入队，乐观 applyOp 已更新 outcome_flags
     } else if ((err as { response?: { status?: number } })?.response?.status === 409) {
-      toast.pushError(err, '版本冲突，已刷新列表')
-      await load()
+      toast.pushError(err, '版本冲突，已同步最新状态')
+      await offline.refreshState()
     } else {
       toast.pushError(err, '打标失败')
     }
@@ -258,7 +252,7 @@ async function toggle(row: Task, kind: OutcomeKind) {
               </span>
               <span class="outcome-title">{{ row.title }}</span>
               <span v-if="row.project" class="chip due-chip">{{ row.project }}</span>
-              <span v-if="pendingIds.includes(row.id)" class="chip due-chip">待同步</span>
+              <span v-if="cache.isPending(row)" class="chip due-chip">待同步</span>
             </div>
             <div class="outcome-kinds">
               <button
@@ -266,7 +260,7 @@ async function toggle(row: Task, kind: OutcomeKind) {
                 :key="k"
                 type="button"
                 :class="['kind-btn', { on: isOn(row, k) }]"
-                :disabled="savingId !== null || pendingIds.includes(row.id)"
+                :disabled="savingId !== null || cache.isPending(row)"
                 :aria-pressed="isOn(row, k)"
                 :title="`${isOn(row, k) ? '取消' : '标记'}「${OUTCOME_LABELS[k]}」`"
                 @click="toggle(row, k)"
