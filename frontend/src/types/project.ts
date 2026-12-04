@@ -16,7 +16,9 @@ export interface ProjectStats {
   spent_min: number
   /** null = 无分母（显示「—」）；0 = 有分母但没做完。TD-27 修的就是把 note 算进分母。 */
   progress: number | null
-  /** null = 没传 today 所以**没算**，不是「没有逾期」。 */
+  /** null = 没传 today 所以**没算**，不是「没有逾期」。谓词是 `COALESCE(due_date, work_date)`，
+   *  与待办卡的 `work_date` 不同尺（§九 **D-6** 已定案：本列文案写「超期未交付」，待办侧写
+   *  「欠账」，两个数字不得互相对账）。 */
   overdue_count: number | null
 }
 

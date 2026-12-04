@@ -176,7 +176,7 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/system/data',
         label: '数据管理',
-        milestone: 'M1',
+        milestone: 'M4',
         icon: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
         planned: [
           '导出 / 导入（JSON、CSV）',
