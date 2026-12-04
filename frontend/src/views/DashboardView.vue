@@ -2,7 +2,17 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
-import client from '@/api/client'
+import client, { isQueuedError } from '@/api/client'
+import {
+  createTask,
+  deleteTask,
+  updateTask,
+  startTimer,
+  stopTimer,
+  addSubtask,
+  updateSubtask,
+  removeSubtask,
+} from '@/api/tasks'
 import BriefingCard from '@/components/business/BriefingCard.vue'
 import FocusTimer from '@/components/business/FocusTimer.vue'
 import LogCard from '@/components/business/LogCard.vue'
@@ -15,19 +25,22 @@ import HudSysbar from '@/components/ui/HudSysbar.vue'
 import SigScope from '@/components/ui/SigScope.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCountUp } from '@/composables/useCountUp'
-import { useLogs } from '@/composables/useLogs'
 import { useReveal } from '@/composables/useReveal'
 import { useViewMode } from '@/composables/useViewMode'
 import { useAlertHistoryStore } from '@/stores/alerts'
+import { useEntityCacheStore, isLocalRow } from '@/stores/entityCache'
 import { useOfflineStore } from '@/stores/offline'
 import { useOverviewStore } from '@/stores/overview'
+import { useTaskStore } from '@/stores/task'
 import { useToastStore } from '@/stores/toast'
 import { cardData, type CardState, type OverviewCardKey, type Unavailable } from '@/types/overview'
-import type { LogCreatePayload, LogEntry, LogType } from '@/types/log'
+import type { LogCreatePayload, LogEntry } from '@/types/log'
 import type { HudSegment, ScopeItem } from '@/types/hud'
 import { prettyDate, todayStr } from '@/utils/date'
 import { fireConfetti, openKeymap, SYNC_OPEN_EVENT } from '@/utils/fx'
 import { formatDuration, LOG_TYPE_META } from '@/utils/logMeta'
+import { OUTCOME_LABELS } from '@/utils/taskMeta'
+import { createFromLogPayload, patchFromLogPayload, taskToLogEntry } from '@/utils/taskAdapter'
 import {
   EASE_OUT,
   FX_TIER_EVENT,
@@ -39,22 +52,14 @@ import {
 } from '@/utils/motion'
 import { cycleVolume, getVolumeLevel, playSound, SOUND_EVENT, volumeLabel, volumeToast } from '@/utils/sound'
 
-const {
-  todayLogs,
-  stats,
-  weekStats,
-  loading,
-  refresh,
-  refreshWeek,
-  create,
-  update,
-  remove,
-  startTimer,
-  stopTimer,
-  addSubtask,
-  toggleSubtask,
-  removeSubtask,
-} = useLogs()
+/**
+ * 今日任务 feed（B3 / D-8）：读写同切 `/tasks`。适配产物的 id 是 **task id**，
+ * 拿它打 legacy `/logs` 写接口会命中错误实体——写操作一律走 api/tasks。
+ * B5（D-10）：FocusTimer 已切 tasks，legacy 只剩模板链路（物化留双写桥）。
+ */
+const taskStore = useTaskStore()
+const todayLogs = computed(() => taskStore.todayTasks.map(taskToLogEntry))
+const loading = computed(() => taskStore.loading)
 const toast = useToastStore()
 const saving = ref(false)
 const { mode } = useViewMode()
@@ -62,10 +67,18 @@ const isCockpit = computed(() => mode.value === 'cockpit')
 
 /* 六轮系统灯条：链路/库日志模式/特效级/离线队列/阻塞 实时遥测 */
 const offline = useOfflineStore()
-/** /overview 读数（M1 切读路径）。与 legacy `stats`（/stats/today）并存一个迭代做对照。 */
+/** /overview 读数（M1 切读路径）。B3 起 feed 也走 /tasks，legacy stats 在本页退役。 */
 const ov = useOverviewStore()
+/** B6 / TD-13：实体缓存，写入后镜像服务端响应，避免重拉列表。 */
+const cache = useEntityCacheStore()
 const linkOk = computed(() => offline.online && offline.backendUp !== false)
-const blockedRaw = computed(() => stats.value?.by_type?.blocked ?? 0)
+/** 状态分布（§四.8 / D-7）：遥测带/SigScope/BLK/周分布环都吃它，不再用 legacy by_type。 */
+const statusCounts = computed(() => cardData(ov.statusCounts ?? undefined))
+const todayMix = computed(() => statusCounts.value?.today ?? null)
+const weekMix = computed(() => statusCounts.value?.week ?? null)
+/** status_counts 不可用时读数显「—」，绝不拿 0 顶替（§三 规则 2）。 */
+const mixKnown = computed(() => todayMix.value !== null)
+const blockedRaw = computed(() => todayMix.value?.by_status.blocked ?? 0)
 const fxTier = ref(getFxTier())
 const dbJournal = ref('…')
 const soundLevel = ref(getVolumeLevel())
@@ -107,7 +120,7 @@ const sysSegments = computed<HudSegment[]>(() => [
   },
   {
     key: 'blk',
-    label: `BLK·${blockedRaw.value}`,
+    label: `BLK·${mixKnown.value ? blockedRaw.value : '—'}`,
     tone: blockedRaw.value ? 'bad' : undefined,
     beacon: blockedRaw.value > 0,
     action: true,
@@ -153,7 +166,8 @@ const SCOPE_POS = [
 ] as const
 
 const scopeItems = computed<ScopeItem[]>(() =>
-  SCOPE_POS.map((p) => ({ ...p, count: stats.value?.by_type?.[p.key] ?? 0 })),
+  // 不可用时全 0 → 示波镜无 blip（无信号），不伪造数字
+  SCOPE_POS.map((p) => ({ ...p, count: todayMix.value?.by_status[p.key] ?? 0 })),
 )
 
 /* 十轮告警联动：阻塞新增联动 alert 音效，并同步记入告警历史（BLK raised/cleared） */
@@ -180,25 +194,21 @@ useReveal(pageEl)
 const chartsEl = ref<HTMLElement | null>(null)
 useReveal(chartsEl, { scroll: true })
 
-const doneCount = useCountUp(computed(() => stats.value?.by_type?.done ?? 0))
-const doingCount = useCountUp(computed(() => stats.value?.by_type?.doing ?? 0))
-const todoCount = useCountUp(computed(() => stats.value?.by_type?.todo ?? 0))
-const blockedCount = useCountUp(computed(() => stats.value?.by_type?.blocked ?? 0))
+const doneCount = useCountUp(computed(() => todayMix.value?.by_status.done ?? 0))
+const doingCount = useCountUp(computed(() => todayMix.value?.by_status.doing ?? 0))
+const todoCount = useCountUp(computed(() => todayMix.value?.by_status.todo ?? 0))
+const blockedCount = useCountUp(computed(() => todayMix.value?.by_status.blocked ?? 0))
 
-const focusLabel = computed(() => formatDuration(stats.value?.focus_min ?? 0) || '0m')
-const weekDays = computed(() => weekStats.value?.days ?? [])
-/* 九轮仪表 bench：周负载柱图取每日记录数 */
+const focusLabel = computed(() =>
+  mixKnown.value ? formatDuration(todayMix.value?.focus_min ?? 0) || '0m' : '—',
+)
+/** 周柱图/趋势吃 `week_rate.trend`（自然周，与大环同源），不再用 legacy /stats/week。 */
+const weekDays = computed(() => cardData(ov.cards?.week_rate)?.trend ?? [])
+/* 九轮仪表 bench：周负载柱图取每日任务数（分母排 note/archived，§四.5） */
 const weekTotals = computed(() => weekDays.value.map((d) => d.total))
+/** 周分布环吃 status_counts.week（含 note 五态）；与 week_rate 分母用途不同，禁止对账。 */
 const weekByType = computed(
-  () =>
-    weekStats.value?.by_type ??
-    ({
-      done: 0,
-      doing: 0,
-      todo: 0,
-      blocked: 0,
-      note: 0,
-    } as Record<LogType, number>),
+  () => weekMix.value?.by_status ?? { done: 0, doing: 0, todo: 0, blocked: 0, note: 0 },
 )
 
 /* ---------- 指挥舱甲板：问候 + 完成率大环 + 遥测数据带 ---------- */
@@ -209,7 +219,8 @@ const greeting = computed(() => {
   if (h < 18) return '下午好'
   return '晚上好'
 })
-const dateLine = computed(() => prettyDate(todayStr()))
+// 快照基准日优先（§五.4）；首份快照未拉到前暂用浏览器今天，拉到后自动校准
+const dateLine = computed(() => prettyDate(ov.snapDate ?? todayStr()))
 
 /* 驾驶舱实时时钟：跳秒遥测，卸载清定时器 */
 const clock = ref('')
@@ -220,8 +231,8 @@ function tickClock() {
   const p = (n: number) => String(n).padStart(2, '0')
   clock.value = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
-/** `total` 只服务 legacy 仪表（旧遥测带的条形宽度、「今日任务」栏头），**不是**环的分母。 */
-const total = computed(() => stats.value?.total ?? 0)
+/** feed 头「共 N 条」：/tasks meta.total（work_date=快照日、排 archived），与 status_counts.today.total 对账（锚点 5c）。未拉到显「—」。 */
+const total = computed(() => taskStore.todayTotal)
 
 /**
  * 卡片不可用时怎么说。两种成因必须分开（§三 规则 2 / D-4）：里程碑未到≠取数失败，
@@ -275,27 +286,20 @@ const motto = computed(() => {
 })
 
 const telemetry = computed(() => [
-  { key: 'done', label: '已完成', value: doneCount.value, tone: 'success', raw: stats.value?.by_type?.done ?? 0 },
-  { key: 'doing', label: '进行中', value: doingCount.value, tone: 'primary', raw: stats.value?.by_type?.doing ?? 0 },
-  { key: 'todo', label: '待办', value: todoCount.value, tone: 'warning', raw: stats.value?.by_type?.todo ?? 0 },
-  { key: 'blocked', label: '阻塞', value: blockedCount.value, tone: 'danger', raw: stats.value?.by_type?.blocked ?? 0 },
+  { key: 'done', label: '已完成', value: mixKnown.value ? doneCount.value : '—', tone: 'success', raw: todayMix.value?.by_status.done ?? 0 },
+  { key: 'doing', label: '进行中', value: mixKnown.value ? doingCount.value : '—', tone: 'primary', raw: todayMix.value?.by_status.doing ?? 0 },
+  { key: 'todo', label: '待办', value: mixKnown.value ? todoCount.value : '—', tone: 'warning', raw: todayMix.value?.by_status.todo ?? 0 },
+  { key: 'blocked', label: '阻塞', value: mixKnown.value ? blockedCount.value : '—', tone: 'danger', raw: todayMix.value?.by_status.blocked ?? 0 },
 ])
 
 function barWidth(raw: number): string {
-  if (!total.value || !raw) return '0%'
-  return `${Math.max((raw / total.value) * 100, 6)}%`
+  // 分母 = status_counts.today.total（五态之和，服务端算），不再是 legacy stats.total
+  const denom = todayMix.value?.total ?? 0
+  if (!denom || !raw) return '0%'
+  return `${Math.max((raw / denom) * 100, 6)}%`
 }
 
 /* ---------- /overview 首屏读数（§二.1 九卡：六张 M1 + 三张 M2 占位） ---------- */
-
-/** 成果五类的中文名，与 `OUTCOME_KINDS`（`db/models/work.py`）及 nav「工作成果」逐项对应。 */
-const OUTCOME_LABELS: Record<string, string> = {
-  report: '汇报',
-  material: '资料',
-  content: '内容',
-  customer: '客户',
-  experience: '沉淀',
-}
 
 interface Readout {
   key: OverviewCardKey
@@ -306,6 +310,8 @@ interface Readout {
   tone: string
   /** ok 有数 / pending 里程碑未到（D-4）/ failed 该卡取数失败 / idle 还没拉到快照 */
   state: 'ok' | 'pending' | 'failed' | 'idle'
+  /** 有值时整格渲染为 RouterLink（B1：成果卡→/outcomes，引导文案不再是断头路）。 */
+  to?: string
 }
 
 /**
@@ -325,9 +331,10 @@ const readouts = computed<Readout[]>(() => {
     card: CardState<T> | undefined,
     tone: string,
     fmt: (data: T) => [string, string],
+    to?: string,
   ): void {
     if (!card) {
-      out.push({ key, label, value: '—', note: '等待 /overview', tone: 'neutral', state: 'idle' })
+      out.push({ key, label, value: '—', note: '等待 /overview', tone: 'neutral', state: 'idle', to })
       return
     }
     if (!card.available) {
@@ -338,11 +345,12 @@ const readouts = computed<Readout[]>(() => {
         note: unavailableText(card),
         tone: 'neutral',
         state: card.error ? 'failed' : 'pending',
+        to,
       })
       return
     }
     const [value, note] = fmt(card.data)
-    out.push({ key, label, value, note, tone, state: 'ok' })
+    out.push({ key, label, value, note, tone, state: 'ok', to })
   }
 
   // D-5 已拍板：该数按 `work_date` 算、与 due_date 无关 → 文案写「欠账」，不写「逾期」
@@ -355,24 +363,39 @@ const readouts = computed<Readout[]>(() => {
     // 「完成 N 条 + 投入 0 分钟」是契约允许的正确组合（§四.3），两者口径独立、不得互推
     `专注 ${formatDuration(d.focus_min) || '0m'}`,
   ])
-  push('projects', '进行中项目', cards?.projects, 'primary', (d) => [
-    String(d.count),
-    d.items.length
-      ? d.items
-          .slice(0, 2)
-          .map((p) => p.name)
-          .join('、')
-      : '暂无活跃项目',
-  ])
-  push('outcomes', '今日成果', cards?.outcomes, 'accent', (d) => {
-    if (!d.flagged) return ['0', '标记一条今天的工作成果']
-    const kinds = Object.entries(d.counts)
-      .filter(([, n]) => (n ?? 0) > 0)
-      .map(([k, n]) => `${OUTCOME_LABELS[k] ?? k} ${n}`)
-    // counts 求和只作读数展示，不参与任何比率计算（§五.3 禁的是另算口径）
-    const sum = Object.values(d.counts).reduce((a, n) => a + (n ?? 0), 0)
-    return [String(sum), kinds.join(' · ') || '今日无打标']
-  })
+  push(
+    'projects',
+    '进行中项目',
+    cards?.projects,
+    'primary',
+    (d) => [
+      String(d.count),
+      d.items.length
+        ? d.items
+            .slice(0, 2)
+            .map((p) => p.name)
+            .join('、')
+        : '暂无活跃项目',
+    ],
+    // B4：整格可点进只读项目页（B1 成果卡同款，引导不再是断头路）
+    '/projects',
+  )
+  push(
+    'outcomes',
+    '今日成果',
+    cards?.outcomes,
+    'accent',
+    (d) => {
+      if (!d.flagged) return ['0', '去标记一条今天的工作成果 →']
+      const kinds = Object.entries(d.counts)
+        .filter(([, n]) => (n ?? 0) > 0)
+        .map(([k, n]) => `${OUTCOME_LABELS[k as keyof typeof OUTCOME_LABELS] ?? k} ${n}`)
+      // counts 求和只作读数展示，不参与任何比率计算（§五.3 禁的是另算口径）
+      const sum = Object.values(d.counts).reduce((a, n) => a + (n ?? 0), 0)
+      return [String(sum), kinds.join(' · ') || '今日无打标']
+    },
+    '/outcomes',
+  )
   push('inbox', '待处理资料', cards?.inbox, 'neutral', () => ['—', ''])
   push('schedule', '今日日程', cards?.schedule, 'neutral', () => ['—', ''])
   push('capture', '快速收集', cards?.capture, 'neutral', () => ['—', ''])
@@ -435,8 +458,8 @@ function fireCompletePulse() {
 onMounted(() => {
   ringBar.value?.setAttribute('stroke-dasharray', String(C))
   ringBar.value?.setAttribute('stroke-dashoffset', String(C * (1 - pct.value / 100)))
-  void refresh()
-  void refreshWeek().catch(() => undefined)
+  // B6：feed 从 entityCache 计算，触发一次增量同步即可（refreshToday 内部调用 refreshState）
+  void taskStore.refreshToday(ov.snapDate ?? todayStr())
   // /overview 是只读 GET，不进离线队列也不会自动补传，只能显式拉一次
   void ov.refresh()
   tickClock()
@@ -510,25 +533,36 @@ onBeforeUnmount(() => {
 })
 
 /**
- * 写一次就补一次快照。
+ * 写一次补一次快照。
  *
- * 写入链路这一批**仍然走 legacy `/logs`**（双写桥会同步 `tasks`），所以新数字与旧列表
- * 会短暂对不上账——这正是「保留旧视图对照一个迭代」要看的差异。子任务不影响 `tasks`
- * 行与任何卡的分母，故不重拉。
+ * B6 / TD-13：todayTasks 从 entityCache 计算，写后通过 `cache.applyTask` 镜像服务端响应，
+ * 列表自动反映变化，无需重 fetch。这里只需重拉 overview 聚合数（服务端权威）。
  */
-function syncOverview() {
+function syncAfterWrite() {
   void ov.refresh()
+  // 异步触发一次增量同步，拉取其他设备产生的变更（非必须，但保证最终一致性）
+  void offline.refreshState()
+}
+
+function isConflict(err: unknown): boolean {
+  return (err as { response?: { status?: number } })?.response?.status === 409
 }
 
 async function onSubmit(payload: LogCreatePayload) {
   saving.value = true
   try {
-    await create(payload)
-    syncOverview()
+    const created = await createTask(
+      createFromLogPayload(payload, ov.snapDate ?? todayStr()),
+      crypto.randomUUID(),
+    )
+    // B6：镜像服务端响应入缓存，feed 立即出现新行
+    await cache.applyTask(created)
+    syncAfterWrite()
     if (payload.type === 'done') fireConfetti()
     toast.push('记录已保存')
   } catch (err) {
-    toast.pushError(err, '保存失败')
+    // isQueuedError: applyOp 已在入队时乐观插入，拦截器已提示
+    if (!isQueuedError(err)) toast.pushError(err, '保存失败')
   } finally {
     saving.value = false
   }
@@ -546,15 +580,37 @@ function startFirstRecord() {
 }
 
 async function onSave(payload: LogCreatePayload) {
-  if (!editing.value) return
+  const id = editing.value?.id
+  const t = id != null ? taskStore.todayTasks.find((x) => x.id === id) : undefined
+  if (!t) return
   saving.value = true
   try {
-    await update(editing.value.id, payload)
-    syncOverview()
+    const patch = patchFromLogPayload(payload)
+    if (isLocalRow(t)) {
+      // B6：本地行编辑，改缓存 + merge 进 create op
+      await cache.updateLocal(t.key, patch)
+      await offline.mergeIntoCreateOp(t.ref_uuid!, patch)
+    } else {
+      const updated = await updateTask(
+        t.id,
+        { ...patch, base_version: t.version },
+        crypto.randomUUID(),
+      )
+      await cache.applyTask(updated)
+    }
+    syncAfterWrite()
     toast.push('记录已更新')
     editing.value = null
   } catch (err) {
-    toast.pushError(err, '更新失败')
+    if (isQueuedError(err)) {
+      editing.value = null
+    } else if (isConflict(err)) {
+      toast.pushError(err, '版本冲突，已同步最新状态')
+      editing.value = null
+      await offline.refreshState()
+    } else {
+      toast.pushError(err, '更新失败')
+    }
   } finally {
     saving.value = false
   }
@@ -562,51 +618,99 @@ async function onSave(payload: LogCreatePayload) {
 
 async function onRemove(id: number) {
   if (!window.confirm('确定删除这条记录吗？')) return
+  const t = taskStore.todayTasks.find((x) => x.id === id)
   try {
-    await remove(id)
-    syncOverview()
+    if (t && isLocalRow(t)) {
+      // B6：本地行服务端不存在，干掉队列 create 及 dependent，从缓存移除
+      await offline.dropPendingCreate(t.ref_uuid!)
+      await cache.dropRow(t.key)
+    } else {
+      await deleteTask(id, crypto.randomUUID())
+      await cache.markDeleted(id)
+    }
+    syncAfterWrite()
     toast.push('记录已删除', 'info')
   } catch (err) {
-    toast.pushError(err, '删除失败')
+    if (!isQueuedError(err)) toast.pushError(err, '删除失败')
   }
 }
 
+/* 计时/子任务入口已恢复（B5 / §四.11）：全部走 /tasks，不收 base_version（后写者胜，
+ * 无 409 路径）；写后 syncAfterWrite 补快照 + feed。B6：缓存乐观更新。
+ * toast.pushError 对已入队错误自动跳过。 */
 async function onTimer(log: LogEntry) {
+  const t = taskStore.todayTasks.find((x) => x.id === log.id)
+  if (!t) return
+  const running = !!log.start_time && !log.end_time
   try {
-    if (log.start_time && !log.end_time) {
-      const stopped = await stopTimer(log.id)
-      syncOverview()
-      toast.push(`计时结束，本段专注 ${stopped.duration_min} 分钟`, 'info')
+    if (isLocalRow(t)) {
+      await offline.enqueueOp({
+        entity: 'task',
+        op: running ? 'timer_stop' : 'timer_start',
+        entity_id: null,
+        ref_uuid: t.ref_uuid,
+        base_version: null,
+        minutes: null,
+        kind: null,
+        payload: { at: new Date().toISOString().slice(0, 19) },
+        summary: `${running ? '停止计时' : '开始计时'}「${t.title.slice(0, 20)}」`,
+      })
+    } else if (running) {
+      const updated = await stopTimer(log.id, crypto.randomUUID())
+      await cache.applyTask(updated)
     } else {
-      await startTimer(log.id)
-      toast.push('计时开始，专注当下', 'info')
+      const updated = await startTimer(log.id, crypto.randomUUID())
+      await cache.applyTask(updated)
     }
+    toast.push(running ? '计时已停止，时长已计入' : '计时已开始')
+    syncAfterWrite()
   } catch (err) {
-    toast.pushError(err, '计时操作失败')
+    if (!isQueuedError(err)) toast.pushError(err, running ? '停止计时失败' : '开始计时失败')
   }
 }
 
 async function onSubtaskAdd(logId: number, title: string) {
+  const t = taskStore.todayTasks.find((x) => x.id === logId)
+  if (t && isLocalRow(t)) {
+    toast.push('子任务需联网后添加，请先同步行', 'warning')
+    return
+  }
   try {
-    await addSubtask(logId, title)
+    const updated = await addSubtask(logId, title, crypto.randomUUID())
+    await cache.applyTask(updated)
+    syncAfterWrite()
   } catch (err) {
-    toast.pushError(err, '子任务添加失败')
+    if (!isQueuedError(err)) toast.pushError(err, '添加子任务失败')
   }
 }
 
 async function onSubtaskToggle(logId: number, subtaskId: number, done: boolean) {
+  const t = taskStore.todayTasks.find((x) => x.id === logId)
+  if (t && isLocalRow(t)) {
+    toast.push('子任务需联网后操作，请先同步行', 'warning')
+    return
+  }
   try {
-    await toggleSubtask(logId, subtaskId, done)
+    const updated = await updateSubtask(logId, subtaskId, { done }, crypto.randomUUID())
+    await cache.applyTask(updated)
+    syncAfterWrite()
   } catch (err) {
-    toast.pushError(err, '子任务更新失败')
+    if (!isQueuedError(err)) toast.pushError(err, '子任务状态更新失败')
   }
 }
 
 async function onSubtaskRemove(logId: number, subtaskId: number) {
+  const t = taskStore.todayTasks.find((x) => x.id === logId)
+  if (t && isLocalRow(t)) {
+    toast.push('子任务需联网后操作，请先同步行', 'warning')
+    return
+  }
   try {
-    await removeSubtask(logId, subtaskId)
+    const updated = await removeSubtask(logId, subtaskId, crypto.randomUUID())
+    await cache.applyTask(updated)
+    syncAfterWrite()
   } catch (err) {
-    toast.pushError(err, '子任务删除失败')
+    if (!isQueuedError(err)) toast.pushError(err, '删除子任务失败')
   }
 }
 </script>
@@ -667,12 +771,12 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
             第 {{ quoteCard.index + 1 }}/{{ quoteCard.count }} 条 · {{ quoteCard.source }} ·
             {{ quoteCard.day }}
           </div>
-          <!-- 旧仪表带：来自 legacy /stats/today（log_entries 口径），本周与 /overview 并存做对照 -->
+          <!-- 遥测带：/overview status_counts.today（tasks 口径，work_date=今天，含 note、排 archived） -->
           <div
             class="tele-legend"
-            title="旧接口 /stats/today 的分状态计数，含 note；与下方 OVERVIEW 读数不同口径"
+            title="来自 /overview status_counts.today：按 work_date=今天的五态分布，含 note、不含 archived；与下方 feed 同源（/tasks，锚点 5c 对账）"
           >
-            LEGACY·/stats/today
+            OVERVIEW·今日分布
           </div>
           <div class="deck-telemetry">
             <div v-for="t in telemetry" :key="t.key" class="tele-item">
@@ -713,21 +817,27 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
         </span>
       </header>
       <div class="ov-grid">
-        <div v-for="r in readouts" :key="r.key" :class="['ov-tile', `is-${r.state}`]">
+        <component
+          :is="r.to ? 'RouterLink' : 'div'"
+          v-for="r in readouts"
+          :key="r.key"
+          v-bind="r.to ? { to: r.to } : {}"
+          :class="['ov-tile', `is-${r.state}`, { 'is-link': !!r.to }]"
+        >
           <span class="ov-top">
             <i class="ov-dot" :style="{ background: `var(--${r.tone})` }" aria-hidden="true"></i>
             {{ r.label }}
           </span>
           <span class="ov-value">{{ r.value }}</span>
           <span class="ov-note">{{ r.note || '—' }}</span>
-        </div>
+        </component>
       </div>
     </GlassCard>
 
     <!-- 九轮仪表 bench：专注计量 / 同步队列灯 / 周负载 / 会话 uptime -->
     <HudGauges
       v-if="isCockpit"
-      :focus-min="stats?.focus_min ?? 0"
+      :focus-min="todayMix?.focus_min ?? null"
       :pending="offline.pending"
       :failed="offline.failedOps.length"
       :conflicts="offline.conflictOps.length"
@@ -743,7 +853,15 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
         <header class="zone-head">
           <span class="zone-tick" aria-hidden="true"></span>
           <h3 class="zone-title">今日任务</h3>
-          <span class="zone-meta">共 {{ total }} 条</span>
+          <span class="zone-meta">
+            共 {{ total ?? '—' }} 条<template v-if="taskStore.truncated">（仅载前 200）</template>
+          </span>
+          <span
+            class="tele-legend"
+            title="列表与计数走 /tasks（work_date=快照日、排 archived），与上方 OVERVIEW 读数同源对账（B3 / D-8）"
+          >
+            TASKS·/tasks
+          </span>
           <RouterLink class="zone-link" to="/tasks/today">全部 →</RouterLink>
         </header>
 
@@ -824,7 +942,7 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
           <span class="zone-tick" aria-hidden="true"></span>
           <h3 class="zone-title">本周脉搏</h3>
           <span class="zone-meta">
-            本周专注 {{ formatDuration(weekStats?.focus_total ?? 0) || '0m' }}
+            本周专注 {{ weekMix ? formatDuration(weekMix.focus_min) || '0m' : '—' }}
           </span>
         </header>
         <div class="pulse-grid">
