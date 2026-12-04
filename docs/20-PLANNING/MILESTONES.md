@@ -50,7 +50,7 @@
   | 批次 | 内容 | 关联 | 状态 |
   | --- | --- | --- | --- |
   | B1 成果打标闭环 | `/outcomes` 真页 + `flagOutcome()` 接 UI + 首屏成果卡入口（现 0 调用方，引导文案是断头路） | §四.6、D-3 | ✅ 已落地（12-04） |
-  | B2 驾驶舱数字口径收尾 | `sysSegments`/`scopeItems`/`weekTotals` 切 `/overview`；`dateLine` 吃 `ov.snapDate`；`isOverdue()` 第三套尺改名（D-6 边界）；`PetApp` 切 `/overview`（第三个错数消费者） | D-5/D-6、TD-28 | ⏳ |
+  | B2 驾驶舱数字口径收尾（**全栈**，12-04 修订） | **契约扩展（D-7）**：`/overview` 加顶层 `status_counts{today,week}`（五态分布+focus，工作中心 §四.8）；遥测带/SigScope/BLK/周分布环/本周专注切它，周柱图切 `week_rate.trend`；`dateLine` 吃 `ov.snapDate`；`isOverdue()` 第三套尺改名「已过截止」（D-6 边界，谓词不动）；`PetApp` 切 `/overview`；冒烟补锚点 5；feed 列表保留 legacy 至 B3 | D-5/D-6/D-7、TD-28 | ✅ 完成（12-04：后端 34/34、全库 165、冒烟锚点 5a～5d 生产 68/68、前端三件套绿；未提交） |
   | B3 今日任务页切 `/tasks` | LogsView 读路径切 tasks + 旧 `logs` 降级只读 | TD-12 | ⏳ |
   | B4 项目页只读落地 | `/projects` 真页（读）；**写**接口移 M2 | §四.4 | ⏳ |
   | B5 TD-30 收尾 | `TaskOut` 露出 `started_at`/`ended_at` + 前端计时展示 | TD-30 | ⏳ |

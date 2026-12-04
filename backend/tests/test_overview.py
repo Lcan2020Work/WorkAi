@@ -18,7 +18,7 @@ from sqlalchemy import event, text
 
 from app.core import clock
 from app.db.engine import get_engine, session_scope
-from app.db.models import OUTCOME_KINDS, Task
+from app.db.models import OUTCOME_KINDS, WORK_STATUSES, Task
 from app.db.uow import UnitOfWork
 from app.repositories.project_repo import ProjectRepository
 from app.repositories.task_repo import TaskRepository
@@ -598,3 +598,103 @@ def test_projects_are_read_only_in_m1(client, db, owner_id):
     missing = client.get(f"{PROJECTS_URL}/999999")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "PROJECT_NOT_FOUND"
+
+
+# ══ 八、status_counts（§四.8 / D-7，B2 新增顶层字段）══════════════════
+def _status_data(payload):
+    envelope = payload.status_counts
+    assert envelope["available"] is True, f"status_counts 不可用：{envelope}"
+    return envelope["data"]
+
+
+def test_status_counts_is_top_level_not_tenth_card(client, db, owner_id):
+    """D-7：`status_counts` 与 cards 平级，**不进九卡键集**（冒烟 len(cards)==9 不变）。"""
+    body = client.get(OVERVIEW).json()["data"]
+    assert set(body["cards"]) == set(OVERVIEW_CARDS)
+    assert "status_counts" not in body["cards"], "做成第十张卡会破坏九卡叙事与冒烟断言"
+    sc = body["status_counts"]
+    assert sc["available"] is True
+    for bucket in (sc["data"]["today"], sc["data"]["week"]):
+        assert set(bucket["by_status"]) == set(WORK_STATUSES), "五键恒定，前端按固定键取值"
+        assert bucket["total"] == sum(bucket["by_status"].values())
+
+
+def test_status_counts_buckets(seeded):
+    """§四.8 口径：today 不含欠账、week 含 note、focus 与 done_today 同口径。
+
+    固定种子下：today = doing 1 + done 1 + note 1（focus 15+45+20=80）；
+    week = 再加 yesterday_open(todo) 与 week_done(done)（focus 再加 60=140）。
+    三条逾期欠账（11-27/11-28/12-02）不在 today 桶——它们归待办卡管。
+    """
+    _, _, owner_id = seeded
+    payload = _build(owner_id)
+    sc = _status_data(payload)
+    assert sc["today"]["by_status"] == {"todo": 0, "doing": 1, "blocked": 0, "done": 1, "note": 1}
+    assert sc["today"]["total"] == 3, "todo_open.count==4 含欠账，today 桶不含——两个数字不得混用"
+    assert sc["today"]["focus_min"] == 80
+    assert sc["today"]["focus_min"] == _data(payload, "done_today")["focus_min"], (
+        "同屏两个「今日专注」必须相等（同一份 focus 谓词）"
+    )
+    assert sc["week"]["by_status"] == {"todo": 1, "doing": 1, "blocked": 0, "done": 2, "note": 1}
+    assert sc["week"]["total"] == 5
+    assert sc["week"]["focus_min"] == 140
+    # week_rate 分母排 note（4）而分布含 note（5）：用途不同，差异是口径而不是 bug
+    assert _data(payload, "week_rate")["total"] == 4
+
+
+def test_status_counts_excludes_archived_but_focus_includes_it(seeded):
+    """archived 不进分布（五键里没有它），但花掉的时间是真发生的 → focus 继续含。"""
+    _, _, owner_id = seeded
+    with session_scope() as session:
+        TaskRepository(session).create(owner_id, {
+            "title": "归档的", "status": "archived", "work_date": TODAY, "spent_min": 100,
+        })
+    payload = _build(owner_id)
+    sc = _status_data(payload)
+    assert sc["today"]["total"] == 3, "archived 混进了分布"
+    assert "archived" not in sc["today"]["by_status"]
+    assert sc["today"]["focus_min"] == 180, "80 + 100，与 focus_on 不带状态过滤同口径"
+    assert sc["today"]["focus_min"] == _data(payload, "done_today")["focus_min"]
+
+
+def test_status_counts_empty_db_is_correct_zero(db, owner_id):
+    """空库的 0 是**正确的 0**（字段在、链路通），五键仍须齐全。"""
+    sc = _status_data(_build(owner_id))
+    for bucket in (sc["today"], sc["week"]):
+        assert bucket["by_status"] == {s: 0 for s in WORK_STATUSES}
+        assert bucket["total"] == 0 and bucket["focus_min"] == 0
+
+
+def test_status_counts_matches_tasks_endpoint(client, db, owner_id):
+    """锚点 5（§四.8）：五态各对 `GET /tasks?status=X&work_date=today` 的 meta.total；
+    total 对 `exclude_status=archived`；focus 对 done_today 卡。跨接口对账，不靠人记。"""
+    today, _, _ = _seed_relative(owner_id)
+    payload = _build(owner_id, now=REAL_NOW)
+    sc = _status_data(payload)
+    for status in WORK_STATUSES:
+        resp = client.get(TASKS_URL, params={"status": status, "work_date": today.isoformat()})
+        assert resp.status_code == 200, resp.text[:300]
+        assert resp.json()["meta"]["total"] == sc["today"]["by_status"][status], (
+            f"{status} 分布与明细页不一致（TD-25 同族）"
+        )
+    resp = client.get(TASKS_URL, params={"work_date": today.isoformat(), "exclude_status": "archived"})
+    assert resp.json()["meta"]["total"] == sc["today"]["total"]
+    assert sc["today"]["focus_min"] == _data(payload, "done_today")["focus_min"]
+
+
+def test_status_counts_degrades_independently(client, db, owner_id, monkeypatch):
+    """它坏了只降级这一个字段，九卡不受影响（信封三规则对顶层字段同样适用）。"""
+    def _boom(self, *_args, **_kwargs):
+        self._session.execute(text("SELECT * FROM table_that_does_not_exist"))
+
+    monkeypatch.setattr(TaskRepository, "status_distribution", _boom)
+    resp = client.get(OVERVIEW)
+    assert resp.status_code == 200
+    body = resp.json()["data"]
+    sc = body["status_counts"]
+    assert sc["available"] is False
+    assert sc["error"]["code"] == "OVERVIEW_CARD_UNAVAILABLE"
+    assert sc["error"]["details"]["card"] == "status_counts"
+    assert "data" not in sc, "降级不得带 data，更不得降级成数字 0"
+    for name in ("todo_open", "done_today", "week_rate", "projects", "outcomes", "quote"):
+        assert body["cards"][name]["available"] is True, f"{name} 被 status_counts 的失败拖垮了"

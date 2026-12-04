@@ -301,7 +301,7 @@ def main() -> int:
           st == 204 and task is not None and task[4] is not None and any(o[0] == "delete" for o in ops),
           f"{st} ops={[o[0] for o in ops]}")
 
-    print("\n== 10. 首屏一致性（/overview vs 明细接口，§八.2 三锚点） ==")
+    print("\n== 10. 首屏一致性（/overview vs 明细接口，§八.2 锚点对账） ==")
     # 为什么把锚点放进冒烟而不只留在 `test_overview.py`：单测跑的是临时库里的派生数据，
     # 这里跑的是**用户真库里此刻的数据**，且打的是**正在服务的那个进程**（不是 TestClient）。
     # 两边都漏，就只有“卡片与明细页各算一套”这一类 bug 能活到线上（TD-25 同族）。
@@ -397,6 +397,38 @@ def main() -> int:
     check("锚点 4 成果卡：counts == 明细带标记行数（防截断）",
           oc_total == len(oc_rows) and all(card_counts.get(k, 0) == list_counts[k] for k in kinds),
           f"card={card_counts} list={list_counts} total={oc_total}")
+
+    # 锚点 5（M1 B2，D-7）：顶层 status_counts 与明细页对账。字段与 cards 平级
+    # （不是第十卡，九卡断言不动）；by_status 恒五键（排 archived），
+    # focus_min 无状态过滤（与 focus_on 同谓词）。week 桶含 note，与 week_rate
+    # 分母（排 note/archived）用途不同，禁止互相对账——这里只对 today 桶。
+    sc_env = ov_data.get("status_counts") or {}
+    if sc_env.get("available") is not True:
+        print(f"  !! status_counts 不可用：{json.dumps(sc_env, ensure_ascii=False)[:200]}")
+    sc_today = (sc_env.get("data") or {}).get("today") or {}
+    sc_by = sc_today.get("by_status") or {}
+    check("锚点 5a status_counts 顶层在场且五键齐全（不在 cards 里）",
+          sc_env.get("available") is True
+          and set(sc_by) == {"todo", "doing", "blocked", "done", "note"}
+          and "status_counts" not in cards,
+          f"keys={sorted(sc_by)}")
+    sc_ok, sc_info = True, []
+    for s in ("todo", "doing", "blocked", "done", "note"):
+        _, s_page = q("/tasks", status=s, work_date=today, size=1)
+        n = (s_page.get("meta") or {}).get("total")
+        sc_ok = sc_ok and sc_by.get(s) == n
+        sc_info.append(f"{s}:{sc_by.get(s)}/{n}")
+    check("锚点 5b today.by_status == /tasks?status&work_date 计数（五态）",
+          sc_ok, " ".join(sc_info))
+    _, t_page = q("/tasks", work_date=today, exclude_status="archived", size=1)
+    t_total = (t_page.get("meta") or {}).get("total")
+    check("锚点 5c today.total == 当日排 archived 明细 total == 五键和",
+          sc_today.get("total") == t_total == sum(sc_by.values()),
+          f"sc={sc_today.get('total')} page={t_total}")
+    dt_focus = card("done_today").get("focus_min")
+    check("锚点 5d today.focus_min == done_today.focus_min（同谓词）",
+          sc_today.get("focus_min") == dt_focus,
+          f"sc={sc_today.get('focus_min')} done_today={dt_focus}")
 
     for name in ("inbox", "schedule", "capture"):
         c = cards.get(name) or {}
