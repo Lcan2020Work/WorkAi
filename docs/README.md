@@ -13,6 +13,8 @@
 6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）/ [iterations/M0-B.md](iterations/M0-B.md)（M0-B 质量体系，**已收工**）；**当前开工单元 M1（2026-12-02 已开工，TD-25 分页 total、TD-27 项目进度分母、TD-28 「GET 不写库」、TD-26 本地时区基准 + 0004 回填与 TD-29 计时器 UTC + 0005 防御性清洗已修，回归 131 例）** → [30-PRODUCT/工作中心.md](30-PRODUCT/工作中心.md)（总览 v2 卡片数据契约）。M0 已于 2026-12-02 重启后端补跑 `--release` **10/10 全绿**并正式打上仓库第一个 tag **`v0.6.0`**（原指向 `c53d176`，2026-12-02 挪至 M0 收工点 `ceec159`，未 push）
 7. **功能有没有漏** → [20-PLANNING/FEATURE-MATRIX.md](20-PLANNING/FEATURE-MATRIX.md)
 
+> **2026-12-05 取证状态**：M1 收尾批次 B1～B8 与两处优先项（P0 回归修复、B7 结构收敛方案）见 [MILESTONES.md §三](20-PLANNING/MILESTONES.md) 与 [B7-STRUCTURE.md](20-PLANNING/B7-STRUCTURE.md)。当前 HEAD 不是可收工基线（pytest 17 红 + vue-tsc 3 错，根因是 B5 交付被旧副本覆盖），先修 P0 再动结构。
+
 产品一句话：**把「工作计划 + 项目管控 + 资料收集 + 复盘成长」集中到一个人可长期使用的 AI 工作台**，减少翻盘与反复打开项目目录（需求 2 是灵魂，M2 兑现）。
 
 ## 二、目录结构
@@ -30,6 +32,7 @@ docs/
 │   └── SECURITY.md              角色×数据范围×权限点、本地文件桥、网络姿态
 ├── 20-PLANNING/               ← 计划层
 │   ├── MILESTONES.md            M0–M7 排期、验收口径、风险登记册
+│   ├── B7-STRUCTURE.md          B7 结构收敛取证与开工方案（2026-12-05，含 P0 回归修复方案，待拍板）
 │   └── FEATURE-MATRIX.md        六大板块 × P0/P1/P2 完备性矩阵
 ├── 30-PRODUCT/                ← 板块级 PRD（M1 起按需创建，一个板块一份）
 │   ├── 工作中心.md              M1 开工文档：总览 v2 的 9 张 P0 卡片数据契约与验收口径
