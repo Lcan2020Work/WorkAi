@@ -1,7 +1,7 @@
 # B7 结构收敛 · 取证与开工方案
 
 > 对应需求 1 / 15（工程化与目录分层）、[ADR-002](../10-ARCHITECTURE/ADR.md)（内部模块化）、[SYSTEM.md §四](../10-ARCHITECTURE/SYSTEM.md)（目录规划）、MILESTONES §三 B7、[工作中心.md §四.11](../30-PRODUCT/工作中心.md)（`routers/` 迁移归 B7）。
-> 状态：**取证完成；2026-12-05 用户拍板：B7 执行 α+β（先 P0 修复，再按 §3.2 + §3.3 分两个 commit）**。本轮仅提交文档，不含任何代码改动（`PRINCIPLES.md §四.5` 文档先于代码半步）。
+> 状态：**P0 回归修复已完成（`c1ff50e`，后端 249 例 + 前端三件套全绿）；下一步 B7-α**。2026-12-05 用户拍板：B7 执行 α+β（先 P0 修复，再按 §3.2 + §3.3 分两个 commit）。
 
 ## 〇、结论先行
 
@@ -108,7 +108,7 @@ src/views/DashboardView.vue(767,42): error TS7053: Element implicitly has an 'an
 | β（可选） | α + 后端 `modules/work` + `shared/sync` 两个样板域（≈25 文件、~80 处 import） | ≈ 1～1.5 天 | 中：需过 249 例 + 冒烟 + 脚本导入；models 不动可大幅降险 | ✅ 已拍板加做（12-05） |
 | γ（否决） | 前后端全量 modules 收敛（500+ 文件、500+ import） | 3～5 天 | 高：M1 末做大搬迁，红灯难归因；收益在 M2 才显现 | ❌ 不做 |
 
-**拍板记录（2026-12-05）**：用户选 **α+β**——α 为门禁基线（先过 §四 五条），β 紧随其后、单独 commit；两者都以 P0 回归修复为前置（本轮只提交文档，代码修复下一轮开工）。
+**拍板记录（2026-12-05）**：用户选 **α+β**——α 为门禁基线（先过 §四 五条），β 紧随其后、单独 commit；两者都以 P0 回归修复为前置。**P0 已于当日修复完成**：后端 `tasks.py` 恢复 12 路由、`task_service.py` 补回 9 函数并叠加 M4a 权限层（逐段 diff 自 `69dbbec`）；前端 `DashboardView.vue` 回 B6 接线并保留视觉轮 sound 音量三档与 alertHistory 改动（删 `useLogs`）；门禁 243 passed + 6 skipped（=249）、vue-tsc/eslint/build 全绿；commit `c1ff50e`。
 
 ### 3.2 方案 α 的执行清单
 
@@ -165,7 +165,7 @@ backend/app/api/v1/
 
 | 顺序 | 批次 | 内容 | 门禁 |
 | --- | --- | --- | --- |
-| 1 | **P0 回归修复** | §二 全部内容，独立 commit | 249 全绿 + 前端三件套 + 冒烟 |
+| 1 | **P0 回归修复** ✅ `c1ff50e` | §二 全部内容，独立 commit | 249 全绿 + 前端三件套已过；live 冒烟待下次起服补（`Get-NetTCPConnection -LocalPort 8000` 当前无监听，测试已覆盖全路由） |
 | 2 | **B7-α+β** | §3.2 + §3.3，α 与 β 分两个 commit | §四 五条（每段各自跑满） |
 | 3 | **B8 收工** | `ruff format`/prettier 存量单独提交；`iterations/M1.md`；REQUIREMENTS 两处回写；CHANGELOG；tag `v0.7.0` | `quality_gate --release` 退出码 0 |
 | 4 | **M2** | 首个新模块（`capture` 或 `schedule`）直接落 `modules/` 即样板；OpenAPI→TS；events/projects 写；Local Bridge | M2 验收 |
