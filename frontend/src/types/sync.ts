@@ -5,9 +5,20 @@
  * 好处是断网/崩溃后可以整批重发，服务端用 client_op_id 幂等去重，永远不会静默丢数据。
  */
 
-/** 已接入同步协议的实体；'unknown' = 旧接口（/logs 等）尚未协议化，走原样重放。 */
+/** 已接入同步协议的实体；'unknown' = 旧接口（/templates 等）尚未协议化，走原样重放。 */
 export type SyncEntity = 'task' | 'unknown'
-export type SyncOpKind = 'create' | 'update' | 'delete' | 'restore' | 'focus'
+/** 五新 op 自 B5（D-9 / §四.11）：计时 payload 携带入队时捕获的客户端 at。 */
+export type SyncOpKind =
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'restore'
+  | 'focus'
+  | 'timer_start'
+  | 'timer_stop'
+  | 'subtask_add'
+  | 'subtask_update'
+  | 'subtask_delete'
 /** 服务端返回的单条结果状态。 */
 export type OpStatus = 'applied' | 'duplicate' | 'conflict' | 'failed'
 /** 本地 outbox 条目的状态机。 */
@@ -27,7 +38,7 @@ export interface OutboxOp {
   payload?: Record<string, unknown> | null
   minutes?: number | null
   kind?: string | null
-  /** 未协议化的旧接口原样重放用（M1 前端全面切 /tasks 后移除）。 */
+  /** 未协议化的旧接口原样重放用（B5 后只剩模板 /templates，协议化属 M2）。 */
   legacy?: { method: string; url: string; data?: unknown } | null
   /** 给人看的摘要，如「新建：写周报」。 */
   summary: string

@@ -1,6 +1,7 @@
 """任务接口（新规范样板：统一包裹 + 游标分页 + 幂等 + 冲突留存）。
 
-说明：现有路由文件平铺在 api/v1/ 下，M1 路由数超过 8 个时整体迁入 api/v1/routers/。
+说明：现有路由文件平铺在 api/v1/ 下，迁入 api/v1/routers/ 的目录重构归 B7
+（modules 收敛，工作中心 §四.11 实施约束①）：机械移动不与功能改动混批。
 """
 from datetime import date
 from typing import Optional
@@ -10,7 +11,15 @@ from fastapi import APIRouter, Depends, Header, Query
 from app.core.deps import get_current_user_id, get_uow
 from app.db.uow import UnitOfWork
 from app.schemas.common import ApiResponse, decode_cursor, page_ok
-from app.schemas.task import TaskCreate, TaskListOut, TaskOut, TaskPatch
+from app.schemas.task import (
+    SubtaskCreate,
+    SubtaskPatch,
+    TaskCreate,
+    TaskListOut,
+    TaskOut,
+    TaskPatch,
+    TimerMark,
+)
 from app.services import task_service
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -138,5 +147,93 @@ def add_focus(
         kind=kind,
         client_op_id=client_op_id,
         device_id=device_id,
+    )
+    return {"data": task, "meta": None}
+
+
+# ---------------- 计时 / 子任务（B5，工作中心 §四.11）----------------
+# 不收 base_version：时间型/聚合内操作后写者胜，version bump 让并发 PATCH 吃 409。
+
+
+@router.post("/{task_id}/timer/start", response_model=ApiResponse[TaskOut])
+def start_task_timer(
+    task_id: int,
+    payload: Optional[TimerMark] = None,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    task = task_service.start_timer(
+        uow, owner_id, task_id,
+        at=payload.at if payload else None,
+        client_op_id=client_op_id, device_id=device_id,
+    )
+    return {"data": task, "meta": None}
+
+
+@router.post("/{task_id}/timer/stop", response_model=ApiResponse[TaskOut])
+def stop_task_timer(
+    task_id: int,
+    payload: Optional[TimerMark] = None,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    task = task_service.stop_timer(
+        uow, owner_id, task_id,
+        at=payload.at if payload else None,
+        client_op_id=client_op_id, device_id=device_id,
+    )
+    return {"data": task, "meta": None}
+
+
+@router.post("/{task_id}/subtasks", response_model=ApiResponse[TaskOut], status_code=201)
+def create_subtask(
+    task_id: int,
+    payload: SubtaskCreate,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    task = task_service.add_subtask(
+        uow, owner_id, task_id, payload.title,
+        client_op_id=client_op_id, device_id=device_id,
+    )
+    return {"data": task, "meta": None}
+
+
+@router.patch("/{task_id}/subtasks/{subtask_id}", response_model=ApiResponse[TaskOut])
+def patch_subtask(
+    task_id: int,
+    subtask_id: int,
+    payload: SubtaskPatch,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    task = task_service.update_subtask(
+        uow, owner_id, task_id, subtask_id,
+        title=payload.title, done=payload.done,
+        client_op_id=client_op_id, device_id=device_id,
+    )
+    return {"data": task, "meta": None}
+
+
+@router.delete("/{task_id}/subtasks/{subtask_id}", response_model=ApiResponse[TaskOut])
+def delete_subtask(
+    task_id: int,
+    subtask_id: int,
+    owner_id: int = Depends(get_current_user_id),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    task = task_service.delete_subtask(
+        uow, owner_id, task_id, subtask_id,
+        client_op_id=client_op_id, device_id=device_id,
     )
     return {"data": task, "meta": None}

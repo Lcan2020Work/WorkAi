@@ -7,9 +7,9 @@
  * ⚠️ 两条会咬人的边界：
  * 1. **适配产物的 id 是 task id**（`log_entries.id ≠ tasks.id`，双写桥是两条实体）。
  *    拿它打 legacy `/logs` 写接口会命中错误实体——写操作一律走 `/tasks`。
- * 2. `start_time/end_time` 恒 null：`TaskOut` 不露出 `started_at/ended_at`（TD-30），
- *    计时中状态在 tasks 侧不可见 → 消费点必须关计时入口（LogCard `showTimer=false`），
- *    随 B5 恢复。子任务只读展示（`subtaskEditable=false`），增/勾/删端点同样随 B5。
+ * 2. `start_time/end_time` 自 B5 起真映射 `started_at/ended_at`（TD-30 收口，
+ *    TaskOut 已露出）；计时中 = start_time 非空且 end_time 空（与桥 sticky 同构）。
+ *    子任务增/勾/删走 `/tasks/{id}/subtasks*`（§四.11），LogCard 两开关已移除。
  */
 import type { LogCreatePayload, LogEntry, LogType } from '@/types/log'
 import type { Task, TaskCreatePayload, TaskPatchPayload } from '@/types/task'
@@ -25,8 +25,8 @@ export function taskToLogEntry(t: Task): LogEntry {
     type: t.status as LogType,
     priority: t.priority,
     created_at: t.created_at ?? '',
-    start_time: null,
-    end_time: null,
+    start_time: t.started_at,
+    end_time: t.ended_at,
     duration_min: t.spent_min,
     due_date: t.due_date,
     link: t.link,

@@ -1,10 +1,11 @@
 /**
  * 今日任务列表（B3，工作中心 §四.9 / D-8）——首屏 feed 的 tasks 口径数据源。
  *
- * 与 legacy `stores/log.ts` 的分工：本 store 只服务「今日任务 feed」读路径；
- * FocusTimer（专注写入）与模板仍走 log store（读写同源 id 一致，legacy 保留）。
- * 写操作（create/update/delete）由调用点直接走 `api/tasks.ts`（带 base_version +
- * Idempotency-Key），写完 `refreshToday()` + `ov.refresh()`——写一次补一次快照。
+ * 与 legacy 的分工（B5 / D-10 后）：legacy log store 已退役，本 store 是今日 feed
+ * 与 FocusTimer 候选列表的唯一数据源；模板链路仍走 /templates（物化留双写桥）。
+ * 写操作（create/update/delete/计时/子任务）由调用点直接走 `api/tasks.ts`（带
+ * Idempotency-Key，PATCH 带 base_version），写完 `refreshToday()` + `ov.refresh()`
+ * ——写一次补一次快照。
  *
  * 「共 N 条」用 `todayTotal`（meta.total，全量过滤后总数），不是 items.length：
  * 它与 /overview `status_counts.today.total` 同参数（work_date + 排 archived），

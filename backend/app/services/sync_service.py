@@ -13,7 +13,7 @@ from app.core.errors import AppError, ConflictError, ValidationError
 from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
 from app.schemas.sync import PushOp
-from app.schemas.task import TaskCreate, TaskPatch
+from app.schemas.task import SubtaskCreate, SubtaskPatch, TaskCreate, TaskPatch, TimerMark
 from app.services import task_service
 
 logger = logging.getLogger("workai.sync")
@@ -192,6 +192,51 @@ def _dispatch(uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: O
             uow, owner_id, task_id, float(minutes), kind=kind,
             client_op_id=op.client_op_id, device_id=device_id,
         )
+        return {"entity_id": task["id"], "version": task["version"]}
+
+    # ---------------- B5 五新 op（D-9，工作中心 §四.11）----------------
+    # 计时 payload.at 由客户端入队时捕获：重放用服务器时间会让离线计时系统性错。
+    if op.op in ("timer_start", "timer_stop"):
+        task_id = _require_target(op)
+        mark = TimerMark(**payload)
+        apply = task_service.start_timer if op.op == "timer_start" else task_service.stop_timer
+        task = apply(
+            uow, owner_id, task_id, at=mark.at,
+            client_op_id=op.client_op_id, device_id=device_id,
+        )
+        return {"entity_id": task["id"], "version": task["version"]}
+
+    if op.op == "subtask_add":
+        task_id = _require_target(op)
+        body = SubtaskCreate(**payload)
+        task = task_service.add_subtask(
+            uow, owner_id, task_id, body.title,
+            client_op_id=op.client_op_id, device_id=device_id,
+        )
+        # 新行 sort_order 最大（API 键空间在桥键之上），回带 id 供客户端回填
+        newest = max(task["subtasks"], key=lambda s: s["sort_order"], default=None)
+        return {
+            "entity_id": task["id"], "version": task["version"],
+            "details": {"subtask_id": newest["id"]} if newest else None,
+        }
+
+    if op.op in ("subtask_update", "subtask_delete"):
+        task_id = _require_target(op)
+        subtask_id = payload.pop("subtask_id", None)
+        if not subtask_id:
+            raise ValidationError(f"{op.op} 缺少 subtask_id", code="SYNC_OP_TARGET_MISSING")
+        if op.op == "subtask_update":
+            body = SubtaskPatch(**payload)
+            task = task_service.update_subtask(
+                uow, owner_id, task_id, int(subtask_id),
+                title=body.title, done=body.done,
+                client_op_id=op.client_op_id, device_id=device_id,
+            )
+        else:
+            task = task_service.delete_subtask(
+                uow, owner_id, task_id, int(subtask_id),
+                client_op_id=op.client_op_id, device_id=device_id,
+            )
         return {"entity_id": task["id"], "version": task["version"]}
 
     raise ValidationError(f"不支持的操作：{op.op}", code="SYNC_OP_UNSUPPORTED")

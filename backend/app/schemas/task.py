@@ -24,6 +24,27 @@ class SubtaskOut(BaseModel):
     sort_order: int = 0
 
 
+class TimerMark(BaseModel):
+    """计时 start/stop 的可选时刻（naive UTC ISO，缺省服务端当前时刻）。
+
+    离线入队时由客户端捕获当前时刻带上来（D-9）：重放若用服务器时间，
+    离线计时的起始/结束时间会系统性错。aware 串在服务层归一成 naive UTC。
+    """
+
+    at: Optional[datetime] = None
+
+
+class SubtaskCreate(BaseModel):
+    # 不用 min_length=1：空标题要回 SUBTASK_TITLE_REQUIRED（服务层 strip 后判），
+    # pydantic 拦下的是无码 422，离线队列只能当成 SYNC_OP_INVALID 盲重试。
+    title: str = Field(default="", max_length=300)
+
+
+class SubtaskPatch(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=300)
+    done: Optional[bool] = None
+
+
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     detail: Optional[str] = None
@@ -84,10 +105,13 @@ class TaskOut(BaseModel):
     sort_order: int = 0
     # `serialize()` 一直在输出这一列，但模型里没有它 → FastAPI 按 response_model
     # 静默过滤掉，打完标回不到前端（M1 成果卡的写链路必需，2026-12-03 补）。
-    # 同类缺失还有 started_at / ended_at，那个要改前端类型，不本轮动。
     outcome_flags: Optional[dict] = None
     tags: List[str] = Field(default_factory=list)
     subtasks: List[SubtaskOut] = Field(default_factory=list)
+    # TD-30 收口（B5，2026-12-04）：计时中状态 = started_at 非空且 ended_at 空，
+    # 不露出它们前端只能关计时入口（B3 下线的根因）。
+    started_at: Optional[datetime] = None
+    ended_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None

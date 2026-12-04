@@ -3,6 +3,7 @@ from app.db.models.base import Base, Baseline, apply_patch, now_utc
 from app.db.models.auth import AuditLog, DATA_SCOPE, Group, GroupMember, Role, User, Visibility
 from app.db.models.sync import ChangeLog, Notification, SyncConflict, SyncDevice
 from app.db.models.work import (
+    API_SUBTASK_ORDER_BASE,
     OPEN_STATUSES,
     OUTCOME_KINDS,
     PROGRESS_EXCLUDED_STATUSES,
@@ -41,6 +42,7 @@ __all__ = [
     "TASK_PRIORITIES",
     "OUTCOME_KINDS",
     "WORK_STATUSES",
+    "API_SUBTASK_ORDER_BASE",
     "ChangeLog",
     "SyncConflict",
     "SyncDevice",

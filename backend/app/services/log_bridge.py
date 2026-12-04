@@ -26,7 +26,7 @@ from sqlalchemy import select
 
 from app.core.deps import get_current_user_id
 from app.db import repository as repo
-from app.db.models import Subtask, Task
+from app.db.models import API_SUBTASK_ORDER_BASE, Subtask, Task
 from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
 from app.services import task_service
@@ -151,7 +151,10 @@ def _sync_subtasks(uow: UnitOfWork, task: Task, legacy_subs: List[Dict[str, Any]
             changed = True
 
     for order, row in current.items():
-        if order not in wanted:
+        # TD-32 守卫：>= API_SUBTASK_ORDER_BASE 的行属新 API（/tasks 子任务端点），
+        # 不在桥的键空间里，全量对账不得删它们——否则桥接任务上的任一 legacy 写
+        # 会把用户新建的子任务静默清掉（工作中心 §四.11）。
+        if order not in wanted and order < API_SUBTASK_ORDER_BASE:
             task.subtasks.remove(row)
             changed = True
 

@@ -5,8 +5,8 @@
  * 三个常量在 `app/db/models/work.py` 是唯一真源，后端 `task_service` 按它们校验。
  * 前端漏一个值 → 新数据来了渲染成 `undefined`；多一个值 → 编译过但后端 422。
  *
- * 时间口径（两套并存，别混）：本文件的 `completed_at` / `created_at` / `updated_at`
- * 是**naive UTC 串**（库里直出，不带 Z），必须经 `utils/date.ts` 的 `asUtcDate` 解析
+ * 时间口径（两套并存，别混）：本文件的 `completed_at` / `created_at` / `updated_at` /
+ * `started_at` / `ended_at` 是**naive UTC 串**（库里直出，不带 Z），必须经 `utils/date.ts` 的 `asUtcDate` 解析
  * 后再显示——TD-29 修的就是「naive 串被当浏览器本地解析 → 少 8 小时」。
  * 而 `/overview` 的时刻字段**带显式 Z**，两种接口不能共用一个解析入口。
  */
@@ -59,6 +59,9 @@ export interface Task {
   outcome_flags: OutcomeFlags | null
   tags: string[]
   subtasks: TaskSubtask[]
+  /** 计时字段（B5 / TD-30 收口）：running = started_at 非空且 ended_at 空（与桥 sticky 同构）。 */
+  started_at: string | null
+  ended_at: string | null
   completed_at: string | null
   created_at: string | null
   updated_at: string | null

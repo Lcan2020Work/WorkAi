@@ -10,7 +10,16 @@ import HudSysbar from '@/components/ui/HudSysbar.vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import SigScope from '@/components/ui/SigScope.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
-import { listTasks, deleteTask, updateTask } from '@/api/tasks'
+import {
+  listTasks,
+  deleteTask,
+  updateTask,
+  startTimer,
+  stopTimer,
+  addSubtask,
+  updateSubtask,
+  removeSubtask,
+} from '@/api/tasks'
 import { usePageKeys } from '@/composables/useCockpitKeys'
 import { useReveal } from '@/composables/useReveal'
 import { useViewMode } from '@/composables/useViewMode'
@@ -247,9 +256,52 @@ async function onMove(id: number, type: LogType) {
   }
 }
 
-/* 计时入口已下线（D-8）：TaskOut 不露 started_at/ended_at（TD-30），
- * /tasks 无计时 start/stop 端点——拿 task id 打 legacy 计时会命中错误实体。
- * 随 B5（后端补端点 + 露字段）恢复，不拿假按钮骗交互。 */
+/* 计时/子任务入口已恢复（B5 / §四.11）：全部走 /tasks，不收 base_version（后写者胜，
+ * 无 409 路径）；写后 load 重拉。离线时拦截器入队（sync 五新 op，D-9），
+ * toast.pushError 对已入队错误自动跳过；无乐观本地插入 → 未同步的新子任务
+ * 不会出现在列表里，天然禁二次操作（B1 同款纪律，完整离线体验属 B6）。 */
+async function onTimer(log: LogEntry) {
+  const running = !!log.start_time && !log.end_time
+  try {
+    if (running) {
+      await stopTimer(log.id, crypto.randomUUID())
+      toast.push('计时已停止，时长已计入', 'info')
+    } else {
+      await startTimer(log.id, crypto.randomUUID())
+      toast.push('计时已开始')
+    }
+    await load()
+  } catch (err) {
+    toast.pushError(err, running ? '停止计时失败' : '开始计时失败')
+  }
+}
+
+async function onSubtaskAdd(logId: number, title: string) {
+  try {
+    await addSubtask(logId, title, crypto.randomUUID())
+    await load()
+  } catch (err) {
+    toast.pushError(err, '添加子任务失败')
+  }
+}
+
+async function onSubtaskToggle(logId: number, subtaskId: number, done: boolean) {
+  try {
+    await updateSubtask(logId, subtaskId, { done }, crypto.randomUUID())
+    await load()
+  } catch (err) {
+    toast.pushError(err, '子任务状态更新失败')
+  }
+}
+
+async function onSubtaskRemove(logId: number, subtaskId: number) {
+  try {
+    await removeSubtask(logId, subtaskId, crypto.randomUUID())
+    await load()
+  } catch (err) {
+    toast.pushError(err, '删除子任务失败')
+  }
+}
 </script>
 
 <template>
@@ -324,12 +376,14 @@ async function onMove(id: number, type: LogType) {
             :key="log.id"
             :log="log"
             show-actions
-            :show-timer="false"
-            :subtask-editable="false"
             class="stagger-in"
             :style="{ '--i': Math.min(i, 8) }"
             @edit="editing = $event"
             @remove="onRemove"
+            @timer="onTimer"
+            @subtask-add="onSubtaskAdd"
+            @subtask-toggle="onSubtaskToggle"
+            @subtask-remove="onSubtaskRemove"
           />
         </div>
       </Transition>
