@@ -344,15 +344,23 @@ const readouts = computed<Readout[]>(() => {
     // 「完成 N 条 + 投入 0 分钟」是契约允许的正确组合（§四.3），两者口径独立、不得互推
     `专注 ${formatDuration(d.focus_min) || '0m'}`,
   ])
-  push('projects', '进行中项目', cards?.projects, 'primary', (d) => [
-    String(d.count),
-    d.items.length
-      ? d.items
-          .slice(0, 2)
-          .map((p) => p.name)
-          .join('、')
-      : '暂无活跃项目',
-  ])
+  push(
+    'projects',
+    '进行中项目',
+    cards?.projects,
+    'primary',
+    (d) => [
+      String(d.count),
+      d.items.length
+        ? d.items
+            .slice(0, 2)
+            .map((p) => p.name)
+            .join('、')
+        : '暂无活跃项目',
+    ],
+    // B4：整格可点进只读项目页（B1 成果卡同款，引导不再是断头路）
+    '/projects',
+  )
   push(
     'outcomes',
     '今日成果',

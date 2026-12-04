@@ -45,13 +45,12 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/projects',
         label: '项目管理',
-        milestone: 'M1',
+        ready: true,
         icon: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z',
         planned: [
-          '项目 CRUD 与归档',
-          '任务归属聚合 / 进度与投入时长',
-          '目录绑定 + 一键打开项目目录',
-          '关联资料与知识计数',
+          '项目 CRUD 与归档（M2，写接口；建项目现靠任务挂靠隐式创建）',
+          '目录绑定 + 一键打开项目目录（M2 Local Bridge）',
+          '关联资料与知识计数（M3）',
         ],
       },
       {
