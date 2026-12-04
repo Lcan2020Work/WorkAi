@@ -6,7 +6,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
  * 周负载柱图 / 会话 uptime。SYNC 格可点击 = 打开同步面板。
  */
 const props = defineProps<{
-  focusMin: number
+  /** null = 数据源不可用 → 显示「—」，**不拿 0 顶替**（§三 规则 2）。 */
+  focusMin: number | null
   pending: number
   failed: number
   conflicts: number
@@ -18,7 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{ sync: [] }>()
 
 const FOCUS_TARGET = 120
-const focusPct = computed(() => `${Math.min(100, (props.focusMin / FOCUS_TARGET) * 100)}%`)
+const focusPct = computed(() => `${Math.min(100, ((props.focusMin ?? 0) / FOCUS_TARGET) * 100)}%`)
 
 const weekMax = computed(() => Math.max(1, ...props.week))
 const weekBars = computed(() =>
@@ -50,7 +51,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
       <span class="gauge-head">
         <i class="gauge-dot" style="background: var(--accent)"></i>FOCUS·TODAY
       </span>
-      <span class="gauge-value">{{ focusMin }}<i>m</i></span>
+      <span class="gauge-value">{{ focusMin == null ? '—' : focusMin }}<i v-if="focusMin != null">m</i></span>
       <span class="gauge-meter"><i :style="{ width: focusPct }"></i></span>
       <span class="gauge-sub">TARGET·{{ FOCUS_TARGET }}m</span>
     </div>

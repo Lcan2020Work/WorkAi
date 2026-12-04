@@ -38,15 +38,28 @@ function say(text: string, ms = 3800) {
 
 async function refreshStats(greet = false) {
   try {
-    const res = await fetch(`${API_BASE}/stats/today`)
+    // B2 切 /overview（tasks 口径）：不再读 legacy /stats/today（log_entries 口径，
+    // 分母含 note 会系统性压低完成数）。精灵无 pinia，raw fetch 拆信封；
+    // available:false 不带 data（§三 规则 1），降级文案不拿 0 顶替。
+    const res = await fetch(`${API_BASE}/overview`)
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const data = (await res.json()) as {
-      total?: number
-      by_type?: { done?: number }
-      focus_min?: number
+    const body = (await res.json()) as {
+      data?: {
+        cards?: {
+          done_today?: { available?: boolean; data?: { count?: number; focus_min?: number } }
+          todo_open?: { available?: boolean; data?: { count?: number } }
+        }
+      }
     }
-    const done = data.by_type?.done ?? 0
-    const focus = data.focus_min ?? 0
+    const doneCard = body.data?.cards?.done_today
+    const todoCard = body.data?.cards?.todo_open
+    if (!doneCard?.available || !doneCard.data) {
+      say('首屏快照暂时取不到，稍后自动刷新')
+      return
+    }
+    const done = doneCard.data.count ?? 0
+    const focus = doneCard.data.focus_min ?? 0
+    const todo = todoCard?.available ? (todoCard.data?.count ?? 0) : null
     if (greet) {
       say(
         done
@@ -54,7 +67,7 @@ async function refreshStats(greet = false) {
           : '新的一天，从一条快速记录开始吧～',
       )
     } else {
-      say(`今日进度：完成 ${done} · 共 ${data.total ?? 0} 条 · 专注 ${focus}m`)
+      say(`今日进度：完成 ${done} · 待办 ${todo == null ? '—' : todo} · 专注 ${focus}m`)
     }
   } catch {
     say('后端未连接：操作会进入离线队列，联网后自动同步')

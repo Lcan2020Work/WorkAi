@@ -12,7 +12,7 @@
  * 两者在 UTC+8 下相差 8 小时却长得很像。`/tasks` 那边是 naive UTC（见 types/task.ts
  * 顶注），所以**这两套不能用同一个解析函数**。
  */
-import type { OutcomeKind } from './task'
+import type { OutcomeKind, TaskStatus } from './task'
 
 /** 单卡降级错误体（§三 规则 2）：`details.card` 就是卡片键，用来定位“是哪一格坏了”。 */
 export interface CardError {
@@ -143,6 +143,25 @@ export interface QuoteCard {
   count: number
 }
 
+/** 状态分布五态（对齐后端 `WORK_STATUSES`，排除 archived；§四.8 / D-7）。 */
+export type WorkStatus = Exclude<TaskStatus, 'archived'>
+
+export interface StatusBucket {
+  /** 恒五键（服务端缺省补 0）；archived 不进分布。 */
+  by_status: Record<WorkStatus, number>
+  /** 五键之和，服务端算，前端不做加法。 */
+  total: number
+  /** 不带状态过滤（含 note/archived），与 DoneCard.focus_min 同口径——同屏两个「今日专注」必须相等。 */
+  focus_min: number
+}
+
+export interface StatusCountsCard {
+  /** `work_date == today`：与 todo_open 的 `<=today` 刻意不同（历史欠账归待办卡）。 */
+  today: StatusBucket
+  /** 自然周 [week_start, today]，含 note；与 week_rate 分母用途不同，禁止互相对账。 */
+  week: StatusBucket
+}
+
 /** 九张卡：前六张 M1 落地，后三张属 M2 恒 `available:false` + `reason`（D-4）。 */
 export interface OverviewCards {
   todo_open: CardState<TodoCard>
@@ -171,4 +190,6 @@ export interface OverviewMeta {
 export interface OverviewPayload {
   meta: OverviewMeta
   cards: OverviewCards
+  /** 顶层字段而不是第十张卡（§四.8 / D-7）：信封三规则同样适用，取数走 cardData。 */
+  status_counts: CardState<StatusCountsCard>
 }

@@ -24,6 +24,8 @@ export const useOverviewStore = defineStore('overview', () => {
   const staleError = ref<string | null>(null)
 
   const cards = computed(() => payload.value?.cards ?? null)
+  /** 状态分布（§四.8 / D-7）：顶层字段不是第十张卡，信封规则与卡相同。 */
+  const statusCounts = computed(() => payload.value?.status_counts ?? null)
   /** 快照基准日（服务端本地日历日）。前端一律以它为准，不用 `new Date()` 另取（§五.4）。 */
   const snapDate = computed(() => payload.value?.meta.date ?? null)
   const ready = computed(() => payload.value !== null)
@@ -46,5 +48,5 @@ export const useOverviewStore = defineStore('overview', () => {
     }
   }
 
-  return { payload, cards, snapDate, ready, loading, staleError, refresh }
+  return { payload, cards, statusCounts, snapDate, ready, loading, staleError, refresh }
 })
