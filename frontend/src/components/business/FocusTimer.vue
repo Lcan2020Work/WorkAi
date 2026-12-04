@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import GlassCard from '@/components/ui/GlassCard.vue'
-import { useLogs } from '@/composables/useLogs'
+import { addFocus } from '@/api/tasks'
 import { useOverviewStore } from '@/stores/overview'
 import { useTaskStore } from '@/stores/task'
 import { useToastStore } from '@/stores/toast'
@@ -11,9 +11,8 @@ import { getFxTier, gsap } from '@/utils/motion'
 
 const PRESETS = [25, 15, 5]
 
-// 读写同源整体保留 legacy（D-8）：candidates 的 id 与 addFocus 的写入口同一空间，
-// 不能换成 tasks 适配产物（log_entries.id ≠ tasks.id，会静默写错行）。
-const { todayLogs, addFocus, refresh } = useLogs()
+// B5（D-10）：读写同切 /tasks——candidates 来自 task store（今日、排 done，与原
+// type!=='done' 同谓词），addFocus 走 api/tasks（minutes 手拼 url，离线不丢时长）。
 const taskStore = useTaskStore()
 const ov = useOverviewStore()
 const toast = useToastStore()
@@ -24,7 +23,7 @@ const running = ref(false)
 const targetId = ref<number | null>(null)
 let handle = 0
 
-const candidates = computed(() => todayLogs.value.filter((l) => l.type !== 'done'))
+const candidates = computed(() => taskStore.todayTasks.filter((t) => t.status !== 'done'))
 
 watch(
   candidates,
@@ -81,8 +80,8 @@ function pulseRing() {
 
 onMounted(() => {
   barEl.value?.setAttribute('stroke-dasharray', `${progress.value * C} ${C}`)
-  // B3 起 Dashboard 不再代刷 log store，候选列表自行取数（§四.9）
-  void refresh()
+  // 候选列表自行取数（快照基准日优先，§五.4）；B5 起读侧也是 tasks
+  void taskStore.refreshToday(ov.snapDate ?? undefined)
 })
 
 function pickPreset(min: number) {
@@ -128,8 +127,8 @@ function stop(finished: boolean) {
 async function logFocus(minutes: number) {
   if (targetId.value == null) return
   try {
-    await addFocus(targetId.value, minutes)
-    // 双写桥已同步 tasks.spent_min：读侧补刷 tasks feed + 快照，写路径仍 legacy（§四.9）
+    await addFocus(targetId.value, minutes, crypto.randomUUID())
+    // 写后补刷 tasks feed + 快照（写一次补一次，B1 模式）
     void taskStore.refreshToday(ov.snapDate ?? undefined)
     void ov.refresh()
   } catch (err) {

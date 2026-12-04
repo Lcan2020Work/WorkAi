@@ -3,7 +3,8 @@
 用法：python scripts/smoke_api.py [--base http://127.0.0.1:8000] [--keep]
 
 覆盖：统一包裹 / 游标分页 / 幂等重放 / 乐观锁 409 与冲突留存 / patch 显式 null /
-软删与恢复 / focus 工时 / change_log 增量流 / 批量 push 逐条事务与幂等 / 旧 /logs 未受影响。
+软删与恢复 / focus 工时 / change_log 增量流 / 批量 push 逐条事务与幂等 /
+计时与子任务切 /tasks（B5，含 sync 五新 op）/ 旧 /logs 未受影响。
 默认测完清理冒烟数据（含 change_log，避免把测试垃圾同步到其它设备）；
 清理挂在 atexit 上，中途报错也不会把垃圾留在真实库里。
 """
@@ -435,7 +436,104 @@ def main() -> int:
         check(f"M2 卡 {name} 占位：available:false 且不含 data 键",
               c.get("available") is False and "data" not in c, f"keys={list(c.keys())}")
 
-    print("\n== 11. 旧接口回归 ==")
+    print("\n== 11. 计时/子任务切 /tasks（B5，§四.11 / D-9 / TD-30 / TD-32） ==")
+    # 与单测的分工：这里打的是运行中的服务进程 + 用户真库（B1/B2 同款理由）。
+    # 临时行标题落在 cleanup 的 LIKE '冒烟任务 %' 里；TimeEntry/子任务随 task id 清。
+    t0, t10 = "2026-12-04T10:00:00", "2026-12-04T10:10:00"
+    st, tm = call("POST", f"{api}/tasks",
+                  {"title": f"冒烟任务 timer-{uuid.uuid4().hex[:6]}"},
+                  {**dev, "Idempotency-Key": str(uuid.uuid4())})
+    tm_id = (tm.get("data") or {}).get("id")
+    tm_ver = (tm.get("data") or {}).get("version")
+    check("B5 造一条任务供计时/子任务", st == 201 and bool(tm_id), f"{st} id={tm_id}")
+    if tm_id:
+        st, started = call("POST", f"{api}/tasks/{tm_id}/timer/start", {"at": t0}, dev)
+        sd = started.get("data") or {}
+        check("timer/start 露 started_at（TD-30 收口）",
+              st == 200 and sd.get("started_at") == t0 and sd.get("ended_at") is None
+              and sd.get("version") == tm_ver + 1, f"{st}")
+        st, again = call("POST", f"{api}/tasks/{tm_id}/timer/start", {"at": t10}, dev)
+        ad = again.get("data") or {}
+        check("计时中再 start 是幂等 no-op（不重置起始不涨版本）",
+              st == 200 and ad.get("started_at") == t0 and ad.get("version") == sd.get("version"),
+              f"{st}")
+        st, stopped = call("POST", f"{api}/tasks/{tm_id}/timer/stop", {"at": t10}, dev)
+        pd = stopped.get("data") or {}
+        check("timer/stop 时长 max(1,round) 且 started_at 保留（TD-29 同式）",
+              st == 200 and pd.get("spent_min") == 10 and pd.get("ended_at") == t10
+              and pd.get("started_at") == t0, f"{st} spent={pd.get('spent_min')}")
+        st, not_running = call("POST", f"{api}/tasks/{tm_id}/timer/stop", {}, dev)
+        check("未在计时 stop → 422 TASK_TIMER_NOT_RUNNING",
+              st == 422 and (not_running.get("error") or {}).get("code") == "TASK_TIMER_NOT_RUNNING",
+              f"{st}")
+        st, got = call("GET", f"{api}/tasks/{tm_id}")
+        gd = got.get("data") or {}
+        check("GET 也露计时字段（response_model 不再静默过滤）",
+              st == 200 and gd.get("started_at") == t0 and gd.get("ended_at") == t10, f"{st}")
+
+        st, added = call("POST", f"{api}/tasks/{tm_id}/subtasks", {"title": "冒烟子任务"}, dev)
+        subs = (added.get("data") or {}).get("subtasks") or []
+        sid = subs[0]["id"] if subs else None
+        check("subtasks 新建 201 + sort_order 进隔离键空间（TD-32）",
+              st == 201 and sid is not None and subs[0]["sort_order"] >= 1_000_000_000, f"{st}")
+        st, empty = call("POST", f"{api}/tasks/{tm_id}/subtasks", {"title": "   "}, dev)
+        check("空标题 → 422 SUBTASK_TITLE_REQUIRED",
+              st == 422 and (empty.get("error") or {}).get("code") == "SUBTASK_TITLE_REQUIRED", f"{st}")
+        if sid:
+            st, toggled = call("PATCH", f"{api}/tasks/{tm_id}/subtasks/{sid}", {"done": True}, dev)
+            tsub = ((toggled.get("data") or {}).get("subtasks") or [{}])[0]
+            check("子任务勾完成", st == 200 and tsub.get("done") is True, f"{st}")
+            st, removed = call("DELETE", f"{api}/tasks/{tm_id}/subtasks/{sid}", None, dev)
+            check("子任务硬删", st == 200 and (removed.get("data") or {}).get("subtasks") == [], f"{st}")
+        call("DELETE", f"{api}/tasks/{tm_id}", None, dev)
+
+    # sync 五新 op（D-9）：离线入队形状整批补传 + 重放 duplicate
+    st, tm2 = call("POST", f"{api}/tasks",
+                   {"title": f"冒烟任务 push5-{uuid.uuid4().hex[:6]}"},
+                   {**dev, "Idempotency-Key": str(uuid.uuid4())})
+    tm2_id = (tm2.get("data") or {}).get("id")
+    check("B5 造一条任务供五新 op push", st == 201 and bool(tm2_id), f"{st} id={tm2_id}")
+    if tm2_id:
+        ops5 = [
+            {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "timer_start",
+             "entity_id": tm2_id, "payload": {"at": t0}},
+            {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "timer_stop",
+             "entity_id": tm2_id, "payload": {"at": t10}},
+            {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "subtask_add",
+             "entity_id": tm2_id, "payload": {"title": "冒烟子任务 push"}},
+        ]
+        st, pushed5 = call("POST", f"{api}/sync/push",
+                           {"device_id": "smoke-device", "ops": ops5}, dev)
+        p5 = pushed5.get("data") or {}
+        r5 = p5.get("results") or []
+        sid5 = (r5[2].get("details") or {}).get("subtask_id") if len(r5) == 3 else None
+        check("push 三新 op applied + subtask_add 回带 subtask_id",
+              st == 200 and p5.get("applied") == 3 and bool(sid5),
+              f"{st} applied={p5.get('applied')}")
+        if sid5:
+            follow = [
+                {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "subtask_update",
+                 "entity_id": tm2_id, "payload": {"subtask_id": sid5, "done": True}},
+                {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "subtask_delete",
+                 "entity_id": tm2_id, "payload": {"subtask_id": sid5}},
+            ]
+            st, pushed_f = call("POST", f"{api}/sync/push",
+                                {"device_id": "smoke-device", "ops": follow}, dev)
+            check("subtask_update/delete 走 payload.subtask_id",
+                  st == 200 and (pushed_f.get("data") or {}).get("applied") == 2, f"{st}")
+        st, replay5 = call("POST", f"{api}/sync/push",
+                           {"device_id": "smoke-device", "ops": ops5}, dev)
+        rp = replay5.get("data") or {}
+        check("新 op 重放 duplicate（幂等）",
+              st == 200 and rp.get("applied") == 0 and rp.get("duplicates") == 3, f"{st}")
+        st, got2 = call("GET", f"{api}/tasks/{tm2_id}")
+        g2 = got2.get("data") or {}
+        check("push 后 GET 回环：spent=10 / 计时字段 / 子任务已删",
+              st == 200 and g2.get("spent_min") == 10 and g2.get("started_at") == t0
+              and g2.get("ended_at") == t10 and g2.get("subtasks") == [], f"{st}")
+        call("DELETE", f"{api}/tasks/{tm2_id}", None, dev)
+
+    print("\n== 12. 旧接口回归 ==")
     st, legacy = call("GET", f"{api}/logs?limit=5")
     legacy_ok = st == 200 and (isinstance(legacy, list) or "data" in legacy or "items" in legacy)
     check("GET /logs 仍可用（旧表未受影响）", legacy_ok, f"{st} {str(legacy)[:80]}")
@@ -443,7 +541,7 @@ def main() -> int:
     check("OpenAPI 可生成", call("GET", f"{args.base}/openapi.json")[0] == 200)
 
     if not args.keep:
-        print("\n== 12. 清理冒烟数据 ==")
+        print("\n== 13. 清理冒烟数据 ==")
         cleanup()
         # 已经清过了，摘掉 atexit 钩子，避免退出时再扫一遍（幂等但多一次写库）
         atexit.unregister(cleanup)

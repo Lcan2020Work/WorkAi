@@ -7,11 +7,10 @@ import type { OverviewPayload } from '@/types/overview'
 /**
  * 首屏聚合数据（`/overview`）的唯一持有者，M1 切读路径新建。
  *
- * 为什么单独一个 store 而不是塞进 `log.ts`：两者是**两套口径**——`log.ts` 读 legacy
- * `log_entries`（`/stats/today`、`/stats/week`），这里读规范化的 `tasks`/`projects`。
- * 混在一个 store 里必然出现「同一个名字两种算法」（`todo` 在旧接口是今日待办 2 条，
- * 在新接口是含历史欠账的 8 条），而这正是 §一 问题 3 的成因。对照一个迭代之后
- * 旧 store 的统计字段整体退役。
+ * 为什么单独一个 store：与 legacy log store（读 `log_entries` 的 /stats/*）是
+ * **两套口径**，混在一个 store 里必然出现「同一个名字两种算法」（`todo` 在旧接口
+ * 是今日待办 2 条，在新接口是含历史欠账的 8 条），而这正是 §一 问题 3 的成因。
+ * B5（D-10）：legacy log store 已全退役，本 store 是统计读数的唯一持有者。
  *
  * 失败语义是这个 store 唯一的关键设计：**刷新失败时保留上一份载荷**，不清零、
  * 不外抛。§三 规则 2 与 §八 验收第 4 项禁止把「没接上」显示成 0，所以调用方要靠

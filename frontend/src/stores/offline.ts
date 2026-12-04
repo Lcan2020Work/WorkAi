@@ -21,15 +21,32 @@ const BATCH_LIMIT = 100
 
 interface TaskPathMatch {
   id?: number
-  action?: 'restore' | 'focus'
+  action?: 'restore' | 'focus' | 'timer_start' | 'timer_stop' | 'subtasks'
+  subtaskId?: number
 }
 
-/** 解析 /tasks、/tasks/{id}、/tasks/{id}/restore|focus。 */
+/** 解析 /tasks、/tasks/{id}、/tasks/{id}/restore|focus|timer/start|timer/stop|subtasks[/{sid}]。 */
 function parseTaskPath(url: string): TaskPathMatch | null {
   const path = url.split('?')[0]
-  const m = /^\/tasks(?:\/(\d+))?(?:\/(restore|focus))?\/?$/.exec(path)
+  const m =
+    /^\/tasks(?:\/(\d+))?(?:\/(restore|focus|timer\/start|timer\/stop|subtasks(?:\/(\d+))?))?\/?$/.exec(
+      path,
+    )
   if (!m) return null
-  return { id: m[1] ? Number(m[1]) : undefined, action: m[2] as TaskPathMatch['action'] }
+  const action = m[2]?.startsWith('subtasks')
+    ? 'subtasks'
+    : (m[2]?.replace('/', '_') as TaskPathMatch['action'])
+  return {
+    id: m[1] ? Number(m[1]) : undefined,
+    action,
+    subtaskId: m[3] ? Number(m[3]) : undefined,
+  }
+}
+
+/** D-9：计时 op 入队时捕获客户端当前时刻（naive UTC，ADR-011），重放不用服务器时间——
+ * 否则离线计时的起始/结束时间系统性错。在线请求不带 at，由服务端取当前时刻。 */
+function nowUtcNaive(): string {
+  return new Date().toISOString().slice(0, 19)
 }
 
 function minutesFrom(url: string, data: unknown): number | undefined {
@@ -48,12 +65,14 @@ function summarize(
   entityId?: number | null,
 ): string {
   const title = (data as { title?: unknown } | null)?.title
+  const subtaskId = (data as { subtask_id?: unknown } | null)?.subtask_id
   const label =
     typeof title === 'string' && title.trim()
       ? `「${title.trim().slice(0, 20)}」`
       : entityId
         ? `#${entityId}`
         : ''
+  const subLabel = typeof subtaskId === 'number' ? ` #${subtaskId}` : label
   if (op === 'unknown') return `旧接口 ${kind}`
   return {
     create: `新建${label}`,
@@ -61,10 +80,15 @@ function summarize(
     delete: `删除${label}`,
     restore: `恢复${label}`,
     focus: `专注工时${label}`,
+    timer_start: `开始计时${label}`,
+    timer_stop: `停止计时${label}`,
+    subtask_add: `加子任务${label}`,
+    subtask_update: `改子任务${subLabel}`,
+    subtask_delete: `删子任务${subLabel}`,
   }[kind]
 }
 
-/** HTTP 调用 → 变更集条目；无法协议化的（旧 /logs 等）保留原请求形状。 */
+/** HTTP 调用 → 变更集条目；无法协议化的（B5 后只剩 /templates）保留原请求形状。 */
 function opFromRequest(method: string, url: string, data: unknown): OutboxOp {
   const m = method.toLowerCase()
   const task = parseTaskPath(url)
@@ -73,17 +97,36 @@ function opFromRequest(method: string, url: string, data: unknown): OutboxOp {
 
   if (task) {
     const kind: SyncOpKind =
-      m === 'delete'
-        ? 'delete'
-        : m === 'patch' || m === 'put'
-          ? 'update'
-          : task.action === 'focus'
-            ? 'focus'
-            : task.action === 'restore'
-              ? 'restore'
-              : 'create'
+      task.subtaskId != null
+        ? m === 'delete'
+          ? 'subtask_delete'
+          : 'subtask_update'
+        : task.action === 'timer_start'
+          ? 'timer_start'
+          : task.action === 'timer_stop'
+            ? 'timer_stop'
+            : task.action === 'subtasks' && m === 'post'
+              ? 'subtask_add'
+              : m === 'delete'
+                ? 'delete'
+                : m === 'patch' || m === 'put'
+                  ? 'update'
+                  : task.action === 'focus'
+                    ? 'focus'
+                    : task.action === 'restore'
+                      ? 'restore'
+                      : 'create'
     const payload = { ...body }
     delete payload.minutes
+    // 五新 op 的 payload 形状照后端 _dispatch（§四.11）：计时带入队捕获的 at，
+    // 子任务 update/delete 把路径里的 sid 搬进 payload.subtask_id。
+    let opPayload: Record<string, unknown> | null = null
+    if (kind === 'create' || kind === 'update') opPayload = payload
+    else if (kind === 'timer_start' || kind === 'timer_stop')
+      opPayload = { at: typeof body.at === 'string' ? body.at : nowUtcNaive() }
+    else if (kind === 'subtask_add') opPayload = { title: body.title }
+    else if (kind === 'subtask_update') opPayload = { subtask_id: task.subtaskId, ...payload }
+    else if (kind === 'subtask_delete') opPayload = { subtask_id: task.subtaskId }
     const op: OutboxOp = {
       ...base,
       client_op_id: idb.newId(),
@@ -92,7 +135,7 @@ function opFromRequest(method: string, url: string, data: unknown): OutboxOp {
       entity_id: task.id ?? null,
       ref_uuid: kind === 'create' ? idb.newId() : null,
       base_version: typeof payload.base_version === 'number' ? payload.base_version : null,
-      payload: kind === 'create' || kind === 'update' ? payload : null,
+      payload: opPayload,
       minutes: kind === 'focus' ? (minutesFrom(url, data) ?? null) : null,
       kind: (body.kind as string | undefined) ?? null,
       summary: summarize('task', kind, data, task.id ?? null),

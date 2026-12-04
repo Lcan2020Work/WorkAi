@@ -2,9 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { useLogs } from '@/composables/useLogs'
+import { runTemplates } from '@/api/logs'
 import { useTheme } from '@/composables/useTheme'
 import { NAV_SECTIONS, type NavItem } from '@/config/nav'
+import { useOverviewStore } from '@/stores/overview'
 import { useTaskStore } from '@/stores/task'
 import { useToastStore } from '@/stores/toast'
 import { openReport, openSyncPanel, PALETTE_OPEN_EVENT } from '@/utils/fx'
@@ -20,8 +21,8 @@ interface Command {
 
 const router = useRouter()
 const { theme, setTheme } = useTheme()
-const { refresh, runTemplates } = useLogs()
 const taskStore = useTaskStore()
+const ov = useOverviewStore()
 const toast = useToastStore()
 
 const open = ref(false)
@@ -119,9 +120,9 @@ const commands = computed<Command[]>(() => [
     hint: '数据',
     icon: '⟳',
     run: () => {
-      // B3：feed 已切 /tasks，双刷 tasks + legacy（后者仍供 FocusTimer/模板，§四.9）
-      void taskStore.refreshToday()
-      void refresh()
+      // B5：log store 退役，双刷改 tasks feed + /overview 快照（同源，§四.11）
+      void taskStore.refreshToday(ov.snapDate ?? undefined)
+      void ov.refresh()
       toast.push('已刷新', 'info')
     },
   },
@@ -131,10 +132,11 @@ const commands = computed<Command[]>(() => [
     hint: '模板',
     icon: '↻',
     run: () => {
-      void runTemplates().then((n) => {
-        // 模板走 legacy 双写桥生成 tasks 行，成功后补刷 tasks feed（§四.9）
-        void taskStore.refreshToday()
-        toast.push(n ? `已生成 ${n} 条重复任务` : '今日重复任务已存在', 'info')
+      void runTemplates().then((r) => {
+        // 模板物化仍走 legacy 双写桥（D-10），成功后补刷 tasks feed + 快照
+        void taskStore.refreshToday(ov.snapDate ?? undefined)
+        void ov.refresh()
+        toast.push(r.created ? `已生成 ${r.created} 条重复任务` : '今日重复任务已存在', 'info')
       })
     },
   },

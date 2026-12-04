@@ -10,12 +10,8 @@ const props = withDefaults(
   defineProps<{
     log: LogEntry
     showActions?: boolean
-    /** B3/D-8：tasks 消费点传 false——TaskOut 不露计时字段（TD-30），计时入口随 B5 恢复。 */
-    showTimer?: boolean
-    /** B3/D-8：tasks 消费点传 false——/tasks 无子任务 CRUD 端点，只读展示，随 B5 恢复。 */
-    subtaskEditable?: boolean
   }>(),
-  { showActions: false, showTimer: true, subtaskEditable: true },
+  { showActions: false },
 )
 const emit = defineEmits<{
   edit: [log: LogEntry]
@@ -100,9 +96,8 @@ function submitSub() {
               class="subtask-check"
               type="button"
               :class="{ done: !!sub.done }"
-              :disabled="!subtaskEditable"
               :aria-label="sub.done ? '标记未完成' : '标记完成'"
-              @click="subtaskEditable && emit('subtaskToggle', log.id, sub.id, !sub.done)"
+              @click="emit('subtaskToggle', log.id, sub.id, !sub.done)"
             >
               {{ sub.done ? '✓' : '' }}
             </button>
@@ -110,7 +105,6 @@ function submitSub() {
               {{ sub.title }}
             </span>
             <button
-              v-if="subtaskEditable"
               class="subtask-del"
               type="button"
               aria-label="删除子任务"
@@ -119,10 +113,9 @@ function submitSub() {
               ×
             </button>
           </div>
-          <form v-if="subtaskEditable" class="subtask-add" @submit.prevent="submitSub">
+          <form class="subtask-add" @submit.prevent="submitSub">
             <input v-model="newSub" placeholder="添加子任务，回车确认" />
           </form>
-          <p v-else class="m-0 mt-1 text-xs opacity-60">子任务只读 · 编辑入口随 B5 恢复</p>
         </div>
       </div>
 
@@ -131,7 +124,6 @@ function submitSub() {
 
     <div v-if="showActions" class="flex shrink-0 gap-2 log-actions">
       <button
-        v-if="showTimer"
         class="btn-glow btn-ghost btn-sm"
         type="button"
         @click="emit('timer', log)"

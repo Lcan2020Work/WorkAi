@@ -6,16 +6,17 @@
  *    旧 `/logs` 是裸数组。混用会静默拿到 undefined（TD-30 同一类「不报错的少字段」）。
  * 2. **时间是 naive UTC**：`completed_at` 等字段库里直出不带 Z，必须过 `asUtcDate`。
  *
- * ⚠️ 刻意**没有** `addFocus()`。后端 `POST /tasks/{id}/focus` 的 `minutes` 是 **query
- * 参数**，而离线队列 `opFromRequest`（stores/offline.ts）只在
+ * ⚠️ `addFocus()` 的离线陷阱（B5 已处理，改这里前先读）：后端 `POST /tasks/{id}/focus`
+ * 的 `minutes` 是 **query 参数**，而离线队列 `opFromRequest`（stores/offline.ts）只在
  * ① url 字符串里带 `?minutes=` 或 ② body 里有 `minutes` 时才留得住这个值：
  * - 走 axios `params` 传 → `config.url` 不含 query → 入队后 `minutes = null`，
- *   离线记的专注时长**静默丢失**；
- * - 手拼进 url → `parseTaskPath` 的正则 `/^\/tasks(?:\/(\d+))?(?:\/(restore|focus))?\/?$/`
- *   匹配不到带 query 的路径，整条降级成 `entity:'unknown'` 走 legacy 重放。
- * 两种都能"跑通"，都不报错。等真要把专注写入切到 `/tasks` 时，先改
- * `parseTaskPath` 只解析 `url.split('?')[0]`（`minutesFrom` 本来就会自己拆 query），
- * 再补这个函数——别在没测过离线路径的情况下顺手加上。
+ *   离线记的专注时长**静默丢失**——所以下面是手拼进 url，不是 `params`；
+ * - `parseTaskPath` 已先拆 `url.split('?')[0]` 再匹配（B5），带 query 的路径不会
+ *   降级成 `entity:'unknown'` 走 legacy 重放。两条都验过离线路径才准动。
+ *
+ * 计时/子任务（B5 / §四.11 / D-9）：timer start/stop 与 subtasks CRUD 均已协议化
+ * （sync 五新 op）；计时在线请求不带 `at`（用服务器时刻），离线入队时由
+ * `opFromRequest` 捕获客户端当前时刻，重放不用服务器时间。都不收 base_version。
  */
 import client from './client'
 import { unwrapList, type ApiEnvelope, type Paged } from '@/types/api'
@@ -100,4 +101,58 @@ export function flagOutcome(
   idemKey?: string,
 ): Promise<Task | null> {
   return updateTask(id, { outcome_flags: flags, base_version: baseVersion }, idemKey)
+}
+
+/**
+ * 专注工时（B5 切自 legacy /logs）。`minutes` 手拼进 url 而非 axios `params`：
+ * 拦截器入队只读 `config.url`，params 不在里面 → 离线时长会静默丢（见文件头）。
+ */
+export function addFocus(id: number, minutes: number, idemKey?: string): Promise<Task | null> {
+  return client
+    .post<TaskItemEnvelope>(`/tasks/${id}/focus?minutes=${minutes}`, null, idem(idemKey))
+    .then((r) => r.data.data)
+}
+
+/** 开始计时：计时中再 start 是幂等 no-op（后端不重置起始）；不带 at，离线入队时捕获。 */
+export function startTimer(id: number, idemKey?: string): Promise<Task | null> {
+  return client
+    .post<TaskItemEnvelope>(`/tasks/${id}/timer/start`, null, idem(idemKey))
+    .then((r) => r.data.data)
+}
+
+/** 停止计时：未在计时 → 422 TASK_TIMER_NOT_RUNNING；时长 max(1, round)（TD-29 同式）。 */
+export function stopTimer(id: number, idemKey?: string): Promise<Task | null> {
+  return client
+    .post<TaskItemEnvelope>(`/tasks/${id}/timer/stop`, null, idem(idemKey))
+    .then((r) => r.data.data)
+}
+
+/** 新建子任务（201）：空标题 → 422 SUBTASK_TITLE_REQUIRED；返回整条任务信封。 */
+export function addSubtask(id: number, title: string, idemKey?: string): Promise<Task | null> {
+  return client
+    .post<TaskItemEnvelope>(`/tasks/${id}/subtasks`, { title }, idem(idemKey))
+    .then((r) => r.data.data)
+}
+
+/** 子任务部分更新（title?/done?）；不存在 → 404 SUBTASK_NOT_FOUND。 */
+export function updateSubtask(
+  id: number,
+  subtaskId: number,
+  patch: { title?: string; done?: boolean },
+  idemKey?: string,
+): Promise<Task | null> {
+  return client
+    .patch<TaskItemEnvelope>(`/tasks/${id}/subtasks/${subtaskId}`, patch, idem(idemKey))
+    .then((r) => r.data.data)
+}
+
+/** 硬删子任务（无软删列），返回整条任务信封。 */
+export function removeSubtask(
+  id: number,
+  subtaskId: number,
+  idemKey?: string,
+): Promise<Task | null> {
+  return client
+    .delete<TaskItemEnvelope>(`/tasks/${id}/subtasks/${subtaskId}`, idem(idemKey))
+    .then((r) => r.data.data)
 }

@@ -5,12 +5,21 @@ import GlassCard from '@/components/ui/GlassCard.vue'
 import HudSysbar from '@/components/ui/HudSysbar.vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import SigScope from '@/components/ui/SigScope.vue'
-import { useLogs } from '@/composables/useLogs'
 import { useTheme } from '@/composables/useTheme'
 import { useViewMode } from '@/composables/useViewMode'
+import {
+  listTemplates,
+  createTemplate,
+  updateTemplate,
+  deleteTemplate,
+  runTemplates,
+} from '@/api/logs'
 import { useOfflineStore } from '@/stores/offline'
+import { useOverviewStore } from '@/stores/overview'
+import { useTaskStore } from '@/stores/task'
 import { useToastStore } from '@/stores/toast'
 import type { HudSegment, ScopeItem } from '@/types/hud'
+import { cardData } from '@/types/overview'
 import type { ThemeMode } from '@/stores/theme'
 import type { ViewMode } from '@/stores/viewMode'
 import type { LogType, Recur, Template } from '@/types/log'
@@ -21,16 +30,15 @@ import { getFxTierSetting, setFxTier, type FxTierSetting } from '@/utils/motion'
 
 const { theme, setTheme } = useTheme()
 const { mode, setMode } = useViewMode()
-const {
-  stats,
-  refresh,
-  templates,
-  refreshTemplates,
-  addTemplate,
-  setTemplateActive,
-  removeTemplate,
-  runTemplates,
-} = useLogs()
+// B5（D-10）：log store/useLogs 退役。模板 CRUD/run 直连 api/logs（保留 /templates）；
+// 「今日任务」读数切 /overview status_counts（tasks 口径，不可用显「—」不拿 0 顶替）。
+const templates = ref<Template[]>([])
+async function refreshTemplates() {
+  templates.value = await listTemplates()
+}
+const ov = useOverviewStore()
+const taskStore = useTaskStore()
+const todayTotal = computed(() => cardData(ov.statusCounts ?? undefined)?.today.total ?? null)
 const toast = useToastStore()
 const offline = useOfflineStore()
 const isCockpit = computed(() => mode.value === 'cockpit')
@@ -95,7 +103,7 @@ function onSysSelect(key: string) {
 }
 
 onMounted(() => {
-  void refresh()
+  void ov.refresh()
   void refreshTemplates().catch(() => undefined)
 })
 
@@ -150,12 +158,13 @@ async function onAddTemplate() {
   }
   tplSaving.value = true
   try {
-    await addTemplate({
+    await createTemplate({
       title: tplTitle.value.trim(),
       recur: tplRecur.value,
       type: tplType.value,
       weekday: tplRecur.value === 'weekly' ? tplWeekday.value : null,
     })
+    await refreshTemplates()
     tplTitle.value = ''
     toast.push('重复任务模板已创建')
   } catch (err) {
@@ -167,7 +176,8 @@ async function onAddTemplate() {
 
 async function onToggle(t: Template) {
   try {
-    await setTemplateActive(t.id, !t.active)
+    await updateTemplate(t.id, { active: !t.active })
+    await refreshTemplates()
     toast.push(t.active ? '模板已暂停' : '模板已启用', 'info')
   } catch (err) {
     toast.pushError(err, '操作失败')
@@ -177,7 +187,8 @@ async function onToggle(t: Template) {
 async function onDelete(t: Template) {
   if (!window.confirm(`删除模板「${t.title}」？已生成的记录不受影响。`)) return
   try {
-    await removeTemplate(t.id)
+    await deleteTemplate(t.id)
+    await refreshTemplates()
     toast.push('模板已删除', 'info')
   } catch (err) {
     toast.pushError(err, '删除失败')
@@ -186,8 +197,14 @@ async function onDelete(t: Template) {
 
 async function onRun() {
   try {
-    const created = await runTemplates()
-    toast.push(created ? `已生成 ${created} 条今日重复任务` : '今日重复任务均已存在', 'info')
+    const result = await runTemplates()
+    // 物化经双写桥生成 tasks 行（D-10）：成功后补刷 feed + 快照
+    void taskStore.refreshToday(ov.snapDate ?? undefined)
+    void ov.refresh()
+    toast.push(
+      result.created ? `已生成 ${result.created} 条今日重复任务` : '今日重复任务均已存在',
+      'info',
+    )
   } catch (err) {
     toast.pushError(err, '生成失败')
   }
@@ -215,8 +232,8 @@ async function onRun() {
       <h3 class="mt-0 text-base font-semibold">数据</h3>
       <div class="flex flex-col gap-3 text-sm settings-desc">
         <div class="flex justify-between">
-          <span>今日记录</span>
-          <span class="font-semibold stat-value-inline">{{ stats?.total ?? 0 }} 条</span>
+          <span>今日任务</span>
+          <span class="font-semibold stat-value-inline">{{ todayTotal ?? '—' }} 条</span>
         </div>
         <div class="flex justify-between">
           <span>存储引擎</span>

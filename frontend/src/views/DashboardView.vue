@@ -3,7 +3,16 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import client from '@/api/client'
-import { createTask, deleteTask, updateTask } from '@/api/tasks'
+import {
+  createTask,
+  deleteTask,
+  updateTask,
+  startTimer,
+  stopTimer,
+  addSubtask,
+  updateSubtask,
+  removeSubtask,
+} from '@/api/tasks'
 import BriefingCard from '@/components/business/BriefingCard.vue'
 import FocusTimer from '@/components/business/FocusTimer.vue'
 import LogCard from '@/components/business/LogCard.vue'
@@ -44,7 +53,7 @@ import { isSoundOn, playSound, setSoundOn, SOUND_EVENT } from '@/utils/sound'
 /**
  * 今日任务 feed（B3 / D-8）：读写同切 `/tasks`。适配产物的 id 是 **task id**，
  * 拿它打 legacy `/logs` 写接口会命中错误实体——写操作一律走 api/tasks。
- * FocusTimer 与模板仍走 log store（读写同源），随 B5 收口。
+ * B5（D-10）：FocusTimer 已切 tasks，legacy 只剩模板链路（物化留双写桥）。
  */
 const taskStore = useTaskStore()
 const todayLogs = computed(() => taskStore.todayTasks.map(taskToLogEntry))
@@ -595,9 +604,52 @@ async function onRemove(id: number) {
   }
 }
 
-/* 计时/子任务写入口已下线（D-8）：/tasks 无计时 start/stop 与子任务 CRUD 端点，
- * TaskOut 不露 started_at/ended_at（TD-30）——拿 task id 打 legacy 会命中错误实体。
- * 子任务只读展示，随 B5（后端补端点 + 露字段）恢复，不拿假按钮骗交互。 */
+/* 计时/子任务入口已恢复（B5 / §四.11）：全部走 /tasks，不收 base_version（后写者胜，
+ * 无 409 路径）；写后 syncAfterWrite 补快照 + feed。离线时拦截器入队（sync 五新 op，
+ * D-9），toast.pushError 对已入队错误自动跳过；无乐观本地插入 → 未同步的新子任务
+ * 不会出现在 feed 里，天然禁二次操作（B1 同款纪律，完整离线体验属 B6）。 */
+async function onTimer(log: LogEntry) {
+  const running = !!log.start_time && !log.end_time
+  try {
+    if (running) {
+      await stopTimer(log.id, crypto.randomUUID())
+      toast.push('计时已停止，时长已计入', 'info')
+    } else {
+      await startTimer(log.id, crypto.randomUUID())
+      toast.push('计时已开始')
+    }
+    syncAfterWrite()
+  } catch (err) {
+    toast.pushError(err, running ? '停止计时失败' : '开始计时失败')
+  }
+}
+
+async function onSubtaskAdd(logId: number, title: string) {
+  try {
+    await addSubtask(logId, title, crypto.randomUUID())
+    syncAfterWrite()
+  } catch (err) {
+    toast.pushError(err, '添加子任务失败')
+  }
+}
+
+async function onSubtaskToggle(logId: number, subtaskId: number, done: boolean) {
+  try {
+    await updateSubtask(logId, subtaskId, { done }, crypto.randomUUID())
+    syncAfterWrite()
+  } catch (err) {
+    toast.pushError(err, '子任务状态更新失败')
+  }
+}
+
+async function onSubtaskRemove(logId: number, subtaskId: number) {
+  try {
+    await removeSubtask(logId, subtaskId, crypto.randomUUID())
+    syncAfterWrite()
+  } catch (err) {
+    toast.pushError(err, '删除子任务失败')
+  }
+}
 </script>
 
 <template>
@@ -773,10 +825,12 @@ async function onRemove(id: number) {
             <LogCard
               :log="log"
               show-actions
-              :show-timer="false"
-              :subtask-editable="false"
               @edit="editing = $event"
               @remove="onRemove"
+              @timer="onTimer"
+              @subtask-add="onSubtaskAdd"
+              @subtask-toggle="onSubtaskToggle"
+              @subtask-remove="onSubtaskRemove"
             />
           </div>
         </div>

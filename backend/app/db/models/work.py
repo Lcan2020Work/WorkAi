@@ -48,6 +48,11 @@ PROGRESS_EXCLUDED_STATUSES = ("note", "archived")
 # 不是待办谓词也不是进度分母——三者各司其职，不得合并。
 WORK_STATUSES = ("todo", "doing", "blocked", "done", "note")
 TASK_PRIORITIES = ("urgent", "important", "normal", "low")
+# 新 API 子任务的 sort_order 起点（TD-32，工作中心 §四.11）：双写桥用
+# sort_order=legacy subtask id 作键全量对账、键不命中即删行。legacy 自增 id
+# 达不到 10^9，两个键空间由此隔离：桥只管小键行，新 API 行不会被桥清掉。
+# 根治（退役双写桥）属 M2；改这里必须同时改 log_bridge._sync_subtasks 的守卫。
+API_SUBTASK_ORDER_BASE = 1_000_000_000
 # 今日工作成果分类（第 10 点：由支持的功能统一调度更新状态）
 OUTCOME_KINDS = ("report", "material", "content", "customer", "experience")
 

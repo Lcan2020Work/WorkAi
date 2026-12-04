@@ -3,11 +3,21 @@
 写操作一律在同一事务内追加 change_log（UoW 提交），保证「实体 + 变更流」不错位。
 """
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core import clock
 from app.core.errors import ConflictError, NotFoundError, ValidationError
-from app.db.models import OUTCOME_KINDS, TASK_PRIORITIES, TASK_STATUSES, Task
+from app.db.models import (
+    API_SUBTASK_ORDER_BASE,
+    OUTCOME_KINDS,
+    TASK_PRIORITIES,
+    TASK_STATUSES,
+    Subtask,
+    Task,
+    TimeEntry,
+)
+from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
 
 logger = logging.getLogger("workai.task")
@@ -49,6 +59,8 @@ def serialize(task: Task) -> dict:
             {"id": s.id, "title": s.title, "done": s.done, "sort_order": s.sort_order}
             for s in task.subtasks
         ],
+        "started_at": task.started_at.isoformat() if task.started_at else None,
+        "ended_at": task.ended_at.isoformat() if task.ended_at else None,
         "completed_at": task.completed_at.isoformat() if task.completed_at else None,
         "created_at": task.created_at.isoformat() if task.created_at else None,
         "updated_at": task.updated_at.isoformat() if task.updated_at else None,
@@ -265,8 +277,6 @@ def add_focus(
     client_op_id: Optional[str] = None,
     device_id: Optional[str] = None,
 ) -> dict:
-    from app.db.models import TimeEntry
-
     if minutes <= 0 or minutes > 1440:
         raise ValidationError("专注时长需在 1~1440 分钟之间", code="FOCUS_MINUTES_INVALID")
     task = uow.tasks.get(task_id, owner_id)
@@ -289,6 +299,199 @@ def add_focus(
         patch={"spent_min": task.spent_min}, version_after=task.version,
         device_id=device_id, client_op_id=client_op_id,
     )
+    return serialize(task)
+
+
+# ---------------- 计时 / 子任务（B5，工作中心 §四.11）----------------
+# 公共语义：不收 base_version（时间型/聚合内操作后写者胜，version bump 让并发
+# PATCH 正常吃 409）；子任务变更记聚合 patch={"subtasks":[...]}，与桥同款形状。
+
+
+def _utc_naive(moment: datetime) -> datetime:
+    """客户端带来的 at 可能是 aware ISO（带 Z）：库内约定 naive UTC（ADR-011）。"""
+    if moment.tzinfo is not None:
+        return moment.astimezone(timezone.utc).replace(tzinfo=None)
+    return moment
+
+
+def _get_task(uow: UnitOfWork, owner_id: Optional[int], task_id: int) -> Task:
+    task = uow.tasks.get(task_id, owner_id)
+    if task is None:
+        raise NotFoundError("任务不存在", code="TASK_NOT_FOUND")
+    return task
+
+
+def _record_subtasks(
+    uow: UnitOfWork,
+    task: Task,
+    owner_id: Optional[int],
+    client_op_id: Optional[str],
+    device_id: Optional[str],
+) -> None:
+    uow.changes.record(
+        "task", task.id, "update",
+        owner_id=owner_id, actor_id=owner_id,
+        patch={"subtasks": [{"title": s.title, "done": s.done, "sort_order": s.sort_order}
+                            for s in task.subtasks]},
+        version_after=task.version,
+        device_id=device_id, client_op_id=client_op_id,
+    )
+
+
+def start_timer(
+    uow: UnitOfWork,
+    owner_id: Optional[int],
+    task_id: int,
+    *,
+    at: Optional[datetime] = None,
+    client_op_id: Optional[str] = None,
+    device_id: Optional[str] = None,
+) -> dict:
+    task = _get_task(uow, owner_id, task_id)
+    if client_op_id and uow.changes.exists_op(client_op_id):
+        return serialize(task)
+    # 计时中 → 幂等 no-op：不重置起始、不 bump version，防离线重放乱序覆盖起始时间
+    if task.started_at is not None and task.ended_at is None:
+        return serialize(task)
+    moment = _utc_naive(at) if at is not None else now_utc()
+    changed = uow.tasks.patch(task, {"started_at": moment, "ended_at": None})
+    uow.changes.record(
+        "task", task.id, "update",
+        owner_id=owner_id, actor_id=owner_id,
+        patch=changed, version_after=task.version,
+        device_id=device_id, client_op_id=client_op_id,
+    )
+    return serialize(task)
+
+
+def stop_timer(
+    uow: UnitOfWork,
+    owner_id: Optional[int],
+    task_id: int,
+    *,
+    at: Optional[datetime] = None,
+    client_op_id: Optional[str] = None,
+    device_id: Optional[str] = None,
+) -> dict:
+    task = _get_task(uow, owner_id, task_id)
+    if client_op_id and uow.changes.exists_op(client_op_id):
+        return serialize(task)
+    if task.started_at is None or task.ended_at is not None:
+        raise ValidationError("任务未在计时中", code="TASK_TIMER_NOT_RUNNING")
+    moment = _utc_naive(at) if at is not None else now_utc()
+    # 与 legacy TD-29 同式：负值（客户端时钟回拨）兜底 1 分钟，不吞掉这次计时
+    minutes = max(1, round((moment - task.started_at).total_seconds() / 60))
+    started = task.started_at
+    changed = uow.tasks.patch(
+        task, {"ended_at": moment, "spent_min": int((task.spent_min or 0) + minutes)}
+    )
+    # started_at 保留（与桥 sticky 同构）：running = started_at && !ended_at
+    uow.session.add(
+        TimeEntry(
+            task_id=task.id,
+            kind="timer",
+            minutes=minutes,
+            day=clock.local_today(),
+            started_at=started,
+            ended_at=moment,
+            owner_id=owner_id,
+        )
+    )
+    uow.changes.record(
+        "task", task.id, "update",
+        owner_id=owner_id, actor_id=owner_id,
+        patch=changed, version_after=task.version,
+        device_id=device_id, client_op_id=client_op_id,
+    )
+    return serialize(task)
+
+
+def add_subtask(
+    uow: UnitOfWork,
+    owner_id: Optional[int],
+    task_id: int,
+    title: str,
+    *,
+    client_op_id: Optional[str] = None,
+    device_id: Optional[str] = None,
+) -> dict:
+    task = _get_task(uow, owner_id, task_id)
+    if client_op_id and uow.changes.exists_op(client_op_id):
+        return serialize(task)
+    clean = str(title or "").strip()[:300]
+    if not clean:
+        raise ValidationError("子任务标题不能为空", code="SUBTASK_TITLE_REQUIRED")
+    # 键空间隔离（TD-32）：新 API 行从 API_SUBTASK_ORDER_BASE 起递增，
+    # 桥的全量对账（sort_order=legacy id 作键）碰不到它们
+    next_order = max(
+        (s.sort_order for s in task.subtasks if s.sort_order >= API_SUBTASK_ORDER_BASE),
+        default=API_SUBTASK_ORDER_BASE,
+    ) + 1
+    task.subtasks.append(Subtask(title=clean, sort_order=next_order, owner_id=owner_id))
+    task.version += 1
+    uow.session.flush()
+    _record_subtasks(uow, task, owner_id, client_op_id, device_id)
+    return serialize(task)
+
+
+def _get_subtask(task: Task, subtask_id: int) -> Subtask:
+    for sub in task.subtasks:
+        if sub.id == subtask_id:
+            return sub
+    raise NotFoundError("子任务不存在", code="SUBTASK_NOT_FOUND")
+
+
+def update_subtask(
+    uow: UnitOfWork,
+    owner_id: Optional[int],
+    task_id: int,
+    subtask_id: int,
+    *,
+    title: Optional[str] = None,
+    done: Optional[bool] = None,
+    client_op_id: Optional[str] = None,
+    device_id: Optional[str] = None,
+) -> dict:
+    task = _get_task(uow, owner_id, task_id)
+    if client_op_id and uow.changes.exists_op(client_op_id):
+        return serialize(task)
+    sub = _get_subtask(task, subtask_id)
+    changed = False
+    if title is not None:
+        clean = str(title).strip()[:300]
+        if not clean:
+            raise ValidationError("子任务标题不能为空", code="SUBTASK_TITLE_REQUIRED")
+        if clean != sub.title:
+            sub.title = clean
+            changed = True
+    if done is not None and bool(done) != bool(sub.done):
+        sub.done = bool(done)
+        sub.completed_at = now_utc() if sub.done else None
+        changed = True
+    if changed:
+        task.version += 1
+        uow.session.flush()
+        _record_subtasks(uow, task, owner_id, client_op_id, device_id)
+    return serialize(task)
+
+
+def delete_subtask(
+    uow: UnitOfWork,
+    owner_id: Optional[int],
+    task_id: int,
+    subtask_id: int,
+    *,
+    client_op_id: Optional[str] = None,
+    device_id: Optional[str] = None,
+) -> dict:
+    task = _get_task(uow, owner_id, task_id)
+    if client_op_id and uow.changes.exists_op(client_op_id):
+        return serialize(task)
+    sub = _get_subtask(task, subtask_id)
+    task.subtasks.remove(sub)  # 硬删（legacy 子任务同语义，无软删列）
+    task.version += 1
+    uow.session.flush()
+    _record_subtasks(uow, task, owner_id, client_op_id, device_id)
     return serialize(task)
 
 
