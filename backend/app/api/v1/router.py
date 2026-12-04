@@ -1,7 +1,7 @@
 """/api/v1 路由汇总。"""
 from fastapi import APIRouter, Depends
 
-from app.api.v1 import (
+from app.api.v1.routers import (
     admin,
     ai,
     auth,

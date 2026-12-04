@@ -61,7 +61,7 @@ HTTP ─▶ api/v1/*（路由：参数与 HTTP 语义，不写 SQL）
 
 ```
 backend/app/
-├── api/v1/routers/     # 按上下文分组的路由（路由数 >8 时迁入）
+├── api/v1/routers/     # 按上下文分组的业务路由（B7-α：12 文件已迁入；router.py 汇总壳）
 ├── modules/<ctx>/      # services + repositories + schemas + models 同域内聚
 ├── shared/             # 跨域：db、events、sync、security、observability
 ├── core/               # config / deps / errors / logging
@@ -73,8 +73,8 @@ frontend/src/
 └── app/                # router / layouts / plugins
 ```
 
-当前状态：后端已按 `api / services / repositories / db / schemas / core` 分层，`modules/` 收敛放到 M1。
-前端 M0-C 先落了**轻结构**：`config/nav.ts`（IA 单一来源）、`api/sync.ts`、`types/sync.ts`；`views + components + stores` 仍平铺，`modules/ + shared/` 大搬迁随总览 v2 在 M1 做（现在定不住边界，搬一遍还得再搬一遍）。
+当前状态（2026-12-05，B7-α 后）：后端已按 `api / services / repositories / db / schemas / core` 分层，12 个业务路由已迁入 `api/v1/routers/`（`main.py` 零改动）；`modules/` 骨架与约定已立（两端 `modules/README.md` + ADR-018），存量 services/repositories/schemas 不搬，M2 首个新模块即样板（绞杀者）。
+前端 M0-C 先落了**轻结构**：`config/nav.ts`（IA 单一来源）、`api/sync.ts`、`types/sync.ts`；`views + components + stores` 仍平铺，`modules/` 按绞杀者模式随 M2 首个新域启用（ADR-018，不再做存量大搬迁）。
 
 ## 五、多端形态与数据流向（需求 12）
 

@@ -11,7 +11,7 @@
 """
 from fastapi import APIRouter, Depends
 
-from app.api.v1.auth import require_auth_enabled
+from app.api.v1.routers.auth import require_auth_enabled
 from app.schemas.auth import TokenPayload
 from app.schemas.common import ApiResponse
 from app.schemas.setup import BootstrapRequest, SetupStatusOut

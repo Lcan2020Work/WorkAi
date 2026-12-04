@@ -1,7 +1,7 @@
 # B7 结构收敛 · 取证与开工方案
 
 > 对应需求 1 / 15（工程化与目录分层）、[ADR-002](../10-ARCHITECTURE/ADR.md)（内部模块化）、[SYSTEM.md §四](../10-ARCHITECTURE/SYSTEM.md)（目录规划）、MILESTONES §三 B7、[工作中心.md §四.11](../30-PRODUCT/工作中心.md)（`routers/` 迁移归 B7）。
-> 状态：**P0 回归修复已完成（`c1ff50e`，后端 249 例 + 前端三件套全绿）；下一步 B7-α**。2026-12-05 用户拍板：B7 执行 α+β（先 P0 修复，再按 §3.2 + §3.3 分两个 commit）。
+> 状态：**B7-α 已落地（2026-12-05）**：`api/v1/routers/` 12 文件迁移（`main.py` 零改动）+ 两端 `modules/README.md` + ADR-018，门禁 249 例 + 前端三件套全绿；下一步 **β（待拍板）或 B8 收工**。P0 回归修复已完成（`c1ff50e`）。
 
 ## 〇、结论先行
 
@@ -166,7 +166,7 @@ backend/app/api/v1/
 | 顺序 | 批次 | 内容 | 门禁 |
 | --- | --- | --- | --- |
 | 1 | **P0 回归修复** ✅ `c1ff50e` | §二 全部内容，独立 commit | 249 全绿 + 前端三件套已过；live 冒烟待下次起服补（`Get-NetTCPConnection -LocalPort 8000` 当前无监听，测试已覆盖全路由） |
-| 2 | **B7-α+β** | §3.2 + §3.3，α 与 β 分两个 commit | §四 五条（每段各自跑满） |
+| 2 | **B7-α+β** | §3.2 + §3.3，α 与 β 分两个 commit | §四 五条（每段各自跑满）——**α ✅（2026-12-05）**：249 例 + 三件套 + 重启后冒烟 **91/91**（含 §11 计时/子任务/五 op 写回环，兼作 P0 遗留 live 冒烟）；起服前发现 dev 库无 `alembic_version` 且缺 0006 `users` 三列（12-03 `create_all` 生成后未跟进迁移）→ 按「SQLite Backup 备份 → `stamp 0005` → `upgrade head`」修复，行数 7/7/7 不变；**β 待拍板** |
 | 3 | **B8 收工** | `ruff format`/prettier 存量单独提交；`iterations/M1.md`；REQUIREMENTS 两处回写；CHANGELOG；tag `v0.7.0` | `quality_gate --release` 退出码 0 |
 | 4 | **M2** | 首个新模块（`capture` 或 `schedule`）直接落 `modules/` 即样板；OpenAPI→TS；events/projects 写；Local Bridge | M2 验收 |
 

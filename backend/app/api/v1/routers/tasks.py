@@ -2,7 +2,7 @@
 
 M4a 第 3 步：读写一律先过权限点（require，权限矩阵 §四），列表/详情按
 `scope_owner_ids()` 的数据范围过滤（§2.2）；范围外直访 → 403 ACL_DENIED + denied 审计。
-说明：现有路由文件平铺在 api/v1/ 下，M1 路由数超过 8 个时整体迁入 api/v1/routers/。
+说明：B7-α 起路由文件已整体迁入 api/v1/routers/（原「>8 个则迁移」的约定已兑现，ADR-018）。
 """
 from datetime import date
 from typing import Optional
