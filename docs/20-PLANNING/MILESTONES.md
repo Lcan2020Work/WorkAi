@@ -51,8 +51,8 @@
   | --- | --- | --- | --- |
   | B1 成果打标闭环 | `/outcomes` 真页 + `flagOutcome()` 接 UI + 首屏成果卡入口（现 0 调用方，引导文案是断头路） | §四.6、D-3 | ✅ 已落地（12-04） |
   | B2 驾驶舱数字口径收尾（**全栈**，12-04 修订） | **契约扩展（D-7）**：`/overview` 加顶层 `status_counts{today,week}`（五态分布+focus，工作中心 §四.8）；遥测带/SigScope/BLK/周分布环/本周专注切它，周柱图切 `week_rate.trend`；`dateLine` 吃 `ov.snapDate`；`isOverdue()` 第三套尺改名「已过截止」（D-6 边界，谓词不动）；`PetApp` 切 `/overview`；冒烟补锚点 5；feed 列表保留 legacy 至 B3 | D-5/D-6/D-7、TD-28 | ✅ 完成（12-04：后端 34/34、全库 165、冒烟锚点 5a～5d 生产 68/68、前端三件套绿；已拆两 commit ec5c3dd/82cd776，未 push） |
-  | B3 今日任务页切 `/tasks`（12-04 修订，D-8 窄切） | LogsView + 首屏 feed **读写同切** `/tasks`（适配层 `taskAdapter`，id 空间不同禁止混写）；编辑/删除/流转/新建走 tasks（base_version+409+幂等）；计时/子任务写入口下线（子任务只读，B5 恢复）；FocusTimer/模板保留 legacy（读写同源）；工作中心 §四.9 | TD-12、D-8 | ✅ 完成（12-04：读写全切 /tasks，计时/子任务下线随 B5；闸门全绿 pytest 165、冒烟 68/68、生产实测 feed 对账+写回环通过；零后端改动；未 push） |
-  | B4 项目页只读落地 | `/projects` 真页（读）；**写**接口移 M2 | §四.4 | ⏳ |
+  | B3 今日任务页切 `/tasks`（12-04 修订，D-8 窄切） | LogsView + 首屏 feed **读写同切** `/tasks`（适配层 `taskAdapter`，id 空间不同禁止混写）；编辑/删除/流转/新建走 tasks（base_version+409+幂等）；计时/子任务写入口下线（子任务只读，B5 恢复）；FocusTimer/模板保留 legacy（读写同源）；工作中心 §四.9 | TD-12、D-8 | ✅ 完成（12-04：读写全切 /tasks，计时/子任务下线随 B5；闸门全绿 pytest 165、冒烟 68/68、生产实测 feed 对账+写回环通过；零后端改动；commit c937560，未 push） |
+  | B4 项目页只读落地（12-04 修订） | 新建 `ProjectsView` 读 `/projects`（默认 active+recent_first 与首屏卡同口径，锚点 2）；首屏项目卡整格 RouterLink→`/projects`；nav/router 接真页；**零写入口**（写接口移 M2），「打开目录」置灰标 M2（openable 恒 false）；工作中心 §四.10 | §四.4、D-6、TD-27 | ✅ 完成（12-04：ProjectsView 只读真页 + 首屏卡 RouterLink + nav/router 接线，零写入口；闸门全绿 pytest 165、冒烟 68/68、只读探针 17/17 含锚点 2 card=2 page=2；零后端改动；未 push） |
   | B5 TD-30 收尾 + 计时/子任务切 tasks（12-04 扩范围，D-8） | 后端补 `/tasks` 计时 start/stop + 子任务 CRUD 端点；`TaskOut` 露出 `started_at`/`ended_at`；前端恢复计时/子任务入口（B3 下线项）；`addFocus` 离线陷阱（parseTaskPath 拆 query）一并处理；legacy 写通道全退役 | TD-30、TD-12、D-8 | ⏳ |
   | B6 离线体验 | optimistic 本地缓存 + 字段级冲突选择 | TD-13/TD-15 | ⏳ |
   | B7 结构收敛 | `modules/` 骨架；OpenAPI→TS 移 M2 | TD-06、M0-C | ⏳ |
