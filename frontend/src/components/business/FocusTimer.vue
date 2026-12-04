@@ -3,13 +3,19 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import GlassCard from '@/components/ui/GlassCard.vue'
 import { useLogs } from '@/composables/useLogs'
+import { useOverviewStore } from '@/stores/overview'
+import { useTaskStore } from '@/stores/task'
 import { useToastStore } from '@/stores/toast'
 import { fireConfetti } from '@/utils/fx'
 import { getFxTier, gsap } from '@/utils/motion'
 
 const PRESETS = [25, 15, 5]
 
-const { todayLogs, addFocus } = useLogs()
+// 读写同源整体保留 legacy（D-8）：candidates 的 id 与 addFocus 的写入口同一空间，
+// 不能换成 tasks 适配产物（log_entries.id ≠ tasks.id，会静默写错行）。
+const { todayLogs, addFocus, refresh } = useLogs()
+const taskStore = useTaskStore()
+const ov = useOverviewStore()
 const toast = useToastStore()
 
 const presetMin = ref(25)
@@ -75,6 +81,8 @@ function pulseRing() {
 
 onMounted(() => {
   barEl.value?.setAttribute('stroke-dasharray', `${progress.value * C} ${C}`)
+  // B3 起 Dashboard 不再代刷 log store，候选列表自行取数（§四.9）
+  void refresh()
 })
 
 function pickPreset(min: number) {
@@ -121,6 +129,9 @@ async function logFocus(minutes: number) {
   if (targetId.value == null) return
   try {
     await addFocus(targetId.value, minutes)
+    // 双写桥已同步 tasks.spent_min：读侧补刷 tasks feed + 快照，写路径仍 legacy（§四.9）
+    void taskStore.refreshToday(ov.snapDate ?? undefined)
+    void ov.refresh()
   } catch (err) {
     toast.pushError(err, '专注时长写入失败')
   }

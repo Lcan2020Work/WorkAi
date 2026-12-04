@@ -10,9 +10,8 @@ import HudSysbar from '@/components/ui/HudSysbar.vue'
 import Segmented from '@/components/ui/Segmented.vue'
 import SigScope from '@/components/ui/SigScope.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
-import { listLogs, deleteLog, updateLog } from '@/api/logs'
+import { listTasks, deleteTask, updateTask } from '@/api/tasks'
 import { usePageKeys } from '@/composables/useCockpitKeys'
-import { useLogs } from '@/composables/useLogs'
 import { useReveal } from '@/composables/useReveal'
 import { useViewMode } from '@/composables/useViewMode'
 import { useOfflineStore } from '@/stores/offline'
@@ -20,12 +19,13 @@ import { useToastStore } from '@/stores/toast'
 import type { HudSegment, ScopeItem } from '@/types/hud'
 import type { LogCreatePayload, LogEntry, LogType } from '@/types/log'
 import { LOG_TYPES } from '@/types/log'
+import type { Task } from '@/types/task'
 import { SYNC_OPEN_EVENT } from '@/utils/fx'
 import { LOG_TYPE_META } from '@/utils/logMeta'
 import { fadeEnter, fadeLeave, modalEnter, modalLeave } from '@/utils/motion'
+import { patchFromLogPayload, taskToLogEntry } from '@/utils/taskAdapter'
 
 const toast = useToastStore()
-const { startTimer, stopTimer } = useLogs()
 const { mode: viewMode } = useViewMode()
 const isCockpit = computed(() => viewMode.value === 'cockpit')
 const offline = useOfflineStore()
@@ -49,8 +49,29 @@ const filters = ref<{ date: string; type: TypeFilter; project: string; tag: stri
   project: '',
   tag: '',
 })
-const logs = ref<LogEntry[]>([])
+/**
+ * B3/D-8：读路径切 /tasks（信封 + meta.total）。原始 Task 行另存——
+ * base_version 从它取（LogEntry 不带 version）；适配产物的 id 是 task id，
+ * 写操作一律走 /tasks（log_entries.id ≠ tasks.id，混写会命中错误实体）。
+ */
+const tasks = ref<Task[]>([])
+const serverTotal = ref(0)
 const loading = ref(false)
+
+/** 项目/标签筛选客户端过滤：/tasks 无项目名模糊/标签参数（q 是标题关键字），不发明参数。 */
+const logs = computed<LogEntry[]>(() => {
+  const proj = filters.value.project.trim().toLowerCase()
+  const tag = filters.value.tag.trim().toLowerCase()
+  return tasks.value
+    .map(taskToLogEntry)
+    .filter(
+      (l) =>
+        (!proj || l.project.toLowerCase().includes(proj)) &&
+        (!tag || l.tags.some((t) => t.toLowerCase().includes(tag))),
+    )
+})
+/** 单页 size=200 是后端上限；超出时诚实标注，不装全量。 */
+const truncated = computed(() => serverTotal.value > tasks.value.length)
 
 const typeOptions: { value: TypeFilter; label: string }[] = [
   { value: 'all', label: '全部' },
@@ -60,13 +81,15 @@ const typeOptions: { value: TypeFilter; label: string }[] = [
 async function load() {
   loading.value = true
   try {
-    logs.value = await listLogs({
-      date: filters.value.date || undefined,
-      type: filters.value.type === 'all' ? undefined : filters.value.type,
-      project: filters.value.project || undefined,
-      tag: filters.value.tag || undefined,
-      limit: 300,
+    const page = await listTasks({
+      work_date: filters.value.date || undefined,
+      status: filters.value.type === 'all' ? undefined : filters.value.type,
+      // 默认排 archived（与 legacy 五态视图对齐）；选中具体状态时 status 已精确过滤
+      exclude_status: filters.value.type === 'all' ? 'archived' : undefined,
+      size: 200,
     })
+    tasks.value = page.items
+    serverTotal.value = page.total
   } catch (err) {
     toast.push(err instanceof Error ? err.message : '加载失败', 'danger')
   } finally {
@@ -161,16 +184,36 @@ usePageKeys({
 const editing = ref<LogEntry | null>(null)
 const saving = ref(false)
 
+/** 写操作从原始 Task 行取 base_version；找不到（列表已变）则重拉。 */
+function rawTask(id: number): Task | undefined {
+  return tasks.value.find((t) => t.id === id)
+}
+
+function isConflict(err: unknown): boolean {
+  return (err as { response?: { status?: number } })?.response?.status === 409
+}
+
 async function onSave(payload: LogCreatePayload) {
-  if (!editing.value) return
+  const t = editing.value ? rawTask(editing.value.id) : undefined
+  if (!t) return
   saving.value = true
   try {
-    await updateLog(editing.value.id, payload)
+    await updateTask(
+      t.id,
+      { ...patchFromLogPayload(payload), base_version: t.version },
+      crypto.randomUUID(),
+    )
     toast.push('记录已更新')
     editing.value = null
     await load()
   } catch (err) {
-    toast.pushError(err, '更新失败')
+    if (isConflict(err)) {
+      toast.pushError(err, '版本冲突，已刷新列表')
+      editing.value = null
+      await load()
+    } else {
+      toast.pushError(err, '更新失败')
+    }
   } finally {
     saving.value = false
   }
@@ -179,7 +222,7 @@ async function onSave(payload: LogCreatePayload) {
 async function onRemove(id: number) {
   if (!window.confirm('确定删除这条记录吗？')) return
   try {
-    await deleteLog(id)
+    await deleteTask(id, crypto.randomUUID())
     toast.push('记录已删除', 'info')
     await load()
   } catch (err) {
@@ -188,29 +231,25 @@ async function onRemove(id: number) {
 }
 
 async function onMove(id: number, type: LogType) {
+  const t = rawTask(id)
+  if (!t) return
   try {
-    await updateLog(id, { type })
+    await updateTask(id, { status: type, base_version: t.version }, crypto.randomUUID())
     toast.push(`已流转至「${LOG_TYPE_META[type].label}」`, 'info')
     await load()
   } catch (err) {
-    toast.pushError(err, '流转失败')
+    if (isConflict(err)) {
+      toast.pushError(err, '版本冲突，已刷新列表')
+      await load()
+    } else {
+      toast.pushError(err, '流转失败')
+    }
   }
 }
 
-async function onTimer(log: LogEntry) {
-  try {
-    if (log.start_time && !log.end_time) {
-      const stopped = await stopTimer(log.id)
-      toast.push(`计时结束，本段专注 ${stopped.duration_min} 分钟`, 'info')
-    } else {
-      await startTimer(log.id)
-      toast.push('计时开始', 'info')
-    }
-    await load()
-  } catch (err) {
-    toast.pushError(err, '计时操作失败')
-  }
-}
+/* 计时入口已下线（D-8）：TaskOut 不露 started_at/ended_at（TD-30），
+ * /tasks 无计时 start/stop 端点——拿 task id 打 legacy 计时会命中错误实体。
+ * 随 B5（后端补端点 + 露字段）恢复，不拿假按钮骗交互。 */
 </script>
 
 <template>
@@ -256,7 +295,9 @@ async function onTimer(log: LogEntry) {
         <h3 class="zone-title">
           {{ mode === 'list' ? '全部记录' : mode === 'board' ? '状态看板 · 拖拽流转' : '时间轴' }}
         </h3>
-        <span class="zone-meta">{{ logs.length }} 条</span>
+        <span class="zone-meta">
+          {{ logs.length }} 条<template v-if="truncated"> · 仅载前 200 / 共 {{ serverTotal }}</template>
+        </span>
       </header>
 
       <div v-if="loading" class="flex flex-col gap-3">
@@ -283,11 +324,12 @@ async function onTimer(log: LogEntry) {
             :key="log.id"
             :log="log"
             show-actions
+            :show-timer="false"
+            :subtask-editable="false"
             class="stagger-in"
             :style="{ '--i': Math.min(i, 8) }"
             @edit="editing = $event"
             @remove="onRemove"
-            @timer="onTimer"
           />
         </div>
       </Transition>

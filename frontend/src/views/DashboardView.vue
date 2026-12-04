@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import client from '@/api/client'
+import { createTask, deleteTask, updateTask } from '@/api/tasks'
 import BriefingCard from '@/components/business/BriefingCard.vue'
 import FocusTimer from '@/components/business/FocusTimer.vue'
 import LogCard from '@/components/business/LogCard.vue'
@@ -15,11 +16,11 @@ import HudSysbar from '@/components/ui/HudSysbar.vue'
 import SigScope from '@/components/ui/SigScope.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCountUp } from '@/composables/useCountUp'
-import { useLogs } from '@/composables/useLogs'
 import { useReveal } from '@/composables/useReveal'
 import { useViewMode } from '@/composables/useViewMode'
 import { useOfflineStore } from '@/stores/offline'
 import { useOverviewStore } from '@/stores/overview'
+import { useTaskStore } from '@/stores/task'
 import { useToastStore } from '@/stores/toast'
 import { cardData, type CardState, type OverviewCardKey, type Unavailable } from '@/types/overview'
 import type { LogCreatePayload, LogEntry } from '@/types/log'
@@ -28,6 +29,7 @@ import { prettyDate, todayStr } from '@/utils/date'
 import { fireConfetti, openKeymap, SYNC_OPEN_EVENT } from '@/utils/fx'
 import { formatDuration, LOG_TYPE_META } from '@/utils/logMeta'
 import { OUTCOME_LABELS } from '@/utils/taskMeta'
+import { createFromLogPayload, patchFromLogPayload, taskToLogEntry } from '@/utils/taskAdapter'
 import {
   EASE_OUT,
   FX_TIER_EVENT,
@@ -39,20 +41,14 @@ import {
 } from '@/utils/motion'
 import { isSoundOn, playSound, setSoundOn, SOUND_EVENT } from '@/utils/sound'
 
-const {
-  todayLogs,
-  stats,
-  loading,
-  refresh,
-  create,
-  update,
-  remove,
-  startTimer,
-  stopTimer,
-  addSubtask,
-  toggleSubtask,
-  removeSubtask,
-} = useLogs()
+/**
+ * 今日任务 feed（B3 / D-8）：读写同切 `/tasks`。适配产物的 id 是 **task id**，
+ * 拿它打 legacy `/logs` 写接口会命中错误实体——写操作一律走 api/tasks。
+ * FocusTimer 与模板仍走 log store（读写同源），随 B5 收口。
+ */
+const taskStore = useTaskStore()
+const todayLogs = computed(() => taskStore.todayTasks.map(taskToLogEntry))
+const loading = computed(() => taskStore.loading)
 const toast = useToastStore()
 const saving = ref(false)
 const { mode } = useViewMode()
@@ -60,7 +56,7 @@ const isCockpit = computed(() => mode.value === 'cockpit')
 
 /* 六轮系统灯条：链路/库日志模式/特效级/离线队列/阻塞 实时遥测 */
 const offline = useOfflineStore()
-/** /overview 读数（M1 切读路径）。legacy `stats` 只剩 feed 头「共 N 条」一个消费点（B3 退役）。 */
+/** /overview 读数（M1 切读路径）。B3 起 feed 也走 /tasks，legacy stats 在本页退役。 */
 const ov = useOverviewStore()
 const linkOk = computed(() => offline.online && offline.backendUp !== false)
 /** 状态分布（§四.8 / D-7）：遥测带/SigScope/BLK/周分布环都吃它，不再用 legacy by_type。 */
@@ -216,8 +212,8 @@ function tickClock() {
   const p = (n: number) => String(n).padStart(2, '0')
   clock.value = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
-/** `total` 只服务 legacy feed 头「共 N 条」（B3 切 /tasks），**不是**环的分母也不是遥测带分母。 */
-const total = computed(() => stats.value?.total ?? 0)
+/** feed 头「共 N 条」：/tasks meta.total（work_date=快照日、排 archived），与 status_counts.today.total 对账（锚点 5c）。未拉到显「—」。 */
+const total = computed(() => taskStore.todayTotal)
 
 /**
  * 卡片不可用时怎么说。两种成因必须分开（§三 规则 2 / D-4）：里程碑未到≠取数失败，
@@ -435,7 +431,8 @@ function fireCompletePulse() {
 onMounted(() => {
   ringBar.value?.setAttribute('stroke-dasharray', String(C))
   ringBar.value?.setAttribute('stroke-dashoffset', String(C * (1 - pct.value / 100)))
-  void refresh()
+  // feed 与 OVERVIEW 同源（/tasks），快照基准日优先（§五.4）
+  void taskStore.refreshToday(ov.snapDate ?? todayStr())
   // /overview 是只读 GET，不进离线队列也不会自动补传，只能显式拉一次
   void ov.refresh()
   tickClock()
@@ -509,21 +506,29 @@ onBeforeUnmount(() => {
 })
 
 /**
- * 写一次就补一次快照。
+ * 写一次就补一次快照 + feed。
  *
- * 写入链路这一批**仍然走 legacy `/logs`**（双写桥会同步 `tasks`），所以新数字与旧列表
- * 会短暂对不上账——这正是「保留旧视图对照一个迭代」要看的差异。子任务不影响 `tasks`
- * 行与任何卡的分母，故不重拉。
+ * B3 起写链路走 `/tasks`（D-8）：feed 列表与 OVERVIEW 读数同源，写完两边都重拉，
+ * 不再存在「新数字与旧列表短暂对不上账」的 legacy 窗口。
  */
-function syncOverview() {
+function syncAfterWrite() {
+  void taskStore.refreshToday(ov.snapDate ?? todayStr())
   void ov.refresh()
+}
+
+function isConflict(err: unknown): boolean {
+  return (err as { response?: { status?: number } })?.response?.status === 409
 }
 
 async function onSubmit(payload: LogCreatePayload) {
   saving.value = true
   try {
-    await create(payload)
-    syncOverview()
+    // work_date 服务端无默认值，必须显式传快照日，否则新行进不了今日 feed（§四.9）
+    await createTask(
+      createFromLogPayload(payload, ov.snapDate ?? todayStr()),
+      crypto.randomUUID(),
+    )
+    syncAfterWrite()
     if (payload.type === 'done') fireConfetti()
     toast.push('记录已保存')
   } catch (err) {
@@ -545,15 +550,27 @@ function startFirstRecord() {
 }
 
 async function onSave(payload: LogCreatePayload) {
-  if (!editing.value) return
+  const id = editing.value?.id
+  const t = id != null ? taskStore.todayTasks.find((x) => x.id === id) : undefined
+  if (!t) return
   saving.value = true
   try {
-    await update(editing.value.id, payload)
-    syncOverview()
+    await updateTask(
+      t.id,
+      { ...patchFromLogPayload(payload), base_version: t.version },
+      crypto.randomUUID(),
+    )
+    syncAfterWrite()
     toast.push('记录已更新')
     editing.value = null
   } catch (err) {
-    toast.pushError(err, '更新失败')
+    if (isConflict(err)) {
+      toast.pushError(err, '版本冲突，已刷新列表')
+      editing.value = null
+      void taskStore.refreshToday(ov.snapDate ?? todayStr())
+    } else {
+      toast.pushError(err, '更新失败')
+    }
   } finally {
     saving.value = false
   }
@@ -562,52 +579,17 @@ async function onSave(payload: LogCreatePayload) {
 async function onRemove(id: number) {
   if (!window.confirm('确定删除这条记录吗？')) return
   try {
-    await remove(id)
-    syncOverview()
+    await deleteTask(id, crypto.randomUUID())
+    syncAfterWrite()
     toast.push('记录已删除', 'info')
   } catch (err) {
     toast.pushError(err, '删除失败')
   }
 }
 
-async function onTimer(log: LogEntry) {
-  try {
-    if (log.start_time && !log.end_time) {
-      const stopped = await stopTimer(log.id)
-      syncOverview()
-      toast.push(`计时结束，本段专注 ${stopped.duration_min} 分钟`, 'info')
-    } else {
-      await startTimer(log.id)
-      toast.push('计时开始，专注当下', 'info')
-    }
-  } catch (err) {
-    toast.pushError(err, '计时操作失败')
-  }
-}
-
-async function onSubtaskAdd(logId: number, title: string) {
-  try {
-    await addSubtask(logId, title)
-  } catch (err) {
-    toast.pushError(err, '子任务添加失败')
-  }
-}
-
-async function onSubtaskToggle(logId: number, subtaskId: number, done: boolean) {
-  try {
-    await toggleSubtask(logId, subtaskId, done)
-  } catch (err) {
-    toast.pushError(err, '子任务更新失败')
-  }
-}
-
-async function onSubtaskRemove(logId: number, subtaskId: number) {
-  try {
-    await removeSubtask(logId, subtaskId)
-  } catch (err) {
-    toast.pushError(err, '子任务删除失败')
-  }
-}
+/* 计时/子任务写入口已下线（D-8）：/tasks 无计时 start/stop 与子任务 CRUD 端点，
+ * TaskOut 不露 started_at/ended_at（TD-30）——拿 task id 打 legacy 会命中错误实体。
+ * 子任务只读展示，随 B5（后端补端点 + 露字段）恢复，不拿假按钮骗交互。 */
 </script>
 
 <template>
@@ -669,7 +651,7 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
           <!-- 遥测带：/overview status_counts.today（tasks 口径，work_date=今天，含 note、排 archived） -->
           <div
             class="tele-legend"
-            title="来自 /overview status_counts.today：按 work_date=今天的五态分布，含 note、不含 archived；与下方 feed 的 legacy 口径不同"
+            title="来自 /overview status_counts.today：按 work_date=今天的五态分布，含 note、不含 archived；与下方 feed 同源（/tasks，锚点 5c 对账）"
           >
             OVERVIEW·今日分布
           </div>
@@ -748,12 +730,14 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
         <header class="zone-head">
           <span class="zone-tick" aria-hidden="true"></span>
           <h3 class="zone-title">今日任务</h3>
-          <span class="zone-meta">共 {{ total }} 条</span>
+          <span class="zone-meta">
+            共 {{ total ?? '—' }} 条<template v-if="taskStore.truncated">（仅载前 200）</template>
+          </span>
           <span
             class="tele-legend"
-            title="列表与计数仍走 legacy /logs + /stats/today（log_entries 口径），B3 切 /tasks；与上方 OVERVIEW 读数不同口径"
+            title="列表与计数走 /tasks（work_date=快照日、排 archived），与上方 OVERVIEW 读数同源对账（B3 / D-8）"
           >
-            LEGACY·/logs
+            TASKS·/tasks
           </span>
           <RouterLink class="zone-link" to="/tasks/today">全部 →</RouterLink>
         </header>
@@ -781,12 +765,10 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
             <LogCard
               :log="log"
               show-actions
+              :show-timer="false"
+              :subtask-editable="false"
               @edit="editing = $event"
               @remove="onRemove"
-              @timer="onTimer"
-              @subtask-add="onSubtaskAdd"
-              @subtask-toggle="onSubtaskToggle"
-              @subtask-remove="onSubtaskRemove"
             />
           </div>
         </div>

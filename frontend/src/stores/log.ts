@@ -1,3 +1,9 @@
+/**
+ * legacy `log_entries` 读写 store。B3（D-8）后 LogsView 与首屏 feed 已切 `/tasks`
+ * （`stores/task.ts` + `utils/taskAdapter.ts`），本 store 剩余消费点：
+ * FocusTimer（专注读写同源）、模板（SettingsView/CommandPalette）、
+ * CommandPalette 刷新双刷。TD-12 的 legacy 重放通道只剩这些，随 B5 全退役。
+ */
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 

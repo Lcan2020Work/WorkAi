@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { useLogs } from '@/composables/useLogs'
 import { useTheme } from '@/composables/useTheme'
 import { NAV_SECTIONS, type NavItem } from '@/config/nav'
+import { useTaskStore } from '@/stores/task'
 import { useToastStore } from '@/stores/toast'
 import { openReport, openSyncPanel, PALETTE_OPEN_EVENT } from '@/utils/fx'
 import { modalEnter, modalLeave } from '@/utils/motion'
@@ -20,6 +21,7 @@ interface Command {
 const router = useRouter()
 const { theme, setTheme } = useTheme()
 const { refresh, runTemplates } = useLogs()
+const taskStore = useTaskStore()
 const toast = useToastStore()
 
 const open = ref(false)
@@ -117,6 +119,8 @@ const commands = computed<Command[]>(() => [
     hint: '数据',
     icon: '⟳',
     run: () => {
+      // B3：feed 已切 /tasks，双刷 tasks + legacy（后者仍供 FocusTimer/模板，§四.9）
+      void taskStore.refreshToday()
       void refresh()
       toast.push('已刷新', 'info')
     },
@@ -127,9 +131,11 @@ const commands = computed<Command[]>(() => [
     hint: '模板',
     icon: '↻',
     run: () => {
-      void runTemplates().then((n) =>
-        toast.push(n ? `已生成 ${n} 条重复任务` : '今日重复任务已存在', 'info'),
-      )
+      void runTemplates().then((n) => {
+        // 模板走 legacy 双写桥生成 tasks 行，成功后补刷 tasks feed（§四.9）
+        void taskStore.refreshToday()
+        toast.push(n ? `已生成 ${n} 条重复任务` : '今日重复任务已存在', 'info')
+      })
     },
   },
 ])
