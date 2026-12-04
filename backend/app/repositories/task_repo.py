@@ -10,7 +10,14 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.db.models import OPEN_STATUSES, PROGRESS_EXCLUDED_STATUSES, Tag, Task, TaskTag
+from app.db.models import (
+    OPEN_STATUSES,
+    PROGRESS_EXCLUDED_STATUSES,
+    WORK_STATUSES,
+    Tag,
+    Task,
+    TaskTag,
+)
 from app.db.models.base import apply_patch, now_utc
 
 # 可创建字段
@@ -252,7 +259,7 @@ class TaskRepository:
         return count, list(self._session.execute(stmt).unique().scalars().all())
 
     def focus_on(self, owner_id: Optional[int], work_date: date_type) -> int:
-        """今日投入分钟（§四.3）。
+        """今日投入分钟（§四.3）——委托 `focus_between(当日, 当日)`，只有一份 SQL。
 
         两个刻意保留的不对称：
         1. **继续含 note**（随笔）：随笔上花掉的时间是真发生过的，剔掉会让
@@ -262,16 +269,54 @@ class TaskRepository:
            补一条 manual 明细，后续增长只动 spent_min（DOMAIN-MODEL §4.2）。
            因此**禁止**在单测里断言「spent_min == SUM(time_entries.minutes)」。
         """
+        return self.focus_between(owner_id, work_date, work_date)
+
+    def focus_between(
+        self, owner_id: Optional[int], date_from: date_type, date_to: date_type
+    ) -> int:
+        """区间内投入分钟（含边界），**不带状态过滤**（含 note/archived）。
+
+        §四.8 的 `status_counts.*.focus_min` 与 §四.3 的 `done_today.focus_min`
+        共用这一份谓词：同屏两个「今日专注」必须相等，不允许各写一套 SQL。
+        """
         return int(
             self._session.execute(
                 select(func.coalesce(func.sum(Task.spent_min), 0)).where(
                     Task.deleted_at.is_(None),
                     Task.owner_id == owner_id,
-                    Task.work_date == work_date,
+                    Task.work_date >= date_from,
+                    Task.work_date <= date_to,
                 )
             ).scalar_one()
             or 0
         )
+
+    def status_distribution(
+        self, owner_id: Optional[int], date_from: date_type, date_to: date_type
+    ) -> Tuple[Dict[str, int], int]:
+        """驾驶舱状态分布（§四.8，D-7）→ `(by_status 恒五键, total)`。
+
+        排除 archived；缺省键补 0（前端五灯/环图按固定键取值，缺键就是 undefined）。
+        total 是五键之和，服务端算——前端不做加法。
+
+        与 `daily_progress` 刻意不同：那是完成率分母（排除 note/archived），
+        这是分布展示（含 note）——用途不同，两个 total 禁止互相对账。
+        """
+        rows = self._session.execute(
+            select(Task.status, func.count())
+            .where(
+                Task.deleted_at.is_(None),
+                Task.owner_id == owner_id,
+                Task.status.in_(WORK_STATUSES),
+                Task.work_date >= date_from,
+                Task.work_date <= date_to,
+            )
+            .group_by(Task.status)
+        ).all()
+        counts = {status: 0 for status in WORK_STATUSES}
+        for status, n in rows:
+            counts[status] = int(n or 0)
+        return counts, sum(counts.values())
 
     def daily_progress(
         self, owner_id: Optional[int], date_from: date_type, date_to: date_type

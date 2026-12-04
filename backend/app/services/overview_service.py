@@ -30,6 +30,8 @@ from app.schemas.overview import (
     ProjectItem,
     ProjectsCard,
     QuoteCard,
+    StatusBucket,
+    StatusCountsCard,
     TodoCard,
     TodoItem,
     TrendPoint,
@@ -212,6 +214,28 @@ def _card_quote(today) -> QuoteCard:
     )
 
 
+def _card_status_counts(uow: UnitOfWork, owner_id: Optional[int], today) -> StatusCountsCard:
+    """驾驶舱状态分布（§四.8，D-7）：顶层字段，不是第十张卡。
+
+    today 桶 = `work_date == today`（遥测带是「今天的分布」，历史欠账归待办卡）；
+    week 桶 = 自然周 [week_start, today]，含 note（分布环展示全部五态），与
+    week_rate 分母（排 note/archived）用途不同，禁止互相对账。
+    focus_min 委托 focus_between，与 done_today.focus_min 同一份谓词——
+    同屏两个「今日专注」由构造相等，不靠两套 SQL 碰巧算得一样。
+    """
+    week_start = clock.week_start(today)
+
+    def bucket(date_from, date_to) -> StatusBucket:
+        by_status, total = uow.tasks.status_distribution(owner_id, date_from, date_to)
+        return StatusBucket(
+            by_status=by_status,
+            total=total,
+            focus_min=uow.tasks.focus_between(owner_id, date_from, date_to),
+        )
+
+    return StatusCountsCard(today=bucket(today, today), week=bucket(week_start, today))
+
+
 # ── 降级隔离 ────────────────────────────────────────────────────────────
 def _build_safely(uow: UnitOfWork, card: str, build: Callable[[], Any]) -> dict:
     """单卡失败只降级这一张（§三.2），且**必须包在 SAVEPOINT 里**。
@@ -269,6 +293,12 @@ def build_overview(
     for name in M2_CARDS:
         cards[name] = pending("M2")
 
+    # status_counts 是顶层字段（§四.8 / D-7），不进 cards：九卡键集不变。
+    # 同样走 _build_safely 的 SAVEPOINT——它坏了只降级这一个字段，九卡不受影响。
+    status_counts = _build_safely(
+        uow, "status_counts", lambda: _card_status_counts(uow, owner_id, today)
+    )
+
     meta = OverviewMeta(
         date=today,
         week_start=clock.week_start(today),
@@ -277,4 +307,4 @@ def build_overview(
         # 只用于诊断「这些数字是几点几分的世界」，不参与任何业务判断
         snapshot_cursor=uow.changes.max_cursor(owner_id),
     )
-    return OverviewPayload(meta=meta, cards=cards)
+    return OverviewPayload(meta=meta, cards=cards, status_counts=status_counts)

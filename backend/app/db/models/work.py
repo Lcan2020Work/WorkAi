@@ -42,6 +42,11 @@ OPEN_STATUSES = ("todo", "doing", "blocked")
 # 把随笔算进分母会得到 50% —— 用户看到的是进度环系统性虚低（TD-27 的成因）。
 # 与 OPEN_STATUSES 刻意分开：done 是分子所以不在 OPEN，但它在分母里所以不在这里。
 PROGRESS_EXCLUDED_STATUSES = ("note", "archived")
+# 驾驶舱「状态分布」的五态（docs/30-PRODUCT/工作中心.md §四.8，D-7）。
+# 排除 archived（与 legacy /stats 的 by_type 同五态，切换期数字可对照）。
+# 与 OPEN_STATUSES / PROGRESS_EXCLUDED_STATUSES 刻意分开：这是「分布展示」集合，
+# 不是待办谓词也不是进度分母——三者各司其职，不得合并。
+WORK_STATUSES = ("todo", "doing", "blocked", "done", "note")
 TASK_PRIORITIES = ("urgent", "important", "normal", "low")
 # 今日工作成果分类（第 10 点：由支持的功能统一调度更新状态）
 OUTCOME_KINDS = ("report", "material", "content", "customer", "experience")

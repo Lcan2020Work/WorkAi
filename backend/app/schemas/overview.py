@@ -142,6 +142,22 @@ class QuoteCard(BaseModel):
     count: int
 
 
+# ── §四.8 状态分布（顶层字段，不是第十张卡，D-7）──────────────────────
+class StatusBucket(BaseModel):
+    # 恒五键 WORK_STATUSES（排除 archived），缺省键补 0；前端按固定键取值
+    by_status: Dict[str, int]
+    total: int      # 五键之和，服务端算，前端不做加法
+    # SUM(spent_min) 不带状态过滤（含 note/archived），与 DoneCard.focus_min 同口径
+    focus_min: int
+
+
+class StatusCountsCard(BaseModel):
+    # work_date == today：与 todo_open 的 <=today 刻意不同（历史欠账归待办卡）
+    today: StatusBucket
+    # work_date ∈ [week_start, today]，含 note；与 week_rate 分母用途不同，禁止对账
+    week: StatusBucket
+
+
 # ── 顶层──────────────────────────────────────────────────────────────────
 class OverviewMeta(BaseModel):
     date: date  # 本地日历日，所有 today 口径的唯一基准
@@ -156,6 +172,9 @@ class OverviewPayload(BaseModel):
 
     meta: OverviewMeta
     cards: Dict[str, Any]
+    # 顶层字段而不是第十张卡（§四.8 / D-7）：cards 键集恒为 OVERVIEW_CARDS 九元组，
+    # 冒烟 len(cards)==9 断言不变；信封三规则同样适用（可用/降级同 _build_safely）。
+    status_counts: Dict[str, Any]
 
 
 # ── 信封装配（§三 三条规则的落点）────────────────────────────────────────
