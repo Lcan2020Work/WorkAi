@@ -2313,3 +2313,82 @@ select.field-input {
     padding-top: 20px;
   }
 }
+
+/* ---------- 工作成果页（M1 B1）：任务行 + 五类打标 chip ---------- */
+.outcome-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--field-border);
+}
+
+.outcome-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.outcome-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outcome-kinds {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.kind-btn {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--field-border);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    background 0.15s ease;
+}
+
+.kind-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.kind-btn.on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.kind-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 首屏读数格可点（B1 成果卡→/outcomes）：去链接默认色/下划线，hover 提亮描边 */
+.ov-tile.is-link {
+  cursor: pointer;
+  text-decoration: none;
+  color: inherit;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.ov-tile.is-link:hover {
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 25%, transparent);
+}

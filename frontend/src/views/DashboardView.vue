@@ -27,6 +27,7 @@ import type { HudSegment, ScopeItem } from '@/types/hud'
 import { prettyDate, todayStr } from '@/utils/date'
 import { fireConfetti, openKeymap, SYNC_OPEN_EVENT } from '@/utils/fx'
 import { formatDuration, LOG_TYPE_META } from '@/utils/logMeta'
+import { OUTCOME_LABELS } from '@/utils/taskMeta'
 import {
   EASE_OUT,
   FX_TIER_EVENT,
@@ -281,15 +282,6 @@ function barWidth(raw: number): string {
 
 /* ---------- /overview 首屏读数（§二.1 九卡：六张 M1 + 三张 M2 占位） ---------- */
 
-/** 成果五类的中文名，与 `OUTCOME_KINDS`（`db/models/work.py`）及 nav「工作成果」逐项对应。 */
-const OUTCOME_LABELS: Record<string, string> = {
-  report: '汇报',
-  material: '资料',
-  content: '内容',
-  customer: '客户',
-  experience: '沉淀',
-}
-
 interface Readout {
   key: OverviewCardKey
   label: string
@@ -299,6 +291,8 @@ interface Readout {
   tone: string
   /** ok 有数 / pending 里程碑未到（D-4）/ failed 该卡取数失败 / idle 还没拉到快照 */
   state: 'ok' | 'pending' | 'failed' | 'idle'
+  /** 有值时整格渲染为 RouterLink（B1：成果卡→/outcomes，引导文案不再是断头路）。 */
+  to?: string
 }
 
 /**
@@ -318,9 +312,10 @@ const readouts = computed<Readout[]>(() => {
     card: CardState<T> | undefined,
     tone: string,
     fmt: (data: T) => [string, string],
+    to?: string,
   ): void {
     if (!card) {
-      out.push({ key, label, value: '—', note: '等待 /overview', tone: 'neutral', state: 'idle' })
+      out.push({ key, label, value: '—', note: '等待 /overview', tone: 'neutral', state: 'idle', to })
       return
     }
     if (!card.available) {
@@ -331,11 +326,12 @@ const readouts = computed<Readout[]>(() => {
         note: unavailableText(card),
         tone: 'neutral',
         state: card.error ? 'failed' : 'pending',
+        to,
       })
       return
     }
     const [value, note] = fmt(card.data)
-    out.push({ key, label, value, note, tone, state: 'ok' })
+    out.push({ key, label, value, note, tone, state: 'ok', to })
   }
 
   // D-5 已拍板：该数按 `work_date` 算、与 due_date 无关 → 文案写「欠账」，不写「逾期」
@@ -357,15 +353,22 @@ const readouts = computed<Readout[]>(() => {
           .join('、')
       : '暂无活跃项目',
   ])
-  push('outcomes', '今日成果', cards?.outcomes, 'accent', (d) => {
-    if (!d.flagged) return ['0', '标记一条今天的工作成果']
-    const kinds = Object.entries(d.counts)
-      .filter(([, n]) => (n ?? 0) > 0)
-      .map(([k, n]) => `${OUTCOME_LABELS[k] ?? k} ${n}`)
-    // counts 求和只作读数展示，不参与任何比率计算（§五.3 禁的是另算口径）
-    const sum = Object.values(d.counts).reduce((a, n) => a + (n ?? 0), 0)
-    return [String(sum), kinds.join(' · ') || '今日无打标']
-  })
+  push(
+    'outcomes',
+    '今日成果',
+    cards?.outcomes,
+    'accent',
+    (d) => {
+      if (!d.flagged) return ['0', '去标记一条今天的工作成果 →']
+      const kinds = Object.entries(d.counts)
+        .filter(([, n]) => (n ?? 0) > 0)
+        .map(([k, n]) => `${OUTCOME_LABELS[k as keyof typeof OUTCOME_LABELS] ?? k} ${n}`)
+      // counts 求和只作读数展示，不参与任何比率计算（§五.3 禁的是另算口径）
+      const sum = Object.values(d.counts).reduce((a, n) => a + (n ?? 0), 0)
+      return [String(sum), kinds.join(' · ') || '今日无打标']
+    },
+    '/outcomes',
+  )
   push('inbox', '待处理资料', cards?.inbox, 'neutral', () => ['—', ''])
   push('schedule', '今日日程', cards?.schedule, 'neutral', () => ['—', ''])
   push('capture', '快速收集', cards?.capture, 'neutral', () => ['—', ''])
@@ -706,14 +709,20 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
         </span>
       </header>
       <div class="ov-grid">
-        <div v-for="r in readouts" :key="r.key" :class="['ov-tile', `is-${r.state}`]">
+        <component
+          :is="r.to ? 'RouterLink' : 'div'"
+          v-for="r in readouts"
+          :key="r.key"
+          v-bind="r.to ? { to: r.to } : {}"
+          :class="['ov-tile', `is-${r.state}`, { 'is-link': !!r.to }]"
+        >
           <span class="ov-top">
             <i class="ov-dot" :style="{ background: `var(--${r.tone})` }" aria-hidden="true"></i>
             {{ r.label }}
           </span>
           <span class="ov-value">{{ r.value }}</span>
           <span class="ov-note">{{ r.note || '—' }}</span>
-        </div>
+        </component>
       </div>
     </GlassCard>
 
