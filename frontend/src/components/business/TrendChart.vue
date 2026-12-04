@@ -1,17 +1,19 @@
 <script setup lang="ts">
 /**
- * 近七日趋势（ECharts 版）：平滑曲线 + 品牌渐变描边/面积 + 已完成虚线。
+ * 本周趋势（ECharts 版）：平滑曲线 + 品牌渐变描边/面积 + 已完成虚线。
+ * 数据源是 `week_rate.trend`（自然周，分母排 note/archived，与大环同源）；
+ * TrendPoint 只有 {date,total,done}，**没有 focus_min**——tooltip 不得显示专注段。
  * 懒加载 echarts chunk；主题切换 setOption 换色；ResizeObserver 自适应。
  * 旧手绘 SVG 实现冻结在 components/legacy/TrendChartSvg.vue。
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-import type { DayStats } from '@/types/log'
+import type { TrendPoint } from '@/types/overview'
 import { useChartTheme, withAlpha } from '@/utils/chartTheme'
 import { loadECharts, type EChartsCoreOption, type EChartsType } from '@/utils/echarts'
 import { getFxTier } from '@/utils/motion'
 
-const props = defineProps<{ days: DayStats[] }>()
+const props = defineProps<{ days: TrendPoint[] }>()
 
 const el = ref<HTMLElement | null>(null)
 const palette = useChartTheme()
@@ -37,7 +39,7 @@ function buildOption(): EChartsCoreOption {
       formatter: (params: unknown) => {
         const list = params as { dataIndex: number }[]
         const d = props.days[list[0]?.dataIndex ?? 0]
-        return d ? `${d.date}<br/>全部 ${d.total} · 完成 ${d.done} · 专注 ${d.focus_min}m` : ''
+        return d ? `${d.date}<br/>全部 ${d.total} · 完成 ${d.done}` : ''
       },
     },
     xAxis: {
@@ -57,7 +59,7 @@ function buildOption(): EChartsCoreOption {
     },
     series: [
       {
-        name: '全部记录',
+        name: '全部任务',
         type: 'line',
         smooth: true,
         symbol: 'circle',
@@ -130,12 +132,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="chart-box">
-    <div ref="el" class="trend-canvas" role="img" aria-label="近七日记录趋势"></div>
+    <div ref="el" class="trend-canvas" role="img" aria-label="本周任务趋势"></div>
 
     <div class="chart-legend">
       <span class="flex items-center gap-2">
         <i class="legend-dot" style="background: linear-gradient(90deg, #22d3ee, #a78bfa)"></i>
-        全部记录
+        全部任务
       </span>
       <span class="flex items-center gap-2">
         <i class="legend-dot" style="background: var(--success)"></i>

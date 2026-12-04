@@ -22,7 +22,7 @@ import { useOfflineStore } from '@/stores/offline'
 import { useOverviewStore } from '@/stores/overview'
 import { useToastStore } from '@/stores/toast'
 import { cardData, type CardState, type OverviewCardKey, type Unavailable } from '@/types/overview'
-import type { LogCreatePayload, LogEntry, LogType } from '@/types/log'
+import type { LogCreatePayload, LogEntry } from '@/types/log'
 import type { HudSegment, ScopeItem } from '@/types/hud'
 import { prettyDate, todayStr } from '@/utils/date'
 import { fireConfetti, openKeymap, SYNC_OPEN_EVENT } from '@/utils/fx'
@@ -42,10 +42,8 @@ import { isSoundOn, playSound, setSoundOn, SOUND_EVENT } from '@/utils/sound'
 const {
   todayLogs,
   stats,
-  weekStats,
   loading,
   refresh,
-  refreshWeek,
   create,
   update,
   remove,
@@ -62,10 +60,16 @@ const isCockpit = computed(() => mode.value === 'cockpit')
 
 /* 六轮系统灯条：链路/库日志模式/特效级/离线队列/阻塞 实时遥测 */
 const offline = useOfflineStore()
-/** /overview 读数（M1 切读路径）。与 legacy `stats`（/stats/today）并存一个迭代做对照。 */
+/** /overview 读数（M1 切读路径）。legacy `stats` 只剩 feed 头「共 N 条」一个消费点（B3 退役）。 */
 const ov = useOverviewStore()
 const linkOk = computed(() => offline.online && offline.backendUp !== false)
-const blockedRaw = computed(() => stats.value?.by_type?.blocked ?? 0)
+/** 状态分布（§四.8 / D-7）：遥测带/SigScope/BLK/周分布环都吃它，不再用 legacy by_type。 */
+const statusCounts = computed(() => cardData(ov.statusCounts ?? undefined))
+const todayMix = computed(() => statusCounts.value?.today ?? null)
+const weekMix = computed(() => statusCounts.value?.week ?? null)
+/** status_counts 不可用时读数显「—」，绝不拿 0 顶替（§三 规则 2）。 */
+const mixKnown = computed(() => todayMix.value !== null)
+const blockedRaw = computed(() => todayMix.value?.by_status.blocked ?? 0)
 const fxTier = ref(getFxTier())
 const dbJournal = ref('…')
 const soundOn = ref(isSoundOn())
@@ -106,7 +110,7 @@ const sysSegments = computed<HudSegment[]>(() => [
   },
   {
     key: 'blk',
-    label: `BLK·${blockedRaw.value}`,
+    label: `BLK·${mixKnown.value ? blockedRaw.value : '—'}`,
     tone: blockedRaw.value ? 'bad' : undefined,
     beacon: blockedRaw.value > 0,
     action: true,
@@ -153,7 +157,8 @@ const SCOPE_POS = [
 ] as const
 
 const scopeItems = computed<ScopeItem[]>(() =>
-  SCOPE_POS.map((p) => ({ ...p, count: stats.value?.by_type?.[p.key] ?? 0 })),
+  // 不可用时全 0 → 示波镜无 blip（无信号），不伪造数字
+  SCOPE_POS.map((p) => ({ ...p, count: todayMix.value?.by_status[p.key] ?? 0 })),
 )
 
 /* 十轮告警联动：阻塞新增联动 alert 音效；任一告警在则仪表 bench 框线转红 */
@@ -174,25 +179,21 @@ useReveal(pageEl)
 const chartsEl = ref<HTMLElement | null>(null)
 useReveal(chartsEl, { scroll: true })
 
-const doneCount = useCountUp(computed(() => stats.value?.by_type?.done ?? 0))
-const doingCount = useCountUp(computed(() => stats.value?.by_type?.doing ?? 0))
-const todoCount = useCountUp(computed(() => stats.value?.by_type?.todo ?? 0))
-const blockedCount = useCountUp(computed(() => stats.value?.by_type?.blocked ?? 0))
+const doneCount = useCountUp(computed(() => todayMix.value?.by_status.done ?? 0))
+const doingCount = useCountUp(computed(() => todayMix.value?.by_status.doing ?? 0))
+const todoCount = useCountUp(computed(() => todayMix.value?.by_status.todo ?? 0))
+const blockedCount = useCountUp(computed(() => todayMix.value?.by_status.blocked ?? 0))
 
-const focusLabel = computed(() => formatDuration(stats.value?.focus_min ?? 0) || '0m')
-const weekDays = computed(() => weekStats.value?.days ?? [])
-/* 九轮仪表 bench：周负载柱图取每日记录数 */
+const focusLabel = computed(() =>
+  mixKnown.value ? formatDuration(todayMix.value?.focus_min ?? 0) || '0m' : '—',
+)
+/** 周柱图/趋势吃 `week_rate.trend`（自然周，与大环同源），不再用 legacy /stats/week。 */
+const weekDays = computed(() => cardData(ov.cards?.week_rate)?.trend ?? [])
+/* 九轮仪表 bench：周负载柱图取每日任务数（分母排 note/archived，§四.5） */
 const weekTotals = computed(() => weekDays.value.map((d) => d.total))
+/** 周分布环吃 status_counts.week（含 note 五态）；与 week_rate 分母用途不同，禁止对账。 */
 const weekByType = computed(
-  () =>
-    weekStats.value?.by_type ??
-    ({
-      done: 0,
-      doing: 0,
-      todo: 0,
-      blocked: 0,
-      note: 0,
-    } as Record<LogType, number>),
+  () => weekMix.value?.by_status ?? { done: 0, doing: 0, todo: 0, blocked: 0, note: 0 },
 )
 
 /* ---------- 指挥舱甲板：问候 + 完成率大环 + 遥测数据带 ---------- */
@@ -203,7 +204,8 @@ const greeting = computed(() => {
   if (h < 18) return '下午好'
   return '晚上好'
 })
-const dateLine = computed(() => prettyDate(todayStr()))
+// 快照基准日优先（§五.4）；首份快照未拉到前暂用浏览器今天，拉到后自动校准
+const dateLine = computed(() => prettyDate(ov.snapDate ?? todayStr()))
 
 /* 驾驶舱实时时钟：跳秒遥测，卸载清定时器 */
 const clock = ref('')
@@ -214,7 +216,7 @@ function tickClock() {
   const p = (n: number) => String(n).padStart(2, '0')
   clock.value = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
-/** `total` 只服务 legacy 仪表（旧遥测带的条形宽度、「今日任务」栏头），**不是**环的分母。 */
+/** `total` 只服务 legacy feed 头「共 N 条」（B3 切 /tasks），**不是**环的分母也不是遥测带分母。 */
 const total = computed(() => stats.value?.total ?? 0)
 
 /**
@@ -269,15 +271,17 @@ const motto = computed(() => {
 })
 
 const telemetry = computed(() => [
-  { key: 'done', label: '已完成', value: doneCount.value, tone: 'success', raw: stats.value?.by_type?.done ?? 0 },
-  { key: 'doing', label: '进行中', value: doingCount.value, tone: 'primary', raw: stats.value?.by_type?.doing ?? 0 },
-  { key: 'todo', label: '待办', value: todoCount.value, tone: 'warning', raw: stats.value?.by_type?.todo ?? 0 },
-  { key: 'blocked', label: '阻塞', value: blockedCount.value, tone: 'danger', raw: stats.value?.by_type?.blocked ?? 0 },
+  { key: 'done', label: '已完成', value: mixKnown.value ? doneCount.value : '—', tone: 'success', raw: todayMix.value?.by_status.done ?? 0 },
+  { key: 'doing', label: '进行中', value: mixKnown.value ? doingCount.value : '—', tone: 'primary', raw: todayMix.value?.by_status.doing ?? 0 },
+  { key: 'todo', label: '待办', value: mixKnown.value ? todoCount.value : '—', tone: 'warning', raw: todayMix.value?.by_status.todo ?? 0 },
+  { key: 'blocked', label: '阻塞', value: mixKnown.value ? blockedCount.value : '—', tone: 'danger', raw: todayMix.value?.by_status.blocked ?? 0 },
 ])
 
 function barWidth(raw: number): string {
-  if (!total.value || !raw) return '0%'
-  return `${Math.max((raw / total.value) * 100, 6)}%`
+  // 分母 = status_counts.today.total（五态之和，服务端算），不再是 legacy stats.total
+  const denom = todayMix.value?.total ?? 0
+  if (!denom || !raw) return '0%'
+  return `${Math.max((raw / denom) * 100, 6)}%`
 }
 
 /* ---------- /overview 首屏读数（§二.1 九卡：六张 M1 + 三张 M2 占位） ---------- */
@@ -432,7 +436,6 @@ onMounted(() => {
   ringBar.value?.setAttribute('stroke-dasharray', String(C))
   ringBar.value?.setAttribute('stroke-dashoffset', String(C * (1 - pct.value / 100)))
   void refresh()
-  void refreshWeek().catch(() => undefined)
   // /overview 是只读 GET，不进离线队列也不会自动补传，只能显式拉一次
   void ov.refresh()
   tickClock()
@@ -663,12 +666,12 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
             第 {{ quoteCard.index + 1 }}/{{ quoteCard.count }} 条 · {{ quoteCard.source }} ·
             {{ quoteCard.day }}
           </div>
-          <!-- 旧仪表带：来自 legacy /stats/today（log_entries 口径），本周与 /overview 并存做对照 -->
+          <!-- 遥测带：/overview status_counts.today（tasks 口径，work_date=今天，含 note、排 archived） -->
           <div
             class="tele-legend"
-            title="旧接口 /stats/today 的分状态计数，含 note；与下方 OVERVIEW 读数不同口径"
+            title="来自 /overview status_counts.today：按 work_date=今天的五态分布，含 note、不含 archived；与下方 feed 的 legacy 口径不同"
           >
-            LEGACY·/stats/today
+            OVERVIEW·今日分布
           </div>
           <div class="deck-telemetry">
             <div v-for="t in telemetry" :key="t.key" class="tele-item">
@@ -729,7 +732,7 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
     <!-- 九轮仪表 bench：专注计量 / 同步队列灯 / 周负载 / 会话 uptime -->
     <HudGauges
       v-if="isCockpit"
-      :focus-min="stats?.focus_min ?? 0"
+      :focus-min="todayMix?.focus_min ?? null"
       :pending="offline.pending"
       :failed="offline.failedOps.length"
       :conflicts="offline.conflictOps.length"
@@ -746,6 +749,12 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
           <span class="zone-tick" aria-hidden="true"></span>
           <h3 class="zone-title">今日任务</h3>
           <span class="zone-meta">共 {{ total }} 条</span>
+          <span
+            class="tele-legend"
+            title="列表与计数仍走 legacy /logs + /stats/today（log_entries 口径），B3 切 /tasks；与上方 OVERVIEW 读数不同口径"
+          >
+            LEGACY·/logs
+          </span>
           <RouterLink class="zone-link" to="/tasks/today">全部 →</RouterLink>
         </header>
 
@@ -826,7 +835,7 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
           <span class="zone-tick" aria-hidden="true"></span>
           <h3 class="zone-title">本周脉搏</h3>
           <span class="zone-meta">
-            本周专注 {{ formatDuration(weekStats?.focus_total ?? 0) || '0m' }}
+            本周专注 {{ weekMix ? formatDuration(weekMix.focus_min) || '0m' : '—' }}
           </span>
         </header>
         <div class="pulse-grid">

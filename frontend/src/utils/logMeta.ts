@@ -39,7 +39,12 @@ export function formatDuration(minutes: number): string {
   return `${m}m`
 }
 
-/** 未完成且截止日早于今天 → 逾期。 */
+/**
+ * 未完成且截止日早于今天 → 「已过截止」（第三套尺，D-6 边界，B2 改名）。
+ * 纯 `due_date`、无 `work_date` 兜底——与待办卡「欠账」（work_date<today）、
+ * 项目卡「超期未交付」（COALESCE(due_date,work_date)<today）是三把不同的尺：
+ * 谓词不动、只改文案，三名各自成立，禁止互相对账。
+ */
 export function isOverdue(log: { due_date: string | null; type: LogType | string }): boolean {
   if (!log.due_date || log.type === 'done') return false
   return log.due_date < todayStr()

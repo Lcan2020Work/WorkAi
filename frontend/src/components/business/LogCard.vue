@@ -58,7 +58,7 @@ function submitSub() {
         </span>
         <span v-if="log.project" class="proj-chip">{{ log.project }}</span>
         <span v-if="log.due_date" :class="['chip', overdue ? 'due-overdue' : 'due-chip']">
-          ⏰ {{ log.due_date.slice(5) }}{{ overdue ? ' · 逾期' : '' }}
+          ⏰ {{ log.due_date.slice(5) }}{{ overdue ? ' · 已过截止' : '' }}
         </span>
         <span v-if="duration" class="chip dur-chip">⏱ {{ duration }}</span>
         <span v-if="running" class="chip running-chip"><i class="running-dot"></i>计时中</span>
