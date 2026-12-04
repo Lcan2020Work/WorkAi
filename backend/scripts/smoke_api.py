@@ -349,6 +349,55 @@ def main() -> int:
           and week.get("total") == (w_all.get("meta") or {}).get("total"),
           f"card={week.get('done')}/{week.get('total')} rate={week.get('rate')}")
 
+    # 锚点 4 + 打标写回环（M1 B1）：flagOutcome 整体覆盖 → 变更流 → 成果卡 counts。
+    # 临时行标题用「冒烟任务 outcome-…」，落在 cleanup 的 `LIKE '冒烟任务 %'` 里，
+    # 连同 change_log 一起被时间下界清理，不会把测试垃圾同步到其它设备。
+    out_card = card("outcomes")
+    oc_uuid = str(uuid.uuid4())
+    st, oc = call("POST", f"{api}/tasks",
+                  {"title": f"冒烟任务 outcome-{uuid.uuid4().hex[:6]}", "work_date": today,
+                   "status": "todo", "client_uuid": oc_uuid},
+                  {**dev, "Idempotency-Key": str(uuid.uuid4())})
+    oc_id = (oc.get("data") or {}).get("id")
+    oc_ver = (oc.get("data") or {}).get("version")
+    check("B1 造一条当日任务供打标", st == 201 and bool(oc_id), f"{st} id={oc_id}")
+    if oc_id:
+        st, fl = call("PATCH", f"{api}/tasks/{oc_id}",
+                      {"outcome_flags": {"report": True}, "base_version": oc_ver}, dev)
+        check("flagOutcome 写回 outcome_flags.report=true",
+              st == 200 and ((fl.get("data") or {}).get("outcome_flags") or {}).get("report") is True,
+              f"{st}")
+        st, ov2 = call("GET", f"{api}/overview")
+        c2 = ((ov2.get("data") or {}).get("cards") or {}).get("outcomes") or {}
+        d2 = c2.get("data") or {}
+        counts2 = d2.get("counts") or {}
+        check("打标后成果卡 report +1 且 flagged=true",
+              counts2.get("report") == (out_card.get("counts") or {}).get("report", 0) + 1
+              and d2.get("flagged") is True,
+              f"report={counts2.get('report')}")
+        # 整体覆盖语义：再传 {customer:true} 应清掉 report（后端不 merge，api/tasks.ts 顶注）
+        st, fl2 = call("PATCH", f"{api}/tasks/{oc_id}",
+                       {"outcome_flags": {"customer": True},
+                        "base_version": (fl.get("data") or {}).get("version")}, dev)
+        f2 = (fl2.get("data") or {}).get("outcome_flags") or {}
+        check("outcome_flags 整体覆盖（不 merge）",
+              st == 200 and f2.get("customer") is True and not f2.get("report"), f"{st} {f2}")
+        # 清标 + 软删，回到锚点 4 的干净基线
+        call("PATCH", f"{api}/tasks/{oc_id}",
+             {"outcome_flags": {}, "base_version": (fl2.get("data") or {}).get("version")}, dev)
+        call("DELETE", f"{api}/tasks/{oc_id}", None, dev)
+
+    st, oc_page = q("/tasks", work_date=today, size=200)
+    oc_rows = oc_page.get("data") or []
+    oc_total = (oc_page.get("meta") or {}).get("total")
+    kinds = ("report", "material", "content", "customer", "experience")
+    list_counts = {k: sum(1 for r in oc_rows if (r.get("outcome_flags") or {}).get(k)) for k in kinds}
+    card_counts = out_card.get("counts") or {}
+    # 截断守卫：明细页只拉前 200 条，total 更大时带标记行数可能漏计 → 会误报不一致
+    check("锚点 4 成果卡：counts == 明细带标记行数（防截断）",
+          oc_total == len(oc_rows) and all(card_counts.get(k, 0) == list_counts[k] for k in kinds),
+          f"card={card_counts} list={list_counts} total={oc_total}")
+
     for name in ("inbox", "schedule", "capture"):
         c = cards.get(name) or {}
         check(f"M2 卡 {name} 占位：available:false 且不含 data 键",

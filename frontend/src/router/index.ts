@@ -8,6 +8,7 @@ import DefaultLayout from '@/layouts/DefaultLayout.vue'
 const READY_VIEWS: Record<string, RouteRecordRaw['component']> = {
   '/overview': () => import('@/views/DashboardView.vue'),
   '/tasks/today': () => import('@/views/LogsView.vue'),
+  '/outcomes': () => import('@/views/OutcomesView.vue'),
   '/assistant': () => import('@/views/AiView.vue'),
   '/automation': () => import('@/views/AutomationView.vue'),
   '/settings': () => import('@/views/SettingsView.vue'),
