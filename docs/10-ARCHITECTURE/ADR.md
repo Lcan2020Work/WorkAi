@@ -20,6 +20,9 @@
 | 013 | M0 冻结新功能一周专打地基（拆 M0-A/B/C） | Accepted（执行顺序按用户拍板 2-B：A → C → B） |
 | 014 | 冒烟脚本即回归基线；M1 起强制后端测试 | Accepted |
 | 015 | 配置驱动 IA：导航/路由/命令面板同源于 `config/nav.ts`，未就绪页面走占位 | Accepted（M0-C 落地） |
+| 016 | 视觉升级选型：GSAP + ECharts + three.js（三级降级） | Accepted（M1 视觉轮落地） |
+| 017 | 总览布局语言：驾驶舱三层表面（自由设计轮） | Accepted（M1 视觉十三轮落地） |
+| 018 | 模块化落地节奏：绞杀者模式（修订 ADR-002 执行边界） | Accepted（B7-α 落地） |
 
 ---
 
@@ -35,6 +38,7 @@
 - **决策**：`backend/app/modules/<上下文>` + `shared/`；`frontend/src/modules/<上下文>` + `shared/`。顶层 `backend/ frontend/ desktop/ docs/` 目录名保持不变。
 - **理由**：Docker/CI/部署脚本与已有文档都引用顶层路径；重构风险要可控（需求 1、15）。
 - **执行边界**：路由文件数 >8 时才把 `api/v1/*.py` 迁入 `api/v1/routers/`；M1 只做 work/sync 两个模块的迁移作为样板。
+- **节奏修订（ADR-018，2026-12-05）**：路由 >8 的条件已由 B7-α 兑现（12 个业务路由迁入 `api/v1/routers/`）；「M1 做 work/sync 样板」修订为「M2 首个新模块即样板、存量按需迁入（绞杀者）」，详见 ADR-018。
 
 ## ADR-003 数据层：SQLite(WAL) 为主，PG 可切换
 
@@ -157,3 +161,15 @@
 - **理由**：层级与锚点是「越用越喜欢」的关键——首屏有焦点（环）、有叙事（问候→遥测→任务→脉搏），表面深浅表达信息主次；全部新装饰走 CSS 变量与 motion.ts 判级，双主题与三级降级自动适配。
 - **代价**：总览模板与样式块（index.css 驾驶舱段 ≈340 行）为专用实现，其他视图未同步重塑（继承外壳与 tokens）；甲板在 <1200px 折为单列。
 - **复评条件**：M1 工作中心卡片接入后若甲板信息过载，遥测带可收进可展开抽屉；若用户反馈馈流节点与 LogCard 图标语义重复，去掉节点只留轨道线。
+
+## ADR-018 模块化落地节奏：绞杀者模式
+
+- **背景**：ADR-002 定「内部模块化 `modules/` + `shared/`，顶层不动」，执行边界写「M1 只做 work/sync 两个模块迁移作为样板」。B7 取证（[B7-STRUCTURE.md](../20-PLANNING/B7-STRUCTURE.md)）实测：全量收敛 500+ 文件、500+ 处 import，M1 末做大搬迁红灯难归因、收益到 M2 才显现；2026-12-05 用户拍板方案 α+β。
+- **决策**：
+  1. **不改 ADR-002 的方向**（`modules/` + `shared/`，顶层目录不动），只修订落地节奏：**绞杀者模式**——新域一律直接按 modules 结构落位（M2 首个新模块即样板），存量域不主动搬迁，仅因功能改动必须触碰时顺带迁入，一次一个域、独立 commit。
+  2. **执行边界收窄**：B7 只做已触发的硬条件——`api/v1/*.py` → `api/v1/routers/`（12 个业务路由，>8 已满足）+ 两端 `modules/README.md` 约定；`work`/`sync` 样板不在 M1 补搬（β 保留为可选项，见 B7-STRUCTURE §3.3）。
+  3. **models 永不迁入 modules**：业务表模型均在 `app/db/models/`——`Base.metadata`、Alembic 迁移链、`init_models`、admin 接管按 metadata 枚举全表，models 是数据层公共资产。
+  4. 落位约定以两端 `modules/README.md` 为准（backend：service/repositories/schemas 域内聚，跨域只调 service 或只读投影；frontend：views/components/stores/api 按域，`shared/` 承载 ui/utils/types/composables）。
+- **理由**：让目录演进跟着真实改动走（绞杀者），而不是为「补搬老代码」单开批次；M1 收尾风险最小化，M2 以真实新模块验证同一套约定。
+- **代价**：过渡期目录形态混合（旧平铺 + 新 modules），评审需按 README 约定判断新代码落位。
+- **复评条件**：M2 首个 modules 域落地后回看约定是否够用；若旧域触碰频率高（每迭代 ≥3 域），可在 M3 评估一次集中搬迁。
