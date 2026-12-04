@@ -533,7 +533,41 @@ def main() -> int:
               and g2.get("ended_at") == t10 and g2.get("subtasks") == [], f"{st}")
         call("DELETE", f"{api}/tasks/{tm2_id}", None, dev)
 
-    print("\n== 12. 旧接口回归 ==")
+    print("\n== 12. 冲突详情 + 销账环（B6 / TD-15）==")
+    st, conf_b6 = call("GET", f"{api}/sync/conflicts")
+    open_items_b6 = (conf_b6.get("data") or {}).get("items") or []
+    # 选本次运行创建的冲突（§4/§8 的 op_update 或 §4 的 PATCH 409）
+    pick = next((c for c in open_items_b6 if c.get("client_op_id") == op_update), None) or (
+        open_items_b6[0] if open_items_b6 else None
+    )
+    check("B6 冲突已落库到 open 列表", pick is not None, f"open={len(open_items_b6)}")
+    if pick:
+        cid = pick["id"]
+        st, detail_resp = call("GET", f"{api}/sync/conflicts/{cid}")
+        d = detail_resp.get("data") or {}
+        check("GET /sync/conflicts/{id} 200", st == 200, f"{st}")
+        check("local_patch 有内容（客户端推的字段）",
+              isinstance(d.get("local_patch"), dict) and len(d["local_patch"]) > 0,
+              f"fields={list((d.get('local_patch') or {}).keys())[:5]}")
+        check("server_snapshot 含 title 字段（服务端当时全量）",
+              isinstance(d.get("server_snapshot"), dict) and "title" in d.get("server_snapshot", {}),
+              f"{st}")
+        # client_op_id 对账：列表和详情应该一致
+        check("ConflictDetail.client_op_id 和列表匹配",
+              d.get("client_op_id") == pick.get("client_op_id"),
+              f"d={d.get('client_op_id')} list={pick.get('client_op_id')}")
+        st, resolve_resp = call("POST", f"{api}/sync/conflicts/{cid}/resolve",
+                                {"resolution": "discarded"}, dev)
+        rd = resolve_resp.get("data") or {}
+        check("POST /sync/conflicts/{id}/resolve 销账 200",
+              st == 200 and rd.get("resolution") == "discarded", f"{st}")
+        st, after_conf = call("GET", f"{api}/sync/conflicts")
+        after_ids = [c["id"] for c in ((after_conf.get("data") or {}).get("items") or [])]
+        check("resolve 后 open 列表不再含该条", st == 200 and cid not in after_ids, f"ids={after_ids}")
+    check("GET /sync/conflicts/{不存在 id} 404 SYNC_CONFLICT_NOT_FOUND",
+          call("GET", f"{api}/sync/conflicts/9999999")[0] == 404)
+
+    print("\n== 13. 旧接口回归 ==")
     st, legacy = call("GET", f"{api}/logs?limit=5")
     legacy_ok = st == 200 and (isinstance(legacy, list) or "data" in legacy or "items" in legacy)
     check("GET /logs 仍可用（旧表未受影响）", legacy_ok, f"{st} {str(legacy)[:80]}")
@@ -541,7 +575,7 @@ def main() -> int:
     check("OpenAPI 可生成", call("GET", f"{args.base}/openapi.json")[0] == 200)
 
     if not args.keep:
-        print("\n== 13. 清理冒烟数据 ==")
+        print("\n== 14. 清理冒烟数据 ==")
         cleanup()
         # 已经清过了，摘掉 atexit 钩子，避免退出时再扫一遍（幂等但多一次写库）
         atexit.unregister(cleanup)

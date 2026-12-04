@@ -11,7 +11,6 @@ import Segmented from '@/components/ui/Segmented.vue'
 import SigScope from '@/components/ui/SigScope.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import {
-  listTasks,
   deleteTask,
   updateTask,
   startTimer,
@@ -23,12 +22,13 @@ import {
 import { usePageKeys } from '@/composables/useCockpitKeys'
 import { useReveal } from '@/composables/useReveal'
 import { useViewMode } from '@/composables/useViewMode'
+import { isQueuedError } from '@/api/client'
+import { useEntityCacheStore, isLocalRow } from '@/stores/entityCache'
 import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
 import type { HudSegment, ScopeItem } from '@/types/hud'
 import type { LogCreatePayload, LogEntry, LogType } from '@/types/log'
 import { LOG_TYPES } from '@/types/log'
-import type { Task } from '@/types/task'
 import { SYNC_OPEN_EVENT } from '@/utils/fx'
 import { LOG_TYPE_META } from '@/utils/logMeta'
 import { fadeEnter, fadeLeave, modalEnter, modalLeave } from '@/utils/motion'
@@ -38,6 +38,7 @@ const toast = useToastStore()
 const { mode: viewMode } = useViewMode()
 const isCockpit = computed(() => viewMode.value === 'cockpit')
 const offline = useOfflineStore()
+const cache = useEntityCacheStore()
 
 const pageEl = ref<HTMLElement | null>(null)
 useReveal(pageEl)
@@ -59,13 +60,20 @@ const filters = ref<{ date: string; type: TypeFilter; project: string; tag: stri
   tag: '',
 })
 /**
- * B3/D-8：读路径切 /tasks（信封 + meta.total）。原始 Task 行另存——
- * base_version 从它取（LogEntry 不带 version）；适配产物的 id 是 task id，
- * 写操作一律走 /tasks（log_entries.id ≠ tasks.id，混写会命中错误实体）。
+ * B3/D-8 + B6/TD-13：读源改 entityCache（全量基线 + 乐观写入）。
+ * 过滤语义与服务端 /tasks 对齐：date / status / excludeStatus，服务端行和 loc 行一起返回。
+ * 原 `listTasks` 单页 200 限制不再适用（缓存是全量），`truncated` 恒为 false。
  */
-const tasks = ref<Task[]>([])
-const serverTotal = ref(0)
-const loading = ref(false)
+const tasks = computed(() => {
+  const f = filters.value
+  return cache.query({
+    date: f.date || undefined,
+    status: f.type === 'all' ? undefined : f.type,
+    excludeStatus: f.type === 'all' ? ['archived'] : undefined,
+  })
+})
+const serverTotal = computed(() => tasks.value.length)
+const loading = computed(() => !cache.hydrated)
 
 /** 项目/标签筛选客户端过滤：/tasks 无项目名模糊/标签参数（q 是标题关键字），不发明参数。 */
 const logs = computed<LogEntry[]>(() => {
@@ -79,8 +87,8 @@ const logs = computed<LogEntry[]>(() => {
         (!tag || l.tags.some((t) => t.toLowerCase().includes(tag))),
     )
 })
-/** 单页 size=200 是后端上限；超出时诚实标注，不装全量。 */
-const truncated = computed(() => serverTotal.value > tasks.value.length)
+/** 单页无分页截断（全量缓存在 IDB 里），诚实展示。 */
+const truncated = computed(() => false)
 
 const typeOptions: { value: TypeFilter; label: string }[] = [
   { value: 'all', label: '全部' },
@@ -88,26 +96,13 @@ const typeOptions: { value: TypeFilter; label: string }[] = [
 ]
 
 async function load() {
-  loading.value = true
-  try {
-    const page = await listTasks({
-      work_date: filters.value.date || undefined,
-      status: filters.value.type === 'all' ? undefined : filters.value.type,
-      // 默认排 archived（与 legacy 五态视图对齐）；选中具体状态时 status 已精确过滤
-      exclude_status: filters.value.type === 'all' ? 'archived' : undefined,
-      size: 200,
-    })
-    tasks.value = page.items
-    serverTotal.value = page.total
-  } catch (err) {
-    toast.push(err instanceof Error ? err.message : '加载失败', 'danger')
-  } finally {
-    loading.value = false
-  }
+  // B6：load 触发增量同步，entityCache 自动反映服务端变化
+  await offline.refreshState()
 }
 
 onMounted(load)
-watch(filters, load, { deep: true })
+// B6：过滤条件改由 computed 自动响应，无需 watch filters
+watch(filters, () => { /* cache 计算属性自动重算，无需额外 fetch */ }, { deep: true })
 
 /* 八轮：仪表语言延伸——示波镜 blip 点击=状态过滤，灯条=链路/过滤操控 */
 const SCOPE_TONES: Record<LogType, ScopeItem['tone']> = {
@@ -194,7 +189,7 @@ const editing = ref<LogEntry | null>(null)
 const saving = ref(false)
 
 /** 写操作从原始 Task 行取 base_version；找不到（列表已变）则重拉。 */
-function rawTask(id: number): Task | undefined {
+function rawTask(id: number) {
   return tasks.value.find((t) => t.id === id)
 }
 
@@ -207,19 +202,29 @@ async function onSave(payload: LogCreatePayload) {
   if (!t) return
   saving.value = true
   try {
-    await updateTask(
-      t.id,
-      { ...patchFromLogPayload(payload), base_version: t.version },
-      crypto.randomUUID(),
-    )
+    const patch = patchFromLogPayload(payload)
+    if (isLocalRow(t)) {
+      // B6 / TD-13：离线新建行未进服务端，直接改本地缓存 + 更新队列里的 create op payload
+      await cache.updateLocal(t.key, patch)
+      await offline.mergeIntoCreateOp(t.ref_uuid!, patch)
+    } else {
+      const updated = await updateTask(
+        t.id,
+        { ...patch, base_version: t.version },
+        crypto.randomUUID(),
+      )
+      await cache.applyTask(updated)
+    }
     toast.push('记录已更新')
     editing.value = null
-    await load()
   } catch (err) {
-    if (isConflict(err)) {
-      toast.pushError(err, '版本冲突，已刷新列表')
+    if (isQueuedError(err)) {
+      // 拦截器已提示并入队，applyOp 已乐观更新缓存
       editing.value = null
-      await load()
+    } else if (isConflict(err)) {
+      toast.pushError(err, '版本冲突，已同步最新状态')
+      editing.value = null
+      await offline.refreshState()
     } else {
       toast.pushError(err, '更新失败')
     }
@@ -230,12 +235,20 @@ async function onSave(payload: LogCreatePayload) {
 
 async function onRemove(id: number) {
   if (!window.confirm('确定删除这条记录吗？')) return
+  const t = rawTask(id)
+  if (!t) return
   try {
-    await deleteTask(id, crypto.randomUUID())
+    if (isLocalRow(t)) {
+      // B6：本地行服务端不存在，干掉队列里的 create 及 dependent，从缓存移除
+      await offline.dropPendingCreate(t.ref_uuid!)
+      await cache.dropRow(t.key)
+    } else {
+      await deleteTask(id, crypto.randomUUID())
+      await cache.markDeleted(id)
+    }
     toast.push('记录已删除', 'info')
-    await load()
   } catch (err) {
-    toast.pushError(err, '删除失败')
+    if (!isQueuedError(err)) toast.pushError(err, '删除失败')
   }
 }
 
@@ -243,13 +256,21 @@ async function onMove(id: number, type: LogType) {
   const t = rawTask(id)
   if (!t) return
   try {
-    await updateTask(id, { status: type, base_version: t.version }, crypto.randomUUID())
+    if (isLocalRow(t)) {
+      // B6：本地行流转到缓存 + 更新 create op payload
+      await cache.updateLocal(t.key, { status: type })
+      await offline.mergeIntoCreateOp(t.ref_uuid!, { status: type })
+    } else {
+      const updated = await updateTask(id, { status: type, base_version: t.version }, crypto.randomUUID())
+      await cache.applyTask(updated)
+    }
     toast.push(`已流转至「${LOG_TYPE_META[type].label}」`, 'info')
-    await load()
   } catch (err) {
-    if (isConflict(err)) {
-      toast.pushError(err, '版本冲突，已刷新列表')
-      await load()
+    if (isQueuedError(err)) {
+      // applyOp 已乐观更新缓存
+    } else if (isConflict(err)) {
+      toast.pushError(err, '版本冲突，已同步最新状态')
+      await offline.refreshState()
     } else {
       toast.pushError(err, '流转失败')
     }
@@ -257,49 +278,79 @@ async function onMove(id: number, type: LogType) {
 }
 
 /* 计时/子任务入口已恢复（B5 / §四.11）：全部走 /tasks，不收 base_version（后写者胜，
- * 无 409 路径）；写后 load 重拉。离线时拦截器入队（sync 五新 op，D-9），
- * toast.pushError 对已入队错误自动跳过；无乐观本地插入 → 未同步的新子任务
- * 不会出现在列表里，天然禁二次操作（B1 同款纪律，完整离线体验属 B6）。 */
+ * 无 409 路径）；写后 syncAfterWrite 补快照 + feed。离线时拦截器入队（sync 五新 op，
+ * D-9），toast.pushError 对已入队错误自动跳过。 */
 async function onTimer(log: LogEntry) {
+  const t = rawTask(log.id)
+  if (!t) return
   const running = !!log.start_time && !log.end_time
   try {
-    if (running) {
-      await stopTimer(log.id, crypto.randomUUID())
-      toast.push('计时已停止，时长已计入', 'info')
+    if (isLocalRow(t)) {
+      // B6：本地行计时走入队（blocked 直到 create settle），缓存 applyOp 由 enqueueOp 触发
+      await offline.enqueueOp({
+        entity: 'task',
+        op: running ? 'timer_stop' : 'timer_start',
+        entity_id: null,
+        ref_uuid: t.ref_uuid,
+        base_version: null,
+        minutes: null,
+        kind: null,
+        payload: { at: new Date().toISOString().slice(0, 19) },
+        summary: `${running ? '停止计时' : '开始计时'}「${t.title.slice(0, 20)}」`,
+      })
     } else {
-      await startTimer(log.id, crypto.randomUUID())
-      toast.push('计时已开始')
+      const result = running
+        ? await stopTimer(log.id, crypto.randomUUID())
+        : await startTimer(log.id, crypto.randomUUID())
+      await cache.applyTask(result)
     }
-    await load()
+    toast.push(running ? '计时已停止，时长已计入' : '计时已开始')
   } catch (err) {
-    toast.pushError(err, running ? '停止计时失败' : '开始计时失败')
+    if (!isQueuedError(err)) toast.pushError(err, running ? '停止计时失败' : '开始计时失败')
   }
 }
 
 async function onSubtaskAdd(logId: number, title: string) {
+  const t = rawTask(logId)
+  if (!t) return
+  if (isLocalRow(t)) {
+    // B6 / §四.12 约束：本地行没有服务端 id，子任务无法乐观插入，提示用户先同步
+    toast.push('子任务需联网后添加，请先同步行', 'warning')
+    return
+  }
   try {
-    await addSubtask(logId, title, crypto.randomUUID())
-    await load()
+    const updated = await addSubtask(logId, title, crypto.randomUUID())
+    await cache.applyTask(updated)
   } catch (err) {
-    toast.pushError(err, '添加子任务失败')
+    if (!isQueuedError(err)) toast.pushError(err, '添加子任务失败')
   }
 }
 
 async function onSubtaskToggle(logId: number, subtaskId: number, done: boolean) {
+  const t = rawTask(logId)
+  if (t && isLocalRow(t)) {
+    toast.push('子任务需联网后操作，请先同步行', 'warning')
+    return
+  }
   try {
-    await updateSubtask(logId, subtaskId, { done }, crypto.randomUUID())
-    await load()
+    const updated = await updateSubtask(logId, subtaskId, { done }, crypto.randomUUID())
+    await cache.applyTask(updated)
   } catch (err) {
-    toast.pushError(err, '子任务状态更新失败')
+    if (!isQueuedError(err)) toast.pushError(err, '子任务状态更新失败')
   }
 }
 
 async function onSubtaskRemove(logId: number, subtaskId: number) {
+  const t = rawTask(logId)
+  if (t && isLocalRow(t)) {
+    toast.push('子任务需联网后操作，请先同步行', 'warning')
+    return
+  }
   try {
-    await removeSubtask(logId, subtaskId, crypto.randomUUID())
-    await load()
+    const updated = await removeSubtask(logId, subtaskId, crypto.randomUUID())
+    await cache.applyTask(updated)
   } catch (err) {
-    toast.pushError(err, '删除子任务失败')
+    if (!isQueuedError(err)) toast.pushError(err, '删除子任务失败')
   }
 }
 </script>

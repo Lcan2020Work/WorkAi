@@ -117,10 +117,33 @@ export interface ConflictItem {
   reason: string
   base_version?: number | null
   device_id?: string | null
+  /** B6 / TD-15：精确匹配 outbox 冲突条目 ↔ 服务端 sync_conflicts 行，避免销错行。 */
+  client_op_id?: string | null
   created_at?: string | null
 }
 
 export interface ConflictSummary {
   open: number
   items: ConflictItem[]
+}
+
+/** B6 / TD-15：冲突解决策略，对应 POST /sync/conflicts/{id}/resolve 的 resolution 参数。 */
+export type ConflictResolution = 'local' | 'remote' | 'merged' | 'discarded'
+
+/** B6 / TD-15：单条冲突的两端全量内容（GET /sync/conflicts/{id} 返回）。 */
+export interface ConflictDetail {
+  id: number
+  entity_type: string
+  entity_id: string
+  reason: string
+  base_version?: number | null
+  device_id?: string | null
+  client_op_id?: string | null
+  created_at?: string | null
+  resolution?: string | null
+  resolved_at?: string | null
+  /** 客户端尝试推的字段集（来自 op.payload）。 */
+  local_patch?: Record<string, unknown> | null
+  /** 服务端当时整行快照（来自 serialize()）。 */
+  server_snapshot?: Record<string, unknown> | null
 }

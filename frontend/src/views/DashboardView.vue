@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
-import client from '@/api/client'
+import client, { isQueuedError } from '@/api/client'
 import {
   createTask,
   deleteTask,
@@ -27,6 +27,7 @@ import Skeleton from '@/components/ui/Skeleton.vue'
 import { useCountUp } from '@/composables/useCountUp'
 import { useReveal } from '@/composables/useReveal'
 import { useViewMode } from '@/composables/useViewMode'
+import { useEntityCacheStore, isLocalRow } from '@/stores/entityCache'
 import { useOfflineStore } from '@/stores/offline'
 import { useOverviewStore } from '@/stores/overview'
 import { useTaskStore } from '@/stores/task'
@@ -67,6 +68,8 @@ const isCockpit = computed(() => mode.value === 'cockpit')
 const offline = useOfflineStore()
 /** /overview 读数（M1 切读路径）。B3 起 feed 也走 /tasks，legacy stats 在本页退役。 */
 const ov = useOverviewStore()
+/** B6 / TD-13：实体缓存，写入后镜像服务端响应，避免重拉列表。 */
+const cache = useEntityCacheStore()
 const linkOk = computed(() => offline.online && offline.backendUp !== false)
 /** 状态分布（§四.8 / D-7）：遥测带/SigScope/BLK/周分布环都吃它，不再用 legacy by_type。 */
 const statusCounts = computed(() => cardData(ov.statusCounts ?? undefined))
@@ -448,7 +451,7 @@ function fireCompletePulse() {
 onMounted(() => {
   ringBar.value?.setAttribute('stroke-dasharray', String(C))
   ringBar.value?.setAttribute('stroke-dashoffset', String(C * (1 - pct.value / 100)))
-  // feed 与 OVERVIEW 同源（/tasks），快照基准日优先（§五.4）
+  // B6：feed 从 entityCache 计算，触发一次增量同步即可（refreshToday 内部调用 refreshState）
   void taskStore.refreshToday(ov.snapDate ?? todayStr())
   // /overview 是只读 GET，不进离线队列也不会自动补传，只能显式拉一次
   void ov.refresh()
@@ -523,14 +526,15 @@ onBeforeUnmount(() => {
 })
 
 /**
- * 写一次就补一次快照 + feed。
+ * 写一次补一次快照。
  *
- * B3 起写链路走 `/tasks`（D-8）：feed 列表与 OVERVIEW 读数同源，写完两边都重拉，
- * 不再存在「新数字与旧列表短暂对不上账」的 legacy 窗口。
+ * B6 / TD-13：todayTasks 从 entityCache 计算，写后通过 `cache.applyTask` 镜像服务端响应，
+ * 列表自动反映变化，无需重 fetch。这里只需重拉 overview 聚合数（服务端权威）。
  */
 function syncAfterWrite() {
-  void taskStore.refreshToday(ov.snapDate ?? todayStr())
   void ov.refresh()
+  // 异步触发一次增量同步，拉取其他设备产生的变更（非必须，但保证最终一致性）
+  void offline.refreshState()
 }
 
 function isConflict(err: unknown): boolean {
@@ -540,16 +544,18 @@ function isConflict(err: unknown): boolean {
 async function onSubmit(payload: LogCreatePayload) {
   saving.value = true
   try {
-    // work_date 服务端无默认值，必须显式传快照日，否则新行进不了今日 feed（§四.9）
-    await createTask(
+    const created = await createTask(
       createFromLogPayload(payload, ov.snapDate ?? todayStr()),
       crypto.randomUUID(),
     )
+    // B6：镜像服务端响应入缓存，feed 立即出现新行
+    await cache.applyTask(created)
     syncAfterWrite()
     if (payload.type === 'done') fireConfetti()
     toast.push('记录已保存')
   } catch (err) {
-    toast.pushError(err, '保存失败')
+    // isQueuedError: applyOp 已在入队时乐观插入，拦截器已提示
+    if (!isQueuedError(err)) toast.pushError(err, '保存失败')
   } finally {
     saving.value = false
   }
@@ -572,19 +578,29 @@ async function onSave(payload: LogCreatePayload) {
   if (!t) return
   saving.value = true
   try {
-    await updateTask(
-      t.id,
-      { ...patchFromLogPayload(payload), base_version: t.version },
-      crypto.randomUUID(),
-    )
+    const patch = patchFromLogPayload(payload)
+    if (isLocalRow(t)) {
+      // B6：本地行编辑，改缓存 + merge 进 create op
+      await cache.updateLocal(t.key, patch)
+      await offline.mergeIntoCreateOp(t.ref_uuid!, patch)
+    } else {
+      const updated = await updateTask(
+        t.id,
+        { ...patch, base_version: t.version },
+        crypto.randomUUID(),
+      )
+      await cache.applyTask(updated)
+    }
     syncAfterWrite()
     toast.push('记录已更新')
     editing.value = null
   } catch (err) {
-    if (isConflict(err)) {
-      toast.pushError(err, '版本冲突，已刷新列表')
+    if (isQueuedError(err)) {
       editing.value = null
-      void taskStore.refreshToday(ov.snapDate ?? todayStr())
+    } else if (isConflict(err)) {
+      toast.pushError(err, '版本冲突，已同步最新状态')
+      editing.value = null
+      await offline.refreshState()
     } else {
       toast.pushError(err, '更新失败')
     }
@@ -595,59 +611,99 @@ async function onSave(payload: LogCreatePayload) {
 
 async function onRemove(id: number) {
   if (!window.confirm('确定删除这条记录吗？')) return
+  const t = taskStore.todayTasks.find((x) => x.id === id)
   try {
-    await deleteTask(id, crypto.randomUUID())
+    if (t && isLocalRow(t)) {
+      // B6：本地行服务端不存在，干掉队列 create 及 dependent，从缓存移除
+      await offline.dropPendingCreate(t.ref_uuid!)
+      await cache.dropRow(t.key)
+    } else {
+      await deleteTask(id, crypto.randomUUID())
+      await cache.markDeleted(id)
+    }
     syncAfterWrite()
     toast.push('记录已删除', 'info')
   } catch (err) {
-    toast.pushError(err, '删除失败')
+    if (!isQueuedError(err)) toast.pushError(err, '删除失败')
   }
 }
 
 /* 计时/子任务入口已恢复（B5 / §四.11）：全部走 /tasks，不收 base_version（后写者胜，
- * 无 409 路径）；写后 syncAfterWrite 补快照 + feed。离线时拦截器入队（sync 五新 op，
- * D-9），toast.pushError 对已入队错误自动跳过；无乐观本地插入 → 未同步的新子任务
- * 不会出现在 feed 里，天然禁二次操作（B1 同款纪律，完整离线体验属 B6）。 */
+ * 无 409 路径）；写后 syncAfterWrite 补快照 + feed。B6：缓存乐观更新。
+ * toast.pushError 对已入队错误自动跳过。 */
 async function onTimer(log: LogEntry) {
+  const t = taskStore.todayTasks.find((x) => x.id === log.id)
+  if (!t) return
   const running = !!log.start_time && !log.end_time
   try {
-    if (running) {
-      await stopTimer(log.id, crypto.randomUUID())
-      toast.push('计时已停止，时长已计入', 'info')
+    if (isLocalRow(t)) {
+      await offline.enqueueOp({
+        entity: 'task',
+        op: running ? 'timer_stop' : 'timer_start',
+        entity_id: null,
+        ref_uuid: t.ref_uuid,
+        base_version: null,
+        minutes: null,
+        kind: null,
+        payload: { at: new Date().toISOString().slice(0, 19) },
+        summary: `${running ? '停止计时' : '开始计时'}「${t.title.slice(0, 20)}」`,
+      })
+    } else if (running) {
+      const updated = await stopTimer(log.id, crypto.randomUUID())
+      await cache.applyTask(updated)
     } else {
-      await startTimer(log.id, crypto.randomUUID())
-      toast.push('计时已开始')
+      const updated = await startTimer(log.id, crypto.randomUUID())
+      await cache.applyTask(updated)
     }
+    toast.push(running ? '计时已停止，时长已计入' : '计时已开始')
     syncAfterWrite()
   } catch (err) {
-    toast.pushError(err, running ? '停止计时失败' : '开始计时失败')
+    if (!isQueuedError(err)) toast.pushError(err, running ? '停止计时失败' : '开始计时失败')
   }
 }
 
 async function onSubtaskAdd(logId: number, title: string) {
+  const t = taskStore.todayTasks.find((x) => x.id === logId)
+  if (t && isLocalRow(t)) {
+    toast.push('子任务需联网后添加，请先同步行', 'warning')
+    return
+  }
   try {
-    await addSubtask(logId, title, crypto.randomUUID())
+    const updated = await addSubtask(logId, title, crypto.randomUUID())
+    await cache.applyTask(updated)
     syncAfterWrite()
   } catch (err) {
-    toast.pushError(err, '添加子任务失败')
+    if (!isQueuedError(err)) toast.pushError(err, '添加子任务失败')
   }
 }
 
 async function onSubtaskToggle(logId: number, subtaskId: number, done: boolean) {
+  const t = taskStore.todayTasks.find((x) => x.id === logId)
+  if (t && isLocalRow(t)) {
+    toast.push('子任务需联网后操作，请先同步行', 'warning')
+    return
+  }
   try {
-    await updateSubtask(logId, subtaskId, { done }, crypto.randomUUID())
+    const updated = await updateSubtask(logId, subtaskId, { done }, crypto.randomUUID())
+    await cache.applyTask(updated)
     syncAfterWrite()
   } catch (err) {
-    toast.pushError(err, '子任务状态更新失败')
+    if (!isQueuedError(err)) toast.pushError(err, '子任务状态更新失败')
   }
 }
 
 async function onSubtaskRemove(logId: number, subtaskId: number) {
+  const t = taskStore.todayTasks.find((x) => x.id === logId)
+  if (t && isLocalRow(t)) {
+    toast.push('子任务需联网后操作，请先同步行', 'warning')
+    return
+  }
   try {
-    await removeSubtask(logId, subtaskId, crypto.randomUUID())
+    const updated = await removeSubtask(logId, subtaskId, crypto.randomUUID())
+    await cache.applyTask(updated)
     syncAfterWrite()
   } catch (err) {
-    toast.pushError(err, '删除子任务失败')
+    if (!isQueuedError(err)) toast.pushError(err, '删除子任务失败')
   }
 }
 </script>

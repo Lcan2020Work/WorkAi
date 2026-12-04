@@ -25,6 +25,16 @@ class ConflictRepository:
         with session_scope() as session:
             session.add(SyncConflict(**fields))
 
+    def get(self, conflict_id: int, owner_id: Optional[int] = None) -> Optional[SyncConflict]:
+        """单取一条（含已 resolved 的，客户端崩溃后重放 resolve 要能拿到同一行）。
+
+        owner 过滤语义与 `open_items` 一致：`owner_id=None` 不过滤（M4 开鉴权前的本机占位用户）。
+        """
+        stmt = select(SyncConflict).where(SyncConflict.id == conflict_id)
+        if owner_id is not None:
+            stmt = stmt.where(SyncConflict.owner_id == owner_id)
+        return self._session.execute(stmt).scalar_one_or_none()
+
     def open_items(self, owner_id: Optional[int] = None, limit: int = 20) -> List[SyncConflict]:
         stmt = select(SyncConflict).where(SyncConflict.resolved_at.is_(None))
         if owner_id is not None:
