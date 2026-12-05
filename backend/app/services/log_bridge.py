@@ -29,7 +29,7 @@ from app.db import repository as repo
 from app.db.models import API_SUBTASK_ORDER_BASE, Subtask, Task
 from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
-from app.services import task_service
+from app.modules.work import service as task_service
 
 logger = logging.getLogger("workai.bridge")
 

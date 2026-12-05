@@ -13,8 +13,8 @@ from app.core.deps import get_uow
 from app.core.policies import ensure_assign_capability, require, scope_owner_ids
 from app.db.models import User
 from app.db.uow import UnitOfWork
-from app.schemas.common import ApiResponse, decode_cursor, page_ok
-from app.schemas.task import (
+from app.modules.work import service as task_service
+from app.modules.work.schemas import (
     SubtaskCreate,
     SubtaskPatch,
     TaskCreate,
@@ -23,7 +23,7 @@ from app.schemas.task import (
     TaskPatch,
     TimerMark,
 )
-from app.services import task_service
+from app.schemas.common import ApiResponse, decode_cursor, page_ok
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 

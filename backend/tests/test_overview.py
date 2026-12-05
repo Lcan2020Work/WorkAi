@@ -21,9 +21,10 @@ from app.db.engine import get_engine, session_scope
 from app.db.models import OUTCOME_KINDS, WORK_STATUSES, Task
 from app.db.uow import UnitOfWork
 from app.repositories.project_repo import ProjectRepository
-from app.repositories.task_repo import TaskRepository
+from app.modules.work.task_repo import TaskRepository
 from app.schemas.overview import OVERVIEW_CARDS
-from app.services import overview_service, task_service
+from app.modules.work import service as task_service
+from app.services import overview_service
 from app.services.overview_service import QUOTES_PATH, build_overview
 
 OVERVIEW = "/api/v1/overview"
@@ -591,7 +592,7 @@ def test_invalid_outcome_flags_rejected_in_service(db, owner_id):
 def test_projects_are_read_only_in_m1(client, db, owner_id):
     """projects 写接口刻意未开（见 api/v1/projects.py 模块注释）：POST 应 405。
 
-    开写接口会造成「服务端往 change_log 记了 projects 的变更，但 `sync_service`
+    开写接口会造成「服务端往 change_log 记了 projects 的变更，但 `shared/sync/service`
     对 `entity != "task"` 一律回 `SYNC_ENTITY_UNSUPPORTED`」的半截协议面。
     """
     assert client.post(PROJECTS_URL, json={"name": "不该成功"}).status_code == 405

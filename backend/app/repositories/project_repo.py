@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import OPEN_STATUSES, PROGRESS_EXCLUDED_STATUSES, Project, Task
 from app.db.models.base import apply_patch, now_utc
-from app.repositories.task_repo import _as_date
+from app.modules.work.task_repo import _as_date
 
 PATCHABLE = {
     "name", "code", "description", "status", "color",

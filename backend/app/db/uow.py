@@ -11,10 +11,10 @@ from typing import Optional, Type
 from sqlalchemy.orm import Session
 
 from app.db.engine import new_session
-from app.repositories.changelog_repo import ChangeLogRepository
-from app.repositories.conflict_repo import ConflictRepository
+from app.modules.work.task_repo import TaskRepository
 from app.repositories.project_repo import ProjectRepository
-from app.repositories.task_repo import TaskRepository
+from app.shared.sync.changelog_repo import ChangeLogRepository
+from app.shared.sync.conflict_repo import ConflictRepository
 
 
 class UnitOfWork:
