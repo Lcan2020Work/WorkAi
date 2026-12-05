@@ -2,7 +2,7 @@
   "name": "workai-desktop",
   "productName": "WorkAi",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "WorkAi 桌面壳：主窗口 + 桌面精灵（可拖拽悬浮特效图标）+ 托盘",
   "main": "main.cjs",
   "engines": {

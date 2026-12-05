@@ -13,9 +13,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "WorkAi API"
-    # 全仓版本号的**唯一真源**（TD-10）：另有 6 处手抄落点，清单见 docs/RELEASE.md 步骤 3。
+    # 全仓版本号的**唯一真源**（TD-10）：另有 7 处手抄落点，清单见 docs/RELEASE.md 步骤 3。
     # 刻意不进 .env.example——允许环境覆盖等于多一个隐形落点，漂移就是这么来的。
-    app_version: str = "0.6.0"
+    app_version: str = "0.7.0"
 
     # ---------- 时间基准（TD-26：D-1「今日/本周」按本地日历日）----------
     # 时间戳存 UTC（ADR-011），但「今天」是本地概念：服务层用 core/clock.py

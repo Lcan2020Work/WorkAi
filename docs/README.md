@@ -10,10 +10,10 @@
 3. **怎么做、为什么这么做** → [10-ARCHITECTURE/ADR.md](10-ARCHITECTURE/ADR.md)（决策）+ [SYSTEM.md](10-ARCHITECTURE/SYSTEM.md)（架构与技术债台账）
 4. **数据长什么样** → [10-ARCHITECTURE/DOMAIN-MODEL.md](10-ARCHITECTURE/DOMAIN-MODEL.md)
 5. **谁能看什么** → [10-ARCHITECTURE/SECURITY.md](10-ARCHITECTURE/SECURITY.md)
-6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）/ [iterations/M0-B.md](iterations/M0-B.md)（M0-B 质量体系，**已收工**）；**当前开工单元 M1（2026-12-02 已开工，TD-25 分页 total、TD-27 项目进度分母、TD-28 「GET 不写库」、TD-26 本地时区基准 + 0004 回填与 TD-29 计时器 UTC + 0005 防御性清洗已修，回归 131 例）** → [30-PRODUCT/工作中心.md](30-PRODUCT/工作中心.md)（总览 v2 卡片数据契约）。M0 已于 2026-12-02 重启后端补跑 `--release` **10/10 全绿**并正式打上仓库第一个 tag **`v0.6.0`**（原指向 `c53d176`，2026-12-02 挪至 M0 收工点 `ceec159`，未 push）
+6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）/ [iterations/M0-B.md](iterations/M0-B.md)（M0-B 质量体系，**已收工**）；**M1 已收工（2026-12-05，v0.7.0：工作中心闭环 + 总览 v2，B1～B8 全部落地，纪要 [iterations/M1.md](iterations/M1.md)），下一个开工单元 M2（信息管理 + Local Bridge）** → [30-PRODUCT/工作中心.md](30-PRODUCT/工作中心.md)（总览 v2 卡片数据契约）。M0 已于 2026-12-02 重启后端补跑 `--release` **10/10 全绿**；tag `v0.6.0` 指向 M0 收工点 `ceec159`（2026-12-05 B8 复核发现仓库无任何 tag，当日补打；未 push）
 7. **功能有没有漏** → [20-PLANNING/FEATURE-MATRIX.md](20-PLANNING/FEATURE-MATRIX.md)
 
-> **2026-12-05 状态**：P0 回归修复已完成（`c1ff50e`，249 例 + 前端三件套全绿）；B7 结构收敛 **α+β 均已落地**（`api/v1/routers/` 迁移 + `modules/work`、`shared/sync` 样板域 + ADR-018），详见 [MILESTONES.md §三](20-PLANNING/MILESTONES.md) 与 [B7-STRUCTURE.md](20-PLANNING/B7-STRUCTURE.md)。
+> **2026-12-05 状态**：M1 **已收工（v0.7.0，tag 已打未 push）**——P0 回归修复（`c1ff50e`）→ B7 结构收敛 α+β（`73a02d0`/`cf67c5f`：`api/v1/routers/` 迁移 + `modules/work`、`shared/sync` 样板域 + ADR-018）→ B8 收工（格式化 `d55677a` 单独提交 + 版本 bump 0.7.0 + REQUIREMENTS 两处回写 + `iterations/M1.md`），`quality_gate --release` **10/10 退出码 0**；详见 [MILESTONES.md §三](20-PLANNING/MILESTONES.md)、[B7-STRUCTURE.md](20-PLANNING/B7-STRUCTURE.md) 与 [iterations/M1.md](iterations/M1.md)。
 
 产品一句话：**把「工作计划 + 项目管控 + 资料收集 + 复盘成长」集中到一个人可长期使用的 AI 工作台**，减少翻盘与反复打开项目目录（需求 2 是灵魂，M2 兑现）。
 
@@ -32,7 +32,7 @@ docs/
 │   └── SECURITY.md              角色×数据范围×权限点、本地文件桥、网络姿态
 ├── 20-PLANNING/               ← 计划层
 │   ├── MILESTONES.md            M0–M7 排期、验收口径、风险登记册
-│   ├── B7-STRUCTURE.md          B7 结构收敛取证与开工方案（2026-12-05，P0 已修复；α+β 已落地）
+│   ├── B7-STRUCTURE.md          B7 结构收敛取证与开工方案（2026-12-05，P0 已修复；α+β 已落地；B8 已收工）
 │   └── FEATURE-MATRIX.md        六大板块 × P0/P1/P2 完备性矩阵
 ├── 30-PRODUCT/                ← 板块级 PRD（M1 起按需创建，一个板块一份）
 │   ├── 工作中心.md              M1 开工文档：总览 v2 的 9 张 P0 卡片数据契约与验收口径
