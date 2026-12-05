@@ -15,7 +15,7 @@ from sqlalchemy import text
 
 from app.db.engine import session_scope
 from app.repositories.project_repo import ProjectRepository
-from app.repositories.task_repo import TaskRepository, _as_status_list
+from app.modules.work.task_repo import TaskRepository, _as_status_list
 
 TASKS = "/api/v1/tasks"
 

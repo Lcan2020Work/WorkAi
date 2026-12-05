@@ -14,7 +14,7 @@
 所以它测的是**服务端处理成本**；要测端到端体验得用 `--live`。报告里会标出口径。
 
 寻址口径（实测纠正，别照字面理解 `ref_uuid`）：`ref_uuid` 只是**客户端侧**的关联句柄。
-服务端 `sync_service._require_target` 只认 `entity_id`，`_locate` 里那条
+服务端 `shared/sync/service._require_target` 只认 `entity_id`，`_locate` 里那条
 `client_uuid / ref_uuid` 解析路径**仅用于幂等命中时回认实体**，不参与 apply 分支。
 所以真实客户端（`stores/offline.ts::settle`）的做法是：先从 create 的返回里拿到
 `entity_id` 回填给依赖操作，再发下一批。本脚本照这个口径**分两阶段**发；
@@ -35,7 +35,7 @@ from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
 PRODUCTION_DB = (BACKEND / "data" / "worklog_data.db").resolve()
-BATCH_CAP = 200  # schemas/sync.py 里 ops 的硬上限（客户端按它拆批，属协议契约）
+BATCH_CAP = 200  # shared/sync/schemas.py 里 ops 的硬上限（客户端按它拆批，属协议契约）
 CREATE_RATIO = 0.5
 KINDS = ("update", "focus", "delete")
 
@@ -155,7 +155,7 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.batch < 1 or args.batch > BATCH_CAP:
-        print(f"--batch 需在 1~{BATCH_CAP} 之间（超过就是撞 schemas/sync.py 的硬校验）")
+        print(f"--batch 需在 1~{BATCH_CAP} 之间（超过就是撞 shared/sync/schemas.py 的硬校验）")
         return 2
 
     creates, dependents = build_plan(args.ops)

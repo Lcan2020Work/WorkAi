@@ -12,7 +12,8 @@ import uuid
 from app.db import repository as repo
 from app.db.models import API_SUBTASK_ORDER_BASE
 from app.db.uow import UnitOfWork
-from app.services import log_bridge, task_service
+from app.modules.work import service as task_service
+from app.services import log_bridge
 
 TASKS = "/api/v1/tasks"
 PUSH = "/api/v1/sync/push"

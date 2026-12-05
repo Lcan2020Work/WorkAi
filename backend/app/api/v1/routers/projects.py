@@ -2,8 +2,8 @@
 
 只建 GET 一个方法族，写接口刻意留到后面，三条理由（不是"来不及"）：
 
-1. **同步协议只认 task**：`sync_service.push_ops` 对 `entity != "task"` 直接回
-   `SYNC_ENTITY_UNSUPPORTED`（sync_service.py L101），前端 `types/sync.ts` 的
+1. **同步协议只认 task**：`shared/sync/service.push_ops` 对 `entity != "task"` 直接回
+   `SYNC_ENTITY_UNSUPPORTED`（service.py L101），前端 `types/sync.ts` 的
    `SyncEntity` 也只有 `'task' | 'unknown'`。项目一旦能写，服务端就会往
    `change_log` 里塞没人能应用的记录——多端 projects 从此各写各的且静默无报错，
    比"没有写接口"糟得多（PRINCIPLES §二.3 不容忍静默丢数据）。

@@ -11,7 +11,7 @@
 app/modules/<ctx>/
 ├── __init__.py
 ├── service.py        # 业务规则（原 app/services/*.py 的角色）
-├── repositories.py   # 数据访问（可拆多文件）
+├── <entity>_repo.py  # 数据访问（单文件可用 repository.py，多实体拆多个 *_repo.py）
 └── schemas.py        # 该域的请求/响应 Pydantic 模型
 ```
 
@@ -22,7 +22,7 @@ app/modules/<ctx>/
 ## 2. 存量怎么办（绞杀者）
 
 - 存量 `services/`、`repositories/`、`schemas/` 不主动搬迁；某域因功能改动必须触碰、且当次改动 ≥3 文件或 ≥2 层（service + repo/schema）时，顺带整域迁入 `modules/<ctx>/`——一次一个域、独立 commit。
-- B7-β（拍板 12-05，可选项）会把 work / sync 两个域迁入 `modules/work/` 与 `shared/sync/` 作为样板；若不执行，M2 首个新模块即样板。
+- **样板已落地（B7-β，2026-12-05）**：`modules/work/`（`service.py` + `task_repo.py` + `schemas.py`）与 `shared/sync/`（`service.py` + `changelog_repo.py` + `conflict_repo.py` + `schemas.py`）即参照；存量未完域仍留原平铺目录，按「绞杀者」随功能触碰迁入。
 - 迁移时同步：该域所有 `from app.services/repositories/schemas…` import、`scripts/` 引用与测试文件的 import。
 
 ## 3. 验证

@@ -12,8 +12,8 @@ from fastapi import APIRouter, Depends, Header, Query
 from app.core.deps import get_current_user_id, get_uow
 from app.db.uow import UnitOfWork
 from app.schemas.common import ApiResponse, ok
-from app.schemas.sync import PushRequest, PushResult, ResolveRequest, SyncState
-from app.services import sync_service
+from app.shared.sync.schemas import PushRequest, PushResult, ResolveRequest, SyncState
+from app.shared.sync import service as sync_service
 
 router = APIRouter(prefix="/sync", tags=["sync"])
 

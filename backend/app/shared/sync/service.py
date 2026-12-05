@@ -13,9 +13,9 @@ from app.core.errors import AppError, ConflictError, NotFoundError, ValidationEr
 from app.db.models import SyncConflict
 from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
-from app.schemas.sync import PushOp
-from app.schemas.task import SubtaskCreate, SubtaskPatch, TaskCreate, TaskPatch, TimerMark
-from app.services import task_service
+from app.modules.work import service as task_service
+from app.modules.work.schemas import SubtaskCreate, SubtaskPatch, TaskCreate, TaskPatch, TimerMark
+from app.shared.sync.schemas import PushOp
 
 logger = logging.getLogger("workai.sync")
 

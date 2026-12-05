@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.deps import get_current_user_id  # noqa: E402
 from app.db.models import Subtask, Task  # noqa: E402
 from app.db.uow import UnitOfWork  # noqa: E402
-from app.services import task_service  # noqa: E402
+from app.modules.work import service as task_service  # noqa: E402
 
 SEED_PREFIX = "demo:"
 SEED_DEVICE = "demo-seed"

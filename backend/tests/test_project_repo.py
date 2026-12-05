@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from app.db.engine import new_session, session_scope
 from app.db.models import Project, Task
 from app.repositories.project_repo import ProjectRepository
-from app.repositories.task_repo import TaskRepository
+from app.modules.work.task_repo import TaskRepository
 
 TASKS = "/api/v1/tasks"
 DUP_NAME = "重复项目"

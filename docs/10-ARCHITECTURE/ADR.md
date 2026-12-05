@@ -170,6 +170,7 @@
   2. **执行边界收窄**：B7 只做已触发的硬条件——`api/v1/*.py` → `api/v1/routers/`（12 个业务路由，>8 已满足）+ 两端 `modules/README.md` 约定；`work`/`sync` 样板不在 M1 补搬（β 保留为可选项，见 B7-STRUCTURE §3.3）。
   3. **models 永不迁入 modules**：业务表模型均在 `app/db/models/`——`Base.metadata`、Alembic 迁移链、`init_models`、admin 接管按 metadata 枚举全表，models 是数据层公共资产。
   4. 落位约定以两端 `modules/README.md` 为准（backend：service/repositories/schemas 域内聚，跨域只调 service 或只读投影；frontend：views/components/stores/api 按域，`shared/` 承载 ui/utils/types/composables）。
+- **落地现状（2026-12-05，B7-β）**：`modules/work/`（task_service→service.py、task_repo、task→schemas.py）与 `shared/sync/`（sync_service→service.py、changelog/conflict_repo、sync→schemas.py）两个样板域已迁移成型；models 全部原地未动（边界兑现）；`app/repositories/__init__` 仅剩未迁域（project）。样板可选项悬念关闭——已执行。
 - **理由**：让目录演进跟着真实改动走（绞杀者），而不是为「补搬老代码」单开批次；M1 收尾风险最小化，M2 以真实新模块验证同一套约定。
 - **代价**：过渡期目录形态混合（旧平铺 + 新 modules），评审需按 README 约定判断新代码落位。
 - **复评条件**：M2 首个 modules 域落地后回看约定是否够用；若旧域触碰频率高（每迭代 ≥3 域），可在 M3 评估一次集中搬迁。
