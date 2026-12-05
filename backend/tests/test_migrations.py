@@ -7,6 +7,7 @@
 用 alembic 的编程接口而不是 subprocess：命令与断言在同一个进程里，
 `DATABASE_PATH` 由 `db_file` fixture 指到临时文件，不会碰到 `backend/data/worklog_data.db`。
 """
+
 import json
 import sqlite3
 from pathlib import Path
@@ -103,13 +104,15 @@ def test_0003_merges_duplicates_before_adding_the_index(alembic_cfg, db_file):
     command.upgrade(alembic_cfg, HEAD)
 
     with sqlite3.connect(db_file) as conn:
-        active = [r[0] for r in conn.execute(
-            "SELECT id FROM projects WHERE name = '撞名项目' AND deleted_at IS NULL ORDER BY id")]
+        active = [
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM projects WHERE name = '撞名项目' AND deleted_at IS NULL ORDER BY id"
+            )
+        ]
         # 任务必须跟着活下来的那行：ON DELETE SET NULL 会把归属静默抹掉
         row = conn.execute("SELECT project_id FROM tasks WHERE id = ?", (task_id,)).fetchone()
-        ghost_alive = conn.execute(
-            "SELECT COUNT(*) FROM projects WHERE id = ?", (ghost,)
-        ).fetchone()[0]
+        ghost_alive = conn.execute("SELECT COUNT(*) FROM projects WHERE id = ?", (ghost,)).fetchone()[0]
 
     assert active == [keeper], f"重复行没合并干净：{active}（期望只剩最小 id {keeper}）"
     assert row[0] == keeper, f"任务被 SET NULL 甩成无项目了：project_id={row[0]}"
@@ -134,23 +137,21 @@ def test_0004_backfills_done_null_completed_at(alembic_cfg, db_file):
     command.upgrade(alembic_cfg, BEFORE_0004)
     with sqlite3.connect(db_file) as conn:
         dirty = _add_task(conn, "旧模板标完成", "done", "2026-11-27 03:00:00")
-        intact = _add_task(conn, "桥接带完成时间", "done", "2026-11-27 04:00:00",
-                           completed_at="2026-11-27 05:00:00")
+        intact = _add_task(
+            conn, "桥接带完成时间", "done", "2026-11-27 04:00:00", completed_at="2026-11-27 05:00:00"
+        )
         todo = _add_task(conn, "未完成", "todo", "2026-11-27 06:00:00")
         conn.commit()
 
     command.upgrade(alembic_cfg, HEAD)
 
     with sqlite3.connect(db_file) as conn:
-        filled = conn.execute(
-            "SELECT completed_at, version FROM tasks WHERE id = ?", (dirty,)).fetchone()
-        kept = conn.execute(
-            "SELECT completed_at, version FROM tasks WHERE id = ?", (intact,)).fetchone()
-        untouched = conn.execute(
-            "SELECT completed_at FROM tasks WHERE id = ?", (todo,)).fetchone()
+        filled = conn.execute("SELECT completed_at, version FROM tasks WHERE id = ?", (dirty,)).fetchone()
+        kept = conn.execute("SELECT completed_at, version FROM tasks WHERE id = ?", (intact,)).fetchone()
+        untouched = conn.execute("SELECT completed_at FROM tasks WHERE id = ?", (todo,)).fetchone()
         rows = conn.execute(
-            "SELECT op, patch, version_after FROM change_log WHERE device_id = ?",
-            (MARKER,)).fetchall()
+            "SELECT op, patch, version_after FROM change_log WHERE device_id = ?", (MARKER,)
+        ).fetchall()
 
     assert filled == ("2026-11-27 03:00:00", 2), f"回填值/版本不对：{filled}"
     assert kept == ("2026-11-27 05:00:00", 1), f"已有完成时间的行被动了：{kept}"
@@ -176,10 +177,8 @@ def test_0004_rerun_is_idempotent(alembic_cfg, db_file):
     command.upgrade(alembic_cfg, HEAD)
 
     with sqlite3.connect(db_file) as conn:
-        row = conn.execute(
-            "SELECT completed_at, version FROM tasks WHERE id = ?", (dirty,)).fetchone()
-        n = conn.execute(
-            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER,)).fetchone()[0]
+        row = conn.execute("SELECT completed_at, version FROM tasks WHERE id = ?", (dirty,)).fetchone()
+        n = conn.execute("SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER,)).fetchone()[0]
     assert row == ("2026-11-27 03:00:00", 2), f"重跑把值或版本又动了一遍：{row}"
     assert n == 1, f"重跑重复记账：{n} 条"
 
@@ -194,19 +193,15 @@ def test_0004_downgrade_only_reverts_untouched_rows(alembic_cfg, db_file):
     command.upgrade(alembic_cfg, HEAD)
     with sqlite3.connect(db_file) as conn:
         # 模拟用户后来又重新完成了一次（completed_at 已不等于回填快照）
-        conn.execute("UPDATE tasks SET completed_at = '2026-12-02 01:00:00' WHERE id = ?",
-                     (again,))
+        conn.execute("UPDATE tasks SET completed_at = '2026-12-02 01:00:00' WHERE id = ?", (again,))
         conn.commit()
 
     command.downgrade(alembic_cfg, BEFORE_0004)
 
     with sqlite3.connect(db_file) as conn:
-        reverted = conn.execute(
-            "SELECT completed_at, version FROM tasks WHERE id = ?", (dirty,)).fetchone()
-        preserved = conn.execute(
-            "SELECT completed_at FROM tasks WHERE id = ?", (again,)).fetchone()
-        n = conn.execute(
-            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER,)).fetchone()[0]
+        reverted = conn.execute("SELECT completed_at, version FROM tasks WHERE id = ?", (dirty,)).fetchone()
+        preserved = conn.execute("SELECT completed_at FROM tasks WHERE id = ?", (again,)).fetchone()
+        n = conn.execute("SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER,)).fetchone()[0]
     assert reverted == (None, 1), f"未动过的行没还原：{reverted}"
     assert preserved[0] == "2026-12-02 01:00:00", "用户重新完成的时间被回滚抹掉了"
     assert n == 0, "回填记的变更流没删干净"
@@ -218,13 +213,13 @@ def test_0004_on_empty_db_is_noop(alembic_cfg, db_file):
     command.upgrade(alembic_cfg, HEAD)
     with sqlite3.connect(db_file) as conn:
         audited = conn.execute(f"SELECT COUNT(*) FROM {AUDIT}").fetchone()[0]
-        n = conn.execute(
-            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER,)).fetchone()[0]
+        n = conn.execute("SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER,)).fetchone()[0]
     assert audited == 0
     assert n == 0
 
 
 # ---------------- 0005：TD-29 本地时间串清洗成 UTC ----------------
+
 
 def _add_legacy_task(conn, log_id, status, started=None, ended=None, completed=None, version=1):
     """直插一行 legacy task：复刻 0002 把本地串当 naive UTC 搬完后的库内状态。"""
@@ -249,14 +244,14 @@ def _seed_timer_dirty_db(conn):
     )
     conn.execute("CREATE TABLE workflow_rules (id INTEGER PRIMARY KEY, name TEXT, last_run_at TEXT)")
     conn.execute("INSERT INTO workflow_rules VALUES (1, '规则', '2026-11-27 19:30:05')")
-    t1 = _add_legacy_task(conn, 1, "done", "2026-11-27 18:00:00", "2026-11-27 19:30:00",
-                          "2026-11-27 19:30:00")
+    t1 = _add_legacy_task(
+        conn, 1, "done", "2026-11-27 18:00:00", "2026-11-27 19:30:00", "2026-11-27 19:30:00"
+    )
     t2 = _add_legacy_task(conn, 2, "doing", "2026-11-27 20:00:00")
     # 0004 回填的行（completed=updated_at，带微秒）：无 log 对应，一根手指都不能碰
     t3 = _add_legacy_task(conn, 9, "done", completed="2026-12-01 10:04:55.302464")
     # 混合行：started 是本地串，completed 是 0004 回填的 UTC → 只转 started
-    t5 = _add_legacy_task(conn, 5, "doing", "2026-11-27 21:00:00",
-                          completed="2026-12-01 10:04:55.302464")
+    t5 = _add_legacy_task(conn, 5, "doing", "2026-11-27 21:00:00", completed="2026-12-01 10:04:55.302464")
     conn.commit()
     return t1, t2, t3, t5
 
@@ -272,14 +267,17 @@ def test_0005_converts_local_strings_to_utc(alembic_cfg, db_file):
     with sqlite3.connect(db_file) as conn:
         logs = conn.execute("SELECT id, start_time, end_time FROM log_entries ORDER BY id").fetchall()
         rule = conn.execute("SELECT last_run_at FROM workflow_rules WHERE id = 1").fetchone()[0]
-        rows = {r[0]: r[1:] for r in conn.execute(
-            "SELECT id, started_at, ended_at, completed_at, version FROM tasks")}
+        rows = {
+            r[0]: r[1:]
+            for r in conn.execute("SELECT id, started_at, ended_at, completed_at, version FROM tasks")
+        }
         marks = conn.execute(
-            "SELECT entity_id, patch, version_after FROM change_log WHERE device_id = ?",
-            (MARKER5,)).fetchall()
+            "SELECT entity_id, patch, version_after FROM change_log WHERE device_id = ?", (MARKER5,)
+        ).fetchall()
 
-    assert logs == [(1, "2026-11-27 10:00:00", "2026-11-27 11:30:00"),
-                    (2, "2026-11-27 12:00:00", None)], f"旧表清洗不对：{logs}"
+    assert logs == [(1, "2026-11-27 10:00:00", "2026-11-27 11:30:00"), (2, "2026-11-27 12:00:00", None)], (
+        f"旧表清洗不对：{logs}"
+    )
     assert rule == "2026-11-27 11:30:05"
     assert rows[t1] == ("2026-11-27 10:00:00", "2026-11-27 11:30:00", "2026-11-27 11:30:00", 2)
     assert rows[t2] == ("2026-11-27 12:00:00", None, None, 2)
@@ -314,11 +312,10 @@ def test_0005_rerun_is_idempotent(alembic_cfg, db_file):
 
     with sqlite3.connect(db_file) as conn:
         row = conn.execute(
-            "SELECT started_at, ended_at, completed_at, version FROM tasks WHERE id = ?",
-            (t1,)).fetchone()
+            "SELECT started_at, ended_at, completed_at, version FROM tasks WHERE id = ?", (t1,)
+        ).fetchone()
         log = conn.execute("SELECT start_time, end_time FROM log_entries WHERE id = 1").fetchone()
-        n = conn.execute(
-            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER5,)).fetchone()[0]
+        n = conn.execute("SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER5,)).fetchone()[0]
     assert row == ("2026-11-27 10:00:00", "2026-11-27 11:30:00", "2026-11-27 11:30:00", 2), (
         f"重跑把值或版本又动了一遍：{row}"
     )
@@ -342,16 +339,14 @@ def test_0005_downgrade_only_reverts_untouched_rows(alembic_cfg, db_file):
     with sqlite3.connect(db_file) as conn:
         kept = conn.execute("SELECT started_at, version FROM tasks WHERE id = ?", (t1,)).fetchone()
         reverted = conn.execute(
-            "SELECT started_at, ended_at, completed_at, version FROM tasks WHERE id = ?",
-            (t2,)).fetchone()
+            "SELECT started_at, ended_at, completed_at, version FROM tasks WHERE id = ?", (t2,)
+        ).fetchone()
         logs = conn.execute("SELECT id, start_time, end_time FROM log_entries ORDER BY id").fetchall()
         rule = conn.execute("SELECT last_run_at FROM workflow_rules WHERE id = 1").fetchone()[0]
-        n = conn.execute(
-            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER5,)).fetchone()[0]
+        n = conn.execute("SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER5,)).fetchone()[0]
     assert kept == ("2026-12-02 05:00:00", 2), f"后续写入被回滚抹掉了：{kept}"
     assert reverted == ("2026-11-27 20:00:00", None, None, 1), f"未动过的行没还原：{reverted}"
-    assert logs == [(1, "2026-11-27 18:00:00", "2026-11-27 19:30:00"),
-                    (2, "2026-11-27 20:00:00", None)]
+    assert logs == [(1, "2026-11-27 18:00:00", "2026-11-27 19:30:00"), (2, "2026-11-27 20:00:00", None)]
     assert rule == "2026-11-27 19:30:05"
     assert n == 0, "清洗记的变更流没删干净"
     tables = _tables(db_file)
@@ -363,8 +358,7 @@ def test_0005_on_empty_db_is_noop(alembic_cfg, db_file):
     command.upgrade(alembic_cfg, HEAD)
     with sqlite3.connect(db_file) as conn:
         audited = conn.execute(f"SELECT COUNT(*) FROM {AUDIT5_TASK}").fetchone()[0]
-        n = conn.execute(
-            "SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER5,)).fetchone()[0]
+        n = conn.execute("SELECT COUNT(*) FROM change_log WHERE device_id = ?", (MARKER5,)).fetchone()[0]
     assert audited == 0
     assert n == 0
     assert AUDIT5_LOG not in _tables(db_file), "空库不该建旧表审计表"
@@ -374,8 +368,17 @@ def test_0005_on_empty_db_is_noop(alembic_cfg, db_file):
 
 BEFORE_0006 = "0005_timer_utc_cleansing"
 LOGIN_COLUMNS = {"must_change_password", "failed_count", "locked_until"}
-TOKEN_COLUMNS = {"id", "user_id", "token_hash", "issued_at", "expires_at",
-                 "revoked_at", "device_name", "created_at", "updated_at"}
+TOKEN_COLUMNS = {
+    "id",
+    "user_id",
+    "token_hash",
+    "issued_at",
+    "expires_at",
+    "revoked_at",
+    "device_name",
+    "created_at",
+    "updated_at",
+}
 
 
 def test_0006_adds_refresh_tokens_and_login_columns(alembic_cfg, db_file):
@@ -393,8 +396,8 @@ def test_0006_adds_refresh_tokens_and_login_columns(alembic_cfg, db_file):
     with sqlite3.connect(db_file) as conn:
         user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
         defaults = conn.execute(
-            "SELECT must_change_password, failed_count, locked_until"
-            " FROM users WHERE username = 'u1'").fetchone()
+            "SELECT must_change_password, failed_count, locked_until FROM users WHERE username = 'u1'"
+        ).fetchone()
         token_cols = {r[1] for r in conn.execute("PRAGMA table_info(refresh_tokens)")}
         indexes = _indexes(db_file, "refresh_tokens")
         inserted = conn.execute(

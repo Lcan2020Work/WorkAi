@@ -17,6 +17,7 @@
 （与 TD-11 同类的进程态问题）。后果仅是「今天少建一次」，重启或点一次「立即生成」即补上，
 因此刻意不加缓存失效机制。测试要复跑必须调 `reset_state()`。
 """
+
 import asyncio
 import logging
 from typing import Optional

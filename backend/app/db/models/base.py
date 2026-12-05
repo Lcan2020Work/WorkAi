@@ -5,6 +5,7 @@
 - 业务日期（work_date / due_date / day）存本地日历日 Date，不做时区换算；
 - patch 语义：字段出现即写入，值为 None 表示「显式清空」（修复技术债 D8）。
 """
+
 import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -70,9 +71,7 @@ class TimestampMixin:
 
 
 class OwnerMixin:
-    owner_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), index=True
-    )
+    owner_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
 
 
 class SoftDeleteMixin:
@@ -80,9 +79,7 @@ class SoftDeleteMixin:
 
 
 class VersionMixin:
-    version: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1, server_default=text("1")
-    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default=text("1"))
 
 
 class ExtMixin:

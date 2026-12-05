@@ -21,12 +21,7 @@ import type { CachedTask } from '@/stores/entityCache'
 import { SYNC_OPEN_EVENT } from '@/utils/fx'
 import { todayStr } from '@/utils/date'
 import { fadeEnter, fadeLeave } from '@/utils/motion'
-import {
-  hasAnyFlag,
-  OUTCOME_KIND_LIST,
-  OUTCOME_LABELS,
-  TASK_STATUS_META,
-} from '@/utils/taskMeta'
+import { hasAnyFlag, OUTCOME_KIND_LIST, OUTCOME_LABELS, TASK_STATUS_META } from '@/utils/taskMeta'
 
 /**
  * 工作成果页（M1 B1）：把首屏成果卡的「标记一条今天的工作成果」从断头路变成真入口。
@@ -158,7 +153,10 @@ async function toggle(row: CachedTask, kind: OutcomeKind) {
     const merged = { ...(row.outcome_flags ?? {}), [kind]: !isOn(row, kind) }
     await cache.updateLocal(row.key, { outcome_flags: merged })
     await offline.mergeIntoCreateOp(row.ref_uuid!, { outcome_flags: merged })
-    toast.push(!isOn(row, kind) ? `已标记「${OUTCOME_LABELS[kind]}」` : `已取消「${OUTCOME_LABELS[kind]}」`, 'info')
+    toast.push(
+      !isOn(row, kind) ? `已标记「${OUTCOME_LABELS[kind]}」` : `已取消「${OUTCOME_LABELS[kind]}」`,
+      'info',
+    )
     return
   }
   const next = !isOn(row, kind)
@@ -173,7 +171,10 @@ async function toggle(row: CachedTask, kind: OutcomeKind) {
     )
     if (updated) {
       await cache.applyTask(updated)
-      toast.push(next ? `已标记「${OUTCOME_LABELS[kind]}」` : `已取消「${OUTCOME_LABELS[kind]}」`, 'info')
+      toast.push(
+        next ? `已标记「${OUTCOME_LABELS[kind]}」` : `已取消「${OUTCOME_LABELS[kind]}」`,
+        'info',
+      )
       void ov.refresh()
     }
   } catch (err) {
@@ -232,7 +233,13 @@ async function toggle(row: CachedTask, kind: OutcomeKind) {
       </div>
       <div v-else-if="!visibleRows.length" class="empty-state">
         <p class="m-0">
-          {{ scope === 'all' ? '这一天还没有任务' : scope === 'flagged' ? '还没有已打标的成果' : '没有未打标的任务' }}
+          {{
+            scope === 'all'
+              ? '这一天还没有任务'
+              : scope === 'flagged'
+                ? '还没有已打标的成果'
+                : '没有未打标的任务'
+          }}
         </p>
       </div>
 
@@ -246,9 +253,17 @@ async function toggle(row: CachedTask, kind: OutcomeKind) {
           >
             <div class="outcome-main">
               <span
-                :class="['status-badge', `tone-${(TASK_STATUS_META[row.status as keyof typeof TASK_STATUS_META] ?? TASK_STATUS_META.todo).tone}`]"
+                :class="[
+                  'status-badge',
+                  `tone-${(TASK_STATUS_META[row.status as keyof typeof TASK_STATUS_META] ?? TASK_STATUS_META.todo).tone}`,
+                ]"
               >
-                {{ (TASK_STATUS_META[row.status as keyof typeof TASK_STATUS_META] ?? TASK_STATUS_META.todo).label }}
+                {{
+                  (
+                    TASK_STATUS_META[row.status as keyof typeof TASK_STATUS_META] ??
+                    TASK_STATUS_META.todo
+                  ).label
+                }}
               </span>
               <span class="outcome-title">{{ row.title }}</span>
               <span v-if="row.project" class="chip due-chip">{{ row.project }}</span>

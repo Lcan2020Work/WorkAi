@@ -40,7 +40,8 @@ useReveal(pageEl)
 
       <p class="placeholder-note">
         该模块尚未实现，已登记在 <code>docs/20-PLANNING/FEATURE-MATRIX.md</code> 与
-        <code>docs/20-PLANNING/MILESTONES.md</code>，按里程碑推进——不做「菜单里有、点了白屏」的功能。
+        <code>docs/20-PLANNING/MILESTONES.md</code
+        >，按里程碑推进——不做「菜单里有、点了白屏」的功能。
       </p>
 
       <ul v-if="planned.length" class="planned-list">

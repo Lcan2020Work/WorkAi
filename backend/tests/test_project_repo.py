@@ -12,6 +12,7 @@
 导致项目进度环系统性虚低——[工作中心.md §四.4](../../docs/30-PRODUCT/工作中心.md)
 要求「1 条 done + 1 条 note → `progress == 1.0`」而不是 `0.5`。
 """
+
 import sqlite3
 from datetime import date
 
@@ -43,8 +44,7 @@ def _seed_duplicate_projects(path, owner_id, name=DUP_NAME):
                 (name, owner_id),
             )
         conn.commit()
-        return [r[0] for r in conn.execute(
-            "SELECT id FROM projects WHERE name = ? ORDER BY id", (name,))]
+        return [r[0] for r in conn.execute("SELECT id FROM projects WHERE name = ? ORDER BY id", (name,))]
 
 
 def _count_projects(path, name):
@@ -151,10 +151,17 @@ def _seed_tasks(session, owner_id, project_name, specs):
     repo = TaskRepository(session)
     ids = {}
     for title, status, work_date, due_date, spent in specs:
-        task = repo.create(owner_id, {
-            "title": title, "status": status, "work_date": work_date,
-            "due_date": due_date, "spent_min": spent, "project_id": project.id,
-        })
+        task = repo.create(
+            owner_id,
+            {
+                "title": title,
+                "status": status,
+                "work_date": work_date,
+                "due_date": due_date,
+                "spent_min": spent,
+                "project_id": project.id,
+            },
+        )
         ids[title] = task.id
     return project.id, ids
 
@@ -166,21 +173,37 @@ def _seed_stats_fixture(session, owner_id):
     overdue 2、spent_min 155（含 note 20 + archived 15，不含跨项目 5 与墓碑 7）。
     旧实现下 total 会是 6、progress 会是 1/6。
     """
-    project_id, ids = _seed_tasks(session, owner_id, PROJ, [
-        ("交付方案", "done", date(2026, 11, 27), None, 90),
-        ("在做的", "doing", date(2026, 12, 1), None, 30),      # due 空 → 按 work_date 判逾期
-        ("卡在接口", "blocked", TODAY, None, 0),
-        ("早该交付", "todo", TODAY, OVERDUE_DAY, 0),           # due 已过 → 逾期
-        ("随手记一笔", "note", date(2026, 11, 20), None, 20),
-        ("归档的旧事", "archived", date(2026, 11, 20), None, 15),
-    ])
-    _seed_tasks(session, owner_id, PROJ + "·对照", [
-        ("别的项目", "todo", date(2026, 11, 20), None, 5),
-    ])
-    dead = TaskRepository(session).create(owner_id, {
-        "title": "删掉的", "status": "todo", "work_date": date(2026, 11, 20),
-        "spent_min": 7, "project_id": project_id,
-    })
+    project_id, ids = _seed_tasks(
+        session,
+        owner_id,
+        PROJ,
+        [
+            ("交付方案", "done", date(2026, 11, 27), None, 90),
+            ("在做的", "doing", date(2026, 12, 1), None, 30),  # due 空 → 按 work_date 判逾期
+            ("卡在接口", "blocked", TODAY, None, 0),
+            ("早该交付", "todo", TODAY, OVERDUE_DAY, 0),  # due 已过 → 逾期
+            ("随手记一笔", "note", date(2026, 11, 20), None, 20),
+            ("归档的旧事", "archived", date(2026, 11, 20), None, 15),
+        ],
+    )
+    _seed_tasks(
+        session,
+        owner_id,
+        PROJ + "·对照",
+        [
+            ("别的项目", "todo", date(2026, 11, 20), None, 5),
+        ],
+    )
+    dead = TaskRepository(session).create(
+        owner_id,
+        {
+            "title": "删掉的",
+            "status": "todo",
+            "work_date": date(2026, 11, 20),
+            "spent_min": 7,
+            "project_id": project_id,
+        },
+    )
     TaskRepository(session).soft_delete(dead)
     ids["_deleted"] = dead.id
     return project_id, ids
@@ -189,8 +212,7 @@ def _seed_stats_fixture(session, owner_id):
 def _sql_count(session, project_id, where_sql):
     """独立手写一遍 SQL 作对照组（不用仓储的代码，避免自证）。"""
     return session.execute(
-        text("SELECT COUNT(*) FROM tasks WHERE deleted_at IS NULL"
-             " AND project_id = :pid AND " + where_sql),
+        text("SELECT COUNT(*) FROM tasks WHERE deleted_at IS NULL AND project_id = :pid AND " + where_sql),
         {"pid": project_id},
     ).scalar_one()
 
@@ -199,10 +221,15 @@ def _sql_count(session, project_id, where_sql):
 def test_progress_ignores_note_and_archived(db, owner_id, extra_status):
     """文档钉死的验收口径：1 条 done + 1 条非进度行 → 进度就是 100%，不是 50%。"""
     with session_scope() as s:
-        pid, _ = _seed_tasks(s, owner_id, f"单完成项目-{extra_status}", [
-            ("唯一完成的", "done", TODAY, None, 45),
-            ("非进度行", extra_status, TODAY, None, 30),
-        ])
+        pid, _ = _seed_tasks(
+            s,
+            owner_id,
+            f"单完成项目-{extra_status}",
+            [
+                ("唯一完成的", "done", TODAY, None, 45),
+                ("非进度行", extra_status, TODAY, None, 30),
+            ],
+        )
         stats = ProjectRepository(s).stats(pid, owner_id)
     assert stats["total"] == 1, f"{extra_status} 进了分母：{stats}"
     assert stats["progress"] == 1.0, f"{extra_status} 把进度稀释成 {stats['progress']}"
@@ -269,11 +296,14 @@ def test_empty_project_progress_is_none_not_zero(db, owner_id):
     assert stats["spent_min"] == 0
 
 
-@pytest.mark.parametrize("today,expected", [
-    (TODAY, 2),                       # doing（按 work_date）+ todo（按 due_date）
-    (date(2026, 12, 1), 1),           # doing 当天不算逾期，只剩 due 已过的 todo
-    (date(2026, 11, 25), 0),          # 比所有日期都早 → 无逾期
-])
+@pytest.mark.parametrize(
+    "today,expected",
+    [
+        (TODAY, 2),  # doing（按 work_date）+ todo（按 due_date）
+        (date(2026, 12, 1), 1),  # doing 当天不算逾期，只剩 due 已过的 todo
+        (date(2026, 11, 25), 0),  # 比所有日期都早 → 无逾期
+    ],
+)
 def test_overdue_count(db, owner_id, today, expected):
     """逾期 = OPEN 且 `COALESCE(due_date, work_date) < today`，done/note 过期也不算。"""
     with session_scope() as s:

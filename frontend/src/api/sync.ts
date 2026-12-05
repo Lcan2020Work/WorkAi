@@ -62,8 +62,15 @@ export function fetchConflictDetail(id: number): Promise<ConflictDetail> {
  * B6 / TD-15：冲突销账（写服务端 sync_conflicts.resolved_at）。
  * 调用红线：必须先 push applied 再 resolve——反过来是假销账（实体未落定）。
  */
-export function resolveConflict(id: number, resolution: ConflictResolution): Promise<ConflictDetail> {
+export function resolveConflict(
+  id: number,
+  resolution: ConflictResolution,
+): Promise<ConflictDetail> {
   return client
-    .post<Envelope<ConflictDetail>>(`/sync/conflicts/${id}/resolve`, { resolution }, { __noQueue: true })
+    .post<Envelope<ConflictDetail>>(
+      `/sync/conflicts/${id}/resolve`,
+      { resolution },
+      { __noQueue: true },
+    )
     .then((r) => r.data.data)
 }

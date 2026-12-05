@@ -152,7 +152,12 @@ function onSubmit() {
           <div class="grid gap-4 sm:grid-cols-2">
             <div>
               <label class="field-label" for="log-tags">标签（逗号分隔）</label>
-              <input id="log-tags" v-model="tagsText" class="field-input" placeholder="backend, 联调" />
+              <input
+                id="log-tags"
+                v-model="tagsText"
+                class="field-input"
+                placeholder="backend, 联调"
+              />
             </div>
             <div>
               <label class="field-label" for="log-link">关联链接</label>
@@ -162,7 +167,12 @@ function onSubmit() {
 
           <div v-if="!compact">
             <label class="field-label" for="log-detail">详细描述 / 备注</label>
-            <textarea id="log-detail" v-model="detail" class="field-input" placeholder="可选"></textarea>
+            <textarea
+              id="log-detail"
+              v-model="detail"
+              class="field-input"
+              placeholder="可选"
+            ></textarea>
           </div>
         </div>
       </div>

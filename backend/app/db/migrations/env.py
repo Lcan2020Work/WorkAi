@@ -4,6 +4,7 @@ URL 来自 app.core.config（避免密钥写进 alembic.ini）；
 SQLite 自动启用 batch 模式（改列需要）；
 include_object 护栏：库里有、模型没有的旧表**绝不生成 DROP**（过渡期共存）。
 """
+
 from logging.config import fileConfig
 
 from alembic import context

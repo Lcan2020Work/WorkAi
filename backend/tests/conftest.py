@@ -20,6 +20,7 @@
   - `app.services.template_runner._last_materialized`（TD-28 的当日桩，不清会让下一个
     用例的启动钩子直接跳过物化，看着像「功能坏了」其实是测试脏了）
 """
+
 import atexit
 import os
 import shutil
@@ -49,7 +50,7 @@ def _reset_process_state() -> None:
     engine_mod._engine = None
     engine_mod._session_factory = None
     if stale_engine is not None:
-        stale_engine.dispose()          # 不 dispose 会留着旧文件的连接（Windows 上文件删不掉）
+        stale_engine.dispose()  # 不 dispose 会留着旧文件的连接（Windows 上文件删不掉）
     config_mod.get_settings.cache_clear()
     deps_mod.clear_current_user()  # M4a：身份上下文；TD-11 后不再有 lru_cache 可清
     template_runner.reset_state()

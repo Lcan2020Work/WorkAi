@@ -5,6 +5,7 @@
   - 客户端可以安全重发整批（client_op_id 幂等），因此断网/崩溃后不需要「猜」哪些已生效；
   - pull 以 change_log.id 为游标，单调不回退。
 """
+
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query

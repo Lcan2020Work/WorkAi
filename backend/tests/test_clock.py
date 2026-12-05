@@ -6,6 +6,7 @@
    （Asia/Shanghai 无 DST，两种写法等价，但口径必须按前者实现）；
 3. 时区解析失败必须炸出可行动的报错，绝不静默回退 UTC。
 """
+
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -21,9 +22,11 @@ UTC_MOMENT = datetime(2026, 12, 1, 23, 30)
 def set_tz(monkeypatch):
     """改 LOCAL_TIMEZONE 并让 Settings 缓存失效；teardown 再清一次，
     否则改过的时区会漏给下一个用例（get_settings 是 lru_cache）。"""
+
     def _set(name: str):
         monkeypatch.setenv("LOCAL_TIMEZONE", name)
         get_settings.cache_clear()
+
     yield _set
     get_settings.cache_clear()
 
@@ -75,10 +78,13 @@ def test_unknown_timezone_raises_actionable_error(set_tz):
         to_local_date(UTC_MOMENT)
 
 
-@pytest.mark.parametrize("day, expected", [
-    (date(2026, 12, 2), date(2026, 11, 30)),  # 周三 → 本周一
-    (date(2026, 11, 30), date(2026, 11, 30)),  # 周一 → 自身
-    (date(2026, 12, 6), date(2026, 11, 30)),  # 周日 → 上周一（周日属上周末尾）
-])
+@pytest.mark.parametrize(
+    "day, expected",
+    [
+        (date(2026, 12, 2), date(2026, 11, 30)),  # 周三 → 本周一
+        (date(2026, 11, 30), date(2026, 11, 30)),  # 周一 → 自身
+        (date(2026, 12, 6), date(2026, 11, 30)),  # 周日 → 上周一（周日属上周末尾）
+    ],
+)
 def test_week_start_is_monday(day, expected):
     assert week_start(day) == expected

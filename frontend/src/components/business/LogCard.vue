@@ -123,11 +123,7 @@ function submitSub() {
     </div>
 
     <div v-if="showActions" class="flex shrink-0 gap-2 log-actions">
-      <button
-        class="btn-glow btn-ghost btn-sm"
-        type="button"
-        @click="emit('timer', log)"
-      >
+      <button class="btn-glow btn-ghost btn-sm" type="button" @click="emit('timer', log)">
         {{ running ? '停止计时' : '开始计时' }}
       </button>
       <button class="btn-glow btn-ghost btn-sm" type="button" @click="emit('edit', log)">

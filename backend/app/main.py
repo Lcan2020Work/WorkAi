@@ -1,4 +1,5 @@
 """WorkAi 后端服务入口。"""
+
 import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress

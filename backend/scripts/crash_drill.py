@@ -22,6 +22,7 @@ finally、不给 SQLite 任何 checkpoint 的机会，语义等同 POSIX 的 SIG
     python scripts/crash_drill.py                  # 默认写到 ~120 条时杀
     python scripts/crash_drill.py --rows 400 --keep
 """
+
 import argparse
 import os
 import shutil
@@ -58,10 +59,20 @@ def spawn_writer(db: Path, ops: int) -> subprocess.Popen:
     env = dict(os.environ, DATABASE_PATH=str(db))
     env.pop("DATABASE_URL", None)
     return subprocess.Popen(
-        [sys.executable, str(BACKEND / "scripts" / "load_replay.py"),
-         "--ops", str(ops), "--batch", "20", "--db", str(db)],
-        cwd=BACKEND, env=env,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        [
+            sys.executable,
+            str(BACKEND / "scripts" / "load_replay.py"),
+            "--ops",
+            str(ops),
+            "--batch",
+            "20",
+            "--db",
+            str(db),
+        ],
+        cwd=BACKEND,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
 
 
@@ -86,28 +97,37 @@ def file_layer(db: Path) -> tuple[bool, dict]:
         total, min_id, max_id = int(rows[0]), int(rows[1] or 0), int(rows[2] or 0)
         tasks = int(conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0])
         # 变更流里指向不存在任务的条目（客户端回放会凭空造幽灵）
-        orphans = int(conn.execute(
-            "SELECT COUNT(*) FROM change_log cl WHERE cl.entity_type = 'task' "
-            "AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = CAST(cl.entity_id AS INTEGER))"
-        ).fetchone()[0])
+        orphans = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM change_log cl WHERE cl.entity_type = 'task' "
+                "AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = CAST(cl.entity_id AS INTEGER))"
+            ).fetchone()[0]
+        )
         # 业务行版本与流里最后一条对不上 = 落了一半（最危险的那类）
-        drift = int(conn.execute(
-            "SELECT COUNT(*) FROM tasks t JOIN ("
-            "  SELECT CAST(entity_id AS INTEGER) AS tid, MAX(version_after) AS v"
-            "  FROM change_log WHERE entity_type = 'task' AND version_after IS NOT NULL"
-            "  GROUP BY tid) c ON c.tid = t.id WHERE t.version <> c.v"
-        ).fetchone()[0])
+        drift = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM tasks t JOIN ("
+                "  SELECT CAST(entity_id AS INTEGER) AS tid, MAX(version_after) AS v"
+                "  FROM change_log WHERE entity_type = 'task' AND version_after IS NOT NULL"
+                "  GROUP BY tid) c ON c.tid = t.id WHERE t.version <> c.v"
+            ).fetchone()[0]
+        )
     finally:
         conn.close()
 
     facts = {
-        "quick_check": quick, "integrity_check": integrity, "journal_mode": journal,
-        "changes": total, "min_id": min_id, "max_id": max_id,
-        "holes": max_id - total - (min_id - 1), "tasks": tasks,
-        "orphans": orphans, "version_drift": drift,
+        "quick_check": quick,
+        "integrity_check": integrity,
+        "journal_mode": journal,
+        "changes": total,
+        "min_id": min_id,
+        "max_id": max_id,
+        "holes": max_id - total - (min_id - 1),
+        "tasks": tasks,
+        "orphans": orphans,
+        "version_drift": drift,
     }
-    ok = (quick == "ok" and integrity == "ok" and min_id == 1
-          and orphans == 0 and drift == 0 and total > 0)
+    ok = quick == "ok" and integrity == "ok" and min_id == 1 and orphans == 0 and drift == 0 and total > 0
     return ok, facts
 
 
@@ -137,8 +157,7 @@ def protocol_layer(db: Path, db_total: int, db_max: int) -> tuple[bool, dict]:
     with ExitStack() as stack:
         client = stack.enter_context(TestClient(app))
         while True:
-            data = client.get("/api/v1/sync/changes",
-                              params={"since": cursor, "limit": 500}).json()["data"]
+            data = client.get("/api/v1/sync/changes", params={"since": cursor, "limit": 500}).json()["data"]
             delivered += len(data["changes"])
             pages += 1
             cursor = int(data["next_cursor"])
@@ -154,8 +173,14 @@ def protocol_layer(db: Path, db_total: int, db_max: int) -> tuple[bool, dict]:
         engine_mod._engine = None
         engine_mod._session_factory = None
 
-    facts = {"delivered": delivered, "cursor": cursor, "pages": pages,
-             "db_total": db_total, "db_max": db_max, "hang": hang}
+    facts = {
+        "delivered": delivered,
+        "cursor": cursor,
+        "pages": pages,
+        "db_total": db_total,
+        "db_max": db_max,
+        "hang": hang,
+    }
     return (not hang) and delivered == db_total and cursor == db_max, facts
 
 
@@ -196,26 +221,34 @@ def main() -> int:
     code, kill_cost = kill_and_wait(proc)
     wal = db.with_suffix(db.suffix + "-wal")
     wal_size = wal.stat().st_size if wal.exists() else 0
-    print(f"写入 {seen} 条后强杀：pid={proc.pid} exit={code} 收尾 {kill_cost * 1000:.0f}ms"
-          f"；-wal 残留 {wal_size:,}B（非 0 说明真有未 checkpoint 的数据在门外）")
+    print(
+        f"写入 {seen} 条后强杀：pid={proc.pid} exit={code} 收尾 {kill_cost * 1000:.0f}ms"
+        f"；-wal 残留 {wal_size:,}B（非 0 说明真有未 checkpoint 的数据在门外）"
+    )
 
     file_ok, facts = file_layer(db)
     print("\n文件层：")
     for key in ("quick_check", "integrity_check", "journal_mode"):
         print(f"  {key:16}= {facts[key]}")
-    print(f"  {'change_log':16}= {facts['changes']} 条，游标 {facts['min_id']}..{facts['max_id']}"
-          f"，空洞 {facts['holes']} 个")
+    print(
+        f"  {'change_log':16}= {facts['changes']} 条，游标 {facts['min_id']}..{facts['max_id']}"
+        f"，空洞 {facts['holes']} 个"
+    )
     print(f"  {'tasks':16}= {facts['tasks']}")
     print(f"  {'幽灵变更':14}= {facts['orphans']}")
     print(f"  {'版本错位':14}= {facts['version_drift']}")
     if facts["holes"]:
-        print("  说明：空洞来自被杀掉的未完成事务，SQLite 已回滚掉它；pull 语义是 id > since，"
-              "客户端不会因此漏掉任何**已提交**的变更。")
+        print(
+            "  说明：空洞来自被杀掉的未完成事务，SQLite 已回滚掉它；pull 语义是 id > since，"
+            "客户端不会因此漏掉任何**已提交**的变更。"
+        )
 
     proto_ok, proto = protocol_layer(db, facts["changes"], facts["max_id"])
     print("\n协议层（新进程从 0 拉干变更流）：")
-    print(f"  拉到 {proto['delivered']} 条 / 库里 {proto['db_total']} 条，"
-          f"{proto['pages']} 页，末游标 {proto['cursor']} vs MAX(id) {proto['db_max']}")
+    print(
+        f"  拉到 {proto['delivered']} 条 / 库里 {proto['db_total']} 条，"
+        f"{proto['pages']} 页，末游标 {proto['cursor']} vs MAX(id) {proto['db_max']}"
+    )
     if proto["hang"]:
         print("  拉流过程中游标不推进，已强制跳出——这本身就是红灯。")
 
@@ -225,8 +258,7 @@ def main() -> int:
         shutil.rmtree(tmp, ignore_errors=True)
 
     if not file_ok or not proto_ok:
-        print(f"\n结论：不通过（文件层 {'OK' if file_ok else 'BAD'} / "
-              f"协议层 {'OK' if proto_ok else 'BAD'}）")
+        print(f"\n结论：不通过（文件层 {'OK' if file_ok else 'BAD'} / 协议层 {'OK' if proto_ok else 'BAD'}）")
         print("提示：不通过时加 --keep 保留现场再验尸。")
         return 1
     print("\n结论：达标（M0 红线 4 可销）")

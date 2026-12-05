@@ -8,6 +8,7 @@
 这条同时是 [工作中心.md §八.2](../../docs/30-PRODUCT/工作中心.md) 一致性验收的前置：
 卡片数字必须等于 `GET /tasks` 同谓词的 count，而 count 就来自这里的 `total`。
 """
+
 from datetime import date
 
 import pytest
@@ -43,10 +44,17 @@ def _seed(session, owner_id):
     ]
     ids = {}
     for title, status, work_date, priority, is_key, project_id in specs:
-        task = repo.create(owner_id, {
-            "title": title, "status": status, "work_date": work_date,
-            "priority": priority, "is_key": is_key, "project_id": project_id,
-        })
+        task = repo.create(
+            owner_id,
+            {
+                "title": title,
+                "status": status,
+                "work_date": work_date,
+                "priority": priority,
+                "is_key": is_key,
+                "project_id": project_id,
+            },
+        )
         ids[title] = task.id
 
     dead = repo.create(owner_id, {"title": "删掉的", "status": "todo", "work_date": DAY_LATE})
@@ -76,8 +84,9 @@ CASES = [
     pytest.param({"work_date_from": DAY_MID}, 4, id="work_date_from 含边界"),
     pytest.param({"work_date_to": DAY_EARLY}, 2, id="work_date_to 含边界"),
     pytest.param({"work_date_from": DAY_MID, "work_date_to": DAY_LATE}, 4, id="区间两端"),
-    pytest.param({"work_date_from": DAY_OLDEST, "work_date_to": DAY_LATE, "open": True}, 3,
-                 id="区间+open 复合"),
+    pytest.param(
+        {"work_date_from": DAY_OLDEST, "work_date_to": DAY_LATE, "open": True}, 3, id="区间+open 复合"
+    ),
     pytest.param({"keyword": "周报"}, 1, id="keyword 命中标题"),
     pytest.param({"keyword": "回传"}, 1, id="keyword 命中描述外的标题"),
     pytest.param({"only_key": True}, 1, id="only_key"),
@@ -180,9 +189,15 @@ def test_api_meta_total_matches_items_when_filtered(client, db, owner_id):
     seen, cursor = [], body["meta"].get("next_cursor")
     seen += [item["id"] for item in body["data"]]
     while cursor:
-        page = client.get(TASKS, params={
-            "open": "true", "work_date_to": "2026-12-02", "size": 1, "cursor": cursor,
-        }).json()
+        page = client.get(
+            TASKS,
+            params={
+                "open": "true",
+                "work_date_to": "2026-12-02",
+                "size": 1,
+                "cursor": cursor,
+            },
+        ).json()
         seen += [item["id"] for item in page["data"]]
         assert page["meta"]["total"] == 3, "翻页后 total 变了"
         cursor = page["meta"].get("next_cursor")

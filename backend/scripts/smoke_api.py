@@ -8,6 +8,7 @@
 默认测完清理冒烟数据（含 change_log，避免把测试垃圾同步到其它设备）；
 清理挂在 atexit 上，中途报错也不会把垃圾留在真实库里。
 """
+
 import argparse
 import atexit
 import json
@@ -114,27 +115,44 @@ def main() -> int:
     st, listing = call("GET", f"{api}/tasks?size=1")
     meta = listing.get("meta") or {}
     rows1 = listing.get("data") or []
-    check("GET /tasks 分页元信息", st == 200 and len(rows1) == 1 and meta.get("next_cursor"), f"{st} total={meta.get('total')}")
+    check(
+        "GET /tasks 分页元信息",
+        st == 200 and len(rows1) == 1 and meta.get("next_cursor"),
+        f"{st} total={meta.get('total')}",
+    )
     if meta.get("next_cursor"):
         st, page2 = call("GET", f"{api}/tasks?size=1&cursor={meta['next_cursor']}")
         ids = {i["id"] for i in rows1} | {i["id"] for i in (page2.get("data") or [])}
         check("游标翻页不重复", st == 200 and len(ids) == 2, f"{st}")
     st, filtered = call("GET", f"{api}/tasks?only_key=true&status=todo")
-    check("only_key + status 过滤", st == 200 and any(i["id"] == task_id for i in (filtered.get("data") or [])))
+    check(
+        "only_key + status 过滤", st == 200 and any(i["id"] == task_id for i in (filtered.get("data") or []))
+    )
 
     print("\n== 4. PATCH：乐观锁 + 显式 null ==")
     st, upd = call("PATCH", f"{api}/tasks/{task_id}", {"due_date": "2026-12-31", "status": "doing"}, dev)
     upd_data = upd.get("data") or {}
     check("PATCH 正常更新 version→2", st == 200 and upd_data.get("version") == 2, f"{st}")
-    check("状态流转到 doing 且完成时间未误填", upd_data.get("status") == "doing" and not upd_data.get("completed_at"))
+    check(
+        "状态流转到 doing 且完成时间未误填",
+        upd_data.get("status") == "doing" and not upd_data.get("completed_at"),
+    )
 
     st, conflict = call("PATCH", f"{api}/tasks/{task_id}", {"base_version": 1, "priority": "low"}, dev)
     check("base_version 过期 → 409", st == 409, f"{st}")
-    check("409 带结构化 error.code", (conflict.get("error") or {}).get("code") == "TASK_VERSION_CONFLICT", json.dumps(conflict.get("error") or {}, ensure_ascii=False)[:120])
+    check(
+        "409 带结构化 error.code",
+        (conflict.get("error") or {}).get("code") == "TASK_VERSION_CONFLICT",
+        json.dumps(conflict.get("error") or {}, ensure_ascii=False)[:120],
+    )
     check("409 同时给旧客户端 detail", bool(conflict.get("detail")))
 
     st, cleared = call("PATCH", f"{api}/tasks/{task_id}", {"due_date": None}, dev)
-    check("PATCH 显式 null 清空 due_date", st == 200 and (cleared.get("data") or {}).get("due_date") is None, f"{st}")
+    check(
+        "PATCH 显式 null 清空 due_date",
+        st == 200 and (cleared.get("data") or {}).get("due_date") is None,
+        f"{st}",
+    )
     check("非法枚举被拦", call("PATCH", f"{api}/tasks/{task_id}", {"status": "nope"}, dev)[0] == 422)
 
     print("\n== 5. 专注工时 ==")
@@ -146,7 +164,10 @@ def main() -> int:
     st, _ = call("DELETE", f"{api}/tasks/{task_id}", None, dev)
     check("DELETE 软删", st == 200, f"{st}")
     check("软删后详情 404", call("GET", f"{api}/tasks/{task_id}")[0] == 404)
-    check("软删后默认列表不含", all(i["id"] != task_id for i in (call("GET", f"{api}/tasks")[1].get("data") or [])))
+    check(
+        "软删后默认列表不含",
+        all(i["id"] != task_id for i in (call("GET", f"{api}/tasks")[1].get("data") or [])),
+    )
     st, restored = call("POST", f"{api}/tasks/{task_id}/restore", None, dev)
     check("POST /restore 复活", st == 200 and (restored.get("data") or {}).get("status") == "doing", f"{st}")
 
@@ -155,7 +176,11 @@ def main() -> int:
     data = changes.get("data") or {}
     items = data.get("changes") or []
     next_cursor = data.get("next_cursor")
-    check("GET /sync/changes 有游标", st == 200 and next_cursor is not None and len(items) > 0, f"{st} n={len(items)} cursor={next_cursor}")
+    check(
+        "GET /sync/changes 有游标",
+        st == 200 and next_cursor is not None and len(items) > 0,
+        f"{st} n={len(items)} cursor={next_cursor}",
+    )
     ops = {c["op"] for c in items}
     check("变更流覆盖 create/update", {"create", "update"} <= ops, str(sorted(ops)))
     st, inc = call("GET", f"{api}/sync/changes?since={next_cursor}")
@@ -178,18 +203,39 @@ def main() -> int:
         "device_id": "smoke-device",
         "ops": [
             # 1) 离线新建：服务端应回发真实 id
-            {"client_op_id": op_create_good, "entity": "task", "op": "create",
-             "ref_uuid": push_uuid, "client_uuid": push_uuid,
-             "payload": {"title": "冒烟任务 push-1", "priority": "normal"}},
+            {
+                "client_op_id": op_create_good,
+                "entity": "task",
+                "op": "create",
+                "ref_uuid": push_uuid,
+                "client_uuid": push_uuid,
+                "payload": {"title": "冒烟任务 push-1", "priority": "normal"},
+            },
             # 2) 坏数据：缺标题，只该弄脏这一条，不能连累整批
-            {"client_op_id": op_create_bad, "entity": "task", "op": "create",
-             "payload": {"detail": "故意缺标题"}},
+            {
+                "client_op_id": op_create_bad,
+                "entity": "task",
+                "op": "create",
+                "payload": {"detail": "故意缺标题"},
+            },
             # 3) 陈旧版本：该记冲突，不该丢
-            {"client_op_id": op_update, "entity": "task", "op": "update",
-             "entity_id": task_id, "base_version": 1, "payload": {"priority": "low"}},
+            {
+                "client_op_id": op_update,
+                "entity": "task",
+                "op": "update",
+                "entity_id": task_id,
+                "base_version": 1,
+                "payload": {"priority": "low"},
+            },
             # 4) 离线专注工时：同样走批量通道
-            {"client_op_id": op_focus, "entity": "task", "op": "focus",
-             "entity_id": task_id, "minutes": 15, "kind": "focus"},
+            {
+                "client_op_id": op_focus,
+                "entity": "task",
+                "op": "focus",
+                "entity_id": task_id,
+                "minutes": 15,
+                "kind": "focus",
+            },
         ],
     }
     st, pushed = call("POST", f"{api}/sync/push", batch, dev)
@@ -198,48 +244,95 @@ def main() -> int:
     check("POST /sync/push 整批 200（不整体 4xx）", st == 200, f"{st}")
     check("push 逐条返回结果", len(pres) == 4 and all("status" in r for r in pres), f"n={len(pres)}")
     ok_create = pres[0] if pres else {}
-    check("正常条 applied + 回发 entity_id/version", ok_create.get("status") == "applied"
-          and bool(ok_create.get("entity_id")) and ok_create.get("version") == 1,
-          json.dumps(ok_create, ensure_ascii=False)[:120])
+    check(
+        "正常条 applied + 回发 entity_id/version",
+        ok_create.get("status") == "applied"
+        and bool(ok_create.get("entity_id"))
+        and ok_create.get("version") == 1,
+        json.dumps(ok_create, ensure_ascii=False)[:120],
+    )
     pushed_id = ok_create.get("entity_id")
-    check("坏条 failed 但不回滚好条", (pres[1] if len(pres) > 1 else {}).get("status") == "failed"
-          and (call("GET", f"{api}/tasks/{pushed_id}")[1].get("data") or {}).get("title") == "冒烟任务 push-1",
-          json.dumps((pres[1] if len(pres) > 1 else {}).get("error") or {}, ensure_ascii=False)[:120])
-    check("陈旧版本条记为 conflict（不是 failed）", (pres[2] if len(pres) > 2 else {}).get("status") == "conflict",
-          json.dumps((pres[2] if len(pres) > 2 else {}).get("error") or {}, ensure_ascii=False)[:120])
-    check("离线 focus 走 push 累计工时", (pres[3] if len(pres) > 3 else {}).get("status") == "applied"
-          and (call("GET", f"{api}/tasks/{task_id}")[1].get("data") or {}).get("spent_min") == 40,
-          f"spent={(call('GET', f'{api}/tasks/{task_id}')[1].get('data') or {}).get('spent_min')}")
-    check("push 计数分桶正确", pdata.get("applied") == 2 and pdata.get("failures") == 1
-          and pdata.get("conflicts") == 1, json.dumps({k: pdata.get(k) for k in ("applied", "duplicates", "conflicts", "failures")}))
+    check(
+        "坏条 failed 但不回滚好条",
+        (pres[1] if len(pres) > 1 else {}).get("status") == "failed"
+        and (call("GET", f"{api}/tasks/{pushed_id}")[1].get("data") or {}).get("title") == "冒烟任务 push-1",
+        json.dumps((pres[1] if len(pres) > 1 else {}).get("error") or {}, ensure_ascii=False)[:120],
+    )
+    check(
+        "陈旧版本条记为 conflict（不是 failed）",
+        (pres[2] if len(pres) > 2 else {}).get("status") == "conflict",
+        json.dumps((pres[2] if len(pres) > 2 else {}).get("error") or {}, ensure_ascii=False)[:120],
+    )
+    check(
+        "离线 focus 走 push 累计工时",
+        (pres[3] if len(pres) > 3 else {}).get("status") == "applied"
+        and (call("GET", f"{api}/tasks/{task_id}")[1].get("data") or {}).get("spent_min") == 40,
+        f"spent={(call('GET', f'{api}/tasks/{task_id}')[1].get('data') or {}).get('spent_min')}",
+    )
+    check(
+        "push 计数分桶正确",
+        pdata.get("applied") == 2 and pdata.get("failures") == 1 and pdata.get("conflicts") == 1,
+        json.dumps({k: pdata.get(k) for k in ("applied", "duplicates", "conflicts", "failures")}),
+    )
 
     st, replayed = call("POST", f"{api}/sync/push", batch, dev)
     rdata = replayed.get("data") or {}
     # 重发时：create/focus 已落库→duplicate；坏条仍未生效→再 failed；陈旧条仍冲突→再 conflict（幂等不丢数据）
-    check("整批重发不重复生效（幂等）", st == 200 and (rdata.get("applied") or 0) == 0
-          and (rdata.get("duplicates") or 0) == 2, json.dumps({k: rdata.get(k) for k in ("applied", "duplicates", "conflicts", "failures")}))
+    check(
+        "整批重发不重复生效（幂等）",
+        st == 200 and (rdata.get("applied") or 0) == 0 and (rdata.get("duplicates") or 0) == 2,
+        json.dumps({k: rdata.get(k) for k in ("applied", "duplicates", "conflicts", "failures")}),
+    )
     st, after = call("GET", f"{api}/tasks?q={urllib.parse.quote('冒烟任务 push-1')}")
     dup_rows = [i for i in (after.get("data") or []) if i["title"] == "冒烟任务 push-1"]
     check("重发未产生第二条同名任务", len(dup_rows) == 1, f"n={len(dup_rows)}")
 
-    st, delres = call("POST", f"{api}/sync/push", {"ops": [
-        {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "delete", "entity_id": pushed_id}]}, dev)
+    st, delres = call(
+        "POST",
+        f"{api}/sync/push",
+        {
+            "ops": [
+                {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "delete", "entity_id": pushed_id}
+            ]
+        },
+        dev,
+    )
     d0 = ((delres.get("data") or {}).get("results") or [{}])[0]
-    check("push 删除走软删（墓碑进变更流）", st == 200 and d0.get("status") == "applied", json.dumps(d0, ensure_ascii=False)[:120])
+    check(
+        "push 删除走软删（墓碑进变更流）",
+        st == 200 and d0.get("status") == "applied",
+        json.dumps(d0, ensure_ascii=False)[:120],
+    )
     st, stt = call("GET", f"{api}/sync/state")
     sdata = stt.get("data") or {}
-    check("GET /sync/state 有游标与服务端时间", st == 200 and sdata.get("server_cursor", 0) > 0
-          and bool(sdata.get("server_time")), json.dumps(sdata, ensure_ascii=False)[:140])
-    check("push 冲突计入 open_conflicts", sdata.get("open_conflicts", 0) >= 2, f"open={sdata.get('open_conflicts')}")
+    check(
+        "GET /sync/state 有游标与服务端时间",
+        st == 200 and sdata.get("server_cursor", 0) > 0 and bool(sdata.get("server_time")),
+        json.dumps(sdata, ensure_ascii=False)[:140],
+    )
+    check(
+        "push 冲突计入 open_conflicts",
+        sdata.get("open_conflicts", 0) >= 2,
+        f"open={sdata.get('open_conflicts')}",
+    )
 
     print("\n== 9. 双写桥（旧 /logs 写入必须进变更流） ==")
     bridge_title = f"冒烟桥接-{uuid.uuid4().hex[:6]}"
     st, before = call("GET", f"{api}/sync/state")
     cursor_before = (before.get("data") or {}).get("server_cursor") or 0
-    st, log_row = call("POST", f"{api}/logs", {
-        "title": bridge_title, "type": "doing", "detail": "双写桥冒烟",
-        "project": "冒烟项目", "priority": "important", "tags": ["smoke", "bridge"],
-    }, dev)
+    st, log_row = call(
+        "POST",
+        f"{api}/logs",
+        {
+            "title": bridge_title,
+            "type": "doing",
+            "detail": "双写桥冒烟",
+            "project": "冒烟项目",
+            "priority": "important",
+            "tags": ["smoke", "bridge"],
+        },
+        dev,
+    )
     bridge_log_id = log_row.get("id") if isinstance(log_row, dict) else None
     check("POST /logs 建旧记录", st == 201 and bool(bridge_log_id), f"{st} id={bridge_log_id}")
 
@@ -250,57 +343,84 @@ def main() -> int:
                 "SELECT id, status, spent_min, version, deleted_at FROM tasks WHERE client_uuid = ?",
                 (f"legacy:{bridge_log_id}",),
             ).fetchone()
-            subs = conn.execute(
-                "SELECT title, done FROM task_subtasks WHERE task_id = ? ORDER BY sort_order",
-                (task[0],),
-            ).fetchall() if task else []
-            ops = conn.execute(
-                "SELECT op, patch FROM change_log WHERE entity_type = 'task' AND entity_id = ? ORDER BY id",
-                (str(task[0]),),
-            ).fetchall() if task else []
+            subs = (
+                conn.execute(
+                    "SELECT title, done FROM task_subtasks WHERE task_id = ? ORDER BY sort_order",
+                    (task[0],),
+                ).fetchall()
+                if task
+                else []
+            )
+            ops = (
+                conn.execute(
+                    "SELECT op, patch FROM change_log WHERE entity_type = 'task' AND entity_id = ? ORDER BY id",
+                    (str(task[0]),),
+                ).fetchall()
+                if task
+                else []
+            )
             return task, subs, ops
         finally:
             conn.close()
 
     task, _, ops = bridge_rows()
-    check("旧建单已桥接成 task（client_uuid=legacy:<log_id>）",
-          task is not None and task[1] == "doing" and task[3] == 1, str(task))
+    check(
+        "旧建单已桥接成 task（client_uuid=legacy:<log_id>）",
+        task is not None and task[1] == "doing" and task[3] == 1,
+        str(task),
+    )
     bridge_task_id = task[0] if task else None
-    check("桥接写入进了变更流（对端能增量拉到）",
-          any(o[0] == "create" for o in ops), f"ops={[o[0] for o in ops]}")
+    check(
+        "桥接写入进了变更流（对端能增量拉到）",
+        any(o[0] == "create" for o in ops),
+        f"ops={[o[0] for o in ops]}",
+    )
     st, changes = call("GET", f"{api}/sync/changes?since={cursor_before}&limit=500")
     streamed = {
-        c["op"] for c in ((changes.get("data") or {}).get("changes") or [])
+        c["op"]
+        for c in ((changes.get("data") or {}).get("changes") or [])
         if c["entity_id"] == str(bridge_task_id)
     }
     check("GET /sync/changes 能看到这条旧写入", "create" in streamed, str(sorted(streamed)))
 
     call("PATCH", f"{api}/logs/{bridge_log_id}", {"type": "done"}, dev)
     task, _, _ = bridge_rows()
-    check("旧接口改状态 → task 跟随且 version 递增", task is not None and task[1] == "done" and task[3] >= 2, str(task))
+    check(
+        "旧接口改状态 → task 跟随且 version 递增",
+        task is not None and task[1] == "done" and task[3] >= 2,
+        str(task),
+    )
 
     call("POST", f"{api}/logs/{bridge_log_id}/focus", {"minutes": 20}, dev)
     task, _, _ = bridge_rows()
-    check("旧接口专注 20 分钟 → spent_min 同步", task is not None and task[2] == 20, f"spent={task[2] if task else None}")
+    check(
+        "旧接口专注 20 分钟 → spent_min 同步",
+        task is not None and task[2] == 20,
+        f"spent={task[2] if task else None}",
+    )
 
     st, sub = call("POST", f"{api}/logs/{bridge_log_id}/subtasks", {"title": "桥接子项"}, dev)
     sub_id = sub.get("id") if isinstance(sub, dict) else None
     call("PATCH", f"{api}/logs/subtasks/{sub_id}", {"done": True}, dev)
     _, subs, ops = bridge_rows()
-    check("旧子任务桥接为 task_subtasks 且勾选态同步",
-          len(subs) == 1 and subs[0][1] == 1, str(subs))
+    check("旧子任务桥接为 task_subtasks 且勾选态同步", len(subs) == 1 and subs[0][1] == 1, str(subs))
     check("子任务变更单独进变更流", any("subtasks" in (o[1] or "") for o in ops), f"n_ops={len(ops)}")
 
     version_before = bridge_rows()[0][3]
     call("PATCH", f"{api}/logs/{bridge_log_id}", {"type": "done"}, dev)
-    check("无变化的旧写入不重复涨版本（桥接幂等）", bridge_rows()[0][3] == version_before,
-          f"{version_before} -> {bridge_rows()[0][3]}")
+    check(
+        "无变化的旧写入不重复涨版本（桥接幂等）",
+        bridge_rows()[0][3] == version_before,
+        f"{version_before} -> {bridge_rows()[0][3]}",
+    )
 
     st, _ = call("DELETE", f"{api}/logs/{bridge_log_id}", None, dev)
     task, _, ops = bridge_rows()
-    check("旧记录删除 → task 软删 + 墓碑变更（不硬删）",
-          st == 204 and task is not None and task[4] is not None and any(o[0] == "delete" for o in ops),
-          f"{st} ops={[o[0] for o in ops]}")
+    check(
+        "旧记录删除 → task 软删 + 墓碑变更（不硬删）",
+        st == 204 and task is not None and task[4] is not None and any(o[0] == "delete" for o in ops),
+        f"{st} ops={[o[0] for o in ops]}",
+    )
 
     print("\n== 10. 首屏一致性（/overview vs 明细接口，§八.2 锚点对账） ==")
     # 为什么把锚点放进冒烟而不只留在 `test_overview.py`：单测跑的是临时库里的派生数据，
@@ -330,62 +450,95 @@ def main() -> int:
     todo = card("todo_open")
     st, todo_page = q("/tasks", open="true", work_date_to=today, size=200)
     page_total = (todo_page.get("meta") or {}).get("total")
-    check("锚点 1 今日待办：卡片角标 == 明细页「共 N 条」",
-          todo.get("count") == page_total, f"card={todo.get('count')} page={page_total}")
+    check(
+        "锚点 1 今日待办：卡片角标 == 明细页「共 N 条」",
+        todo.get("count") == page_total,
+        f"card={todo.get('count')} page={page_total}",
+    )
 
     proj = card("projects")
     st, proj_page = q("/projects", status="active")
     proj_rows = len(proj_page.get("data") or [])
-    check("锚点 2 进行中项目：卡片 == /projects 条数 == meta.total",
-          proj.get("count") == proj_rows == (proj_page.get("meta") or {}).get("total"),
-          f"card={proj.get('count')} rows={proj_rows}")
+    check(
+        "锚点 2 进行中项目：卡片 == /projects 条数 == meta.total",
+        proj.get("count") == proj_rows == (proj_page.get("meta") or {}).get("total"),
+        f"card={proj.get('count')} rows={proj_rows}",
+    )
 
     week = card("week_rate")
-    wbase = {"work_date_from": week_start, "work_date_to": today,
-             "exclude_status": "note,archived", "size": 1}
+    wbase = {
+        "work_date_from": week_start,
+        "work_date_to": today,
+        "exclude_status": "note,archived",
+        "size": 1,
+    }
     _, w_all = q("/tasks", **wbase)
     _, w_done = q("/tasks", **{**wbase, "status": "done"})
-    check("锚点 3 本周完成率：done/total == 明细页同参数 count",
-          week.get("done") == (w_done.get("meta") or {}).get("total")
-          and week.get("total") == (w_all.get("meta") or {}).get("total"),
-          f"card={week.get('done')}/{week.get('total')} rate={week.get('rate')}")
+    check(
+        "锚点 3 本周完成率：done/total == 明细页同参数 count",
+        week.get("done") == (w_done.get("meta") or {}).get("total")
+        and week.get("total") == (w_all.get("meta") or {}).get("total"),
+        f"card={week.get('done')}/{week.get('total')} rate={week.get('rate')}",
+    )
 
     # 锚点 4 + 打标写回环（M1 B1）：flagOutcome 整体覆盖 → 变更流 → 成果卡 counts。
     # 临时行标题用「冒烟任务 outcome-…」，落在 cleanup 的 `LIKE '冒烟任务 %'` 里，
     # 连同 change_log 一起被时间下界清理，不会把测试垃圾同步到其它设备。
     out_card = card("outcomes")
     oc_uuid = str(uuid.uuid4())
-    st, oc = call("POST", f"{api}/tasks",
-                  {"title": f"冒烟任务 outcome-{uuid.uuid4().hex[:6]}", "work_date": today,
-                   "status": "todo", "client_uuid": oc_uuid},
-                  {**dev, "Idempotency-Key": str(uuid.uuid4())})
+    st, oc = call(
+        "POST",
+        f"{api}/tasks",
+        {
+            "title": f"冒烟任务 outcome-{uuid.uuid4().hex[:6]}",
+            "work_date": today,
+            "status": "todo",
+            "client_uuid": oc_uuid,
+        },
+        {**dev, "Idempotency-Key": str(uuid.uuid4())},
+    )
     oc_id = (oc.get("data") or {}).get("id")
     oc_ver = (oc.get("data") or {}).get("version")
     check("B1 造一条当日任务供打标", st == 201 and bool(oc_id), f"{st} id={oc_id}")
     if oc_id:
-        st, fl = call("PATCH", f"{api}/tasks/{oc_id}",
-                      {"outcome_flags": {"report": True}, "base_version": oc_ver}, dev)
-        check("flagOutcome 写回 outcome_flags.report=true",
-              st == 200 and ((fl.get("data") or {}).get("outcome_flags") or {}).get("report") is True,
-              f"{st}")
+        st, fl = call(
+            "PATCH", f"{api}/tasks/{oc_id}", {"outcome_flags": {"report": True}, "base_version": oc_ver}, dev
+        )
+        check(
+            "flagOutcome 写回 outcome_flags.report=true",
+            st == 200 and ((fl.get("data") or {}).get("outcome_flags") or {}).get("report") is True,
+            f"{st}",
+        )
         st, ov2 = call("GET", f"{api}/overview")
         c2 = ((ov2.get("data") or {}).get("cards") or {}).get("outcomes") or {}
         d2 = c2.get("data") or {}
         counts2 = d2.get("counts") or {}
-        check("打标后成果卡 report +1 且 flagged=true",
-              counts2.get("report") == (out_card.get("counts") or {}).get("report", 0) + 1
-              and d2.get("flagged") is True,
-              f"report={counts2.get('report')}")
+        check(
+            "打标后成果卡 report +1 且 flagged=true",
+            counts2.get("report") == (out_card.get("counts") or {}).get("report", 0) + 1
+            and d2.get("flagged") is True,
+            f"report={counts2.get('report')}",
+        )
         # 整体覆盖语义：再传 {customer:true} 应清掉 report（后端不 merge，api/tasks.ts 顶注）
-        st, fl2 = call("PATCH", f"{api}/tasks/{oc_id}",
-                       {"outcome_flags": {"customer": True},
-                        "base_version": (fl.get("data") or {}).get("version")}, dev)
+        st, fl2 = call(
+            "PATCH",
+            f"{api}/tasks/{oc_id}",
+            {"outcome_flags": {"customer": True}, "base_version": (fl.get("data") or {}).get("version")},
+            dev,
+        )
         f2 = (fl2.get("data") or {}).get("outcome_flags") or {}
-        check("outcome_flags 整体覆盖（不 merge）",
-              st == 200 and f2.get("customer") is True and not f2.get("report"), f"{st} {f2}")
+        check(
+            "outcome_flags 整体覆盖（不 merge）",
+            st == 200 and f2.get("customer") is True and not f2.get("report"),
+            f"{st} {f2}",
+        )
         # 清标 + 软删，回到锚点 4 的干净基线
-        call("PATCH", f"{api}/tasks/{oc_id}",
-             {"outcome_flags": {}, "base_version": (fl2.get("data") or {}).get("version")}, dev)
+        call(
+            "PATCH",
+            f"{api}/tasks/{oc_id}",
+            {"outcome_flags": {}, "base_version": (fl2.get("data") or {}).get("version")},
+            dev,
+        )
         call("DELETE", f"{api}/tasks/{oc_id}", None, dev)
 
     st, oc_page = q("/tasks", work_date=today, size=200)
@@ -395,9 +548,11 @@ def main() -> int:
     list_counts = {k: sum(1 for r in oc_rows if (r.get("outcome_flags") or {}).get(k)) for k in kinds}
     card_counts = out_card.get("counts") or {}
     # 截断守卫：明细页只拉前 200 条，total 更大时带标记行数可能漏计 → 会误报不一致
-    check("锚点 4 成果卡：counts == 明细带标记行数（防截断）",
-          oc_total == len(oc_rows) and all(card_counts.get(k, 0) == list_counts[k] for k in kinds),
-          f"card={card_counts} list={list_counts} total={oc_total}")
+    check(
+        "锚点 4 成果卡：counts == 明细带标记行数（防截断）",
+        oc_total == len(oc_rows) and all(card_counts.get(k, 0) == list_counts[k] for k in kinds),
+        f"card={card_counts} list={list_counts} total={oc_total}",
+    )
 
     # 锚点 5（M1 B2，D-7）：顶层 status_counts 与明细页对账。字段与 cards 平级
     # （不是第十卡，九卡断言不动）；by_status 恒五键（排 archived），
@@ -408,77 +563,111 @@ def main() -> int:
         print(f"  !! status_counts 不可用：{json.dumps(sc_env, ensure_ascii=False)[:200]}")
     sc_today = (sc_env.get("data") or {}).get("today") or {}
     sc_by = sc_today.get("by_status") or {}
-    check("锚点 5a status_counts 顶层在场且五键齐全（不在 cards 里）",
-          sc_env.get("available") is True
-          and set(sc_by) == {"todo", "doing", "blocked", "done", "note"}
-          and "status_counts" not in cards,
-          f"keys={sorted(sc_by)}")
+    check(
+        "锚点 5a status_counts 顶层在场且五键齐全（不在 cards 里）",
+        sc_env.get("available") is True
+        and set(sc_by) == {"todo", "doing", "blocked", "done", "note"}
+        and "status_counts" not in cards,
+        f"keys={sorted(sc_by)}",
+    )
     sc_ok, sc_info = True, []
     for s in ("todo", "doing", "blocked", "done", "note"):
         _, s_page = q("/tasks", status=s, work_date=today, size=1)
         n = (s_page.get("meta") or {}).get("total")
         sc_ok = sc_ok and sc_by.get(s) == n
         sc_info.append(f"{s}:{sc_by.get(s)}/{n}")
-    check("锚点 5b today.by_status == /tasks?status&work_date 计数（五态）",
-          sc_ok, " ".join(sc_info))
+    check("锚点 5b today.by_status == /tasks?status&work_date 计数（五态）", sc_ok, " ".join(sc_info))
     _, t_page = q("/tasks", work_date=today, exclude_status="archived", size=1)
     t_total = (t_page.get("meta") or {}).get("total")
-    check("锚点 5c today.total == 当日排 archived 明细 total == 五键和",
-          sc_today.get("total") == t_total == sum(sc_by.values()),
-          f"sc={sc_today.get('total')} page={t_total}")
+    check(
+        "锚点 5c today.total == 当日排 archived 明细 total == 五键和",
+        sc_today.get("total") == t_total == sum(sc_by.values()),
+        f"sc={sc_today.get('total')} page={t_total}",
+    )
     dt_focus = card("done_today").get("focus_min")
-    check("锚点 5d today.focus_min == done_today.focus_min（同谓词）",
-          sc_today.get("focus_min") == dt_focus,
-          f"sc={sc_today.get('focus_min')} done_today={dt_focus}")
+    check(
+        "锚点 5d today.focus_min == done_today.focus_min（同谓词）",
+        sc_today.get("focus_min") == dt_focus,
+        f"sc={sc_today.get('focus_min')} done_today={dt_focus}",
+    )
 
     for name in ("inbox", "schedule", "capture"):
         c = cards.get(name) or {}
-        check(f"M2 卡 {name} 占位：available:false 且不含 data 键",
-              c.get("available") is False and "data" not in c, f"keys={list(c.keys())}")
+        check(
+            f"M2 卡 {name} 占位：available:false 且不含 data 键",
+            c.get("available") is False and "data" not in c,
+            f"keys={list(c.keys())}",
+        )
 
     print("\n== 11. 计时/子任务切 /tasks（B5，§四.11 / D-9 / TD-30 / TD-32） ==")
     # 与单测的分工：这里打的是运行中的服务进程 + 用户真库（B1/B2 同款理由）。
     # 临时行标题落在 cleanup 的 LIKE '冒烟任务 %' 里；TimeEntry/子任务随 task id 清。
     t0, t10 = "2026-12-04T10:00:00", "2026-12-04T10:10:00"
-    st, tm = call("POST", f"{api}/tasks",
-                  {"title": f"冒烟任务 timer-{uuid.uuid4().hex[:6]}"},
-                  {**dev, "Idempotency-Key": str(uuid.uuid4())})
+    st, tm = call(
+        "POST",
+        f"{api}/tasks",
+        {"title": f"冒烟任务 timer-{uuid.uuid4().hex[:6]}"},
+        {**dev, "Idempotency-Key": str(uuid.uuid4())},
+    )
     tm_id = (tm.get("data") or {}).get("id")
     tm_ver = (tm.get("data") or {}).get("version")
     check("B5 造一条任务供计时/子任务", st == 201 and bool(tm_id), f"{st} id={tm_id}")
     if tm_id:
         st, started = call("POST", f"{api}/tasks/{tm_id}/timer/start", {"at": t0}, dev)
         sd = started.get("data") or {}
-        check("timer/start 露 started_at（TD-30 收口）",
-              st == 200 and sd.get("started_at") == t0 and sd.get("ended_at") is None
-              and sd.get("version") == tm_ver + 1, f"{st}")
+        check(
+            "timer/start 露 started_at（TD-30 收口）",
+            st == 200
+            and sd.get("started_at") == t0
+            and sd.get("ended_at") is None
+            and sd.get("version") == tm_ver + 1,
+            f"{st}",
+        )
         st, again = call("POST", f"{api}/tasks/{tm_id}/timer/start", {"at": t10}, dev)
         ad = again.get("data") or {}
-        check("计时中再 start 是幂等 no-op（不重置起始不涨版本）",
-              st == 200 and ad.get("started_at") == t0 and ad.get("version") == sd.get("version"),
-              f"{st}")
+        check(
+            "计时中再 start 是幂等 no-op（不重置起始不涨版本）",
+            st == 200 and ad.get("started_at") == t0 and ad.get("version") == sd.get("version"),
+            f"{st}",
+        )
         st, stopped = call("POST", f"{api}/tasks/{tm_id}/timer/stop", {"at": t10}, dev)
         pd = stopped.get("data") or {}
-        check("timer/stop 时长 max(1,round) 且 started_at 保留（TD-29 同式）",
-              st == 200 and pd.get("spent_min") == 10 and pd.get("ended_at") == t10
-              and pd.get("started_at") == t0, f"{st} spent={pd.get('spent_min')}")
+        check(
+            "timer/stop 时长 max(1,round) 且 started_at 保留（TD-29 同式）",
+            st == 200
+            and pd.get("spent_min") == 10
+            and pd.get("ended_at") == t10
+            and pd.get("started_at") == t0,
+            f"{st} spent={pd.get('spent_min')}",
+        )
         st, not_running = call("POST", f"{api}/tasks/{tm_id}/timer/stop", {}, dev)
-        check("未在计时 stop → 422 TASK_TIMER_NOT_RUNNING",
-              st == 422 and (not_running.get("error") or {}).get("code") == "TASK_TIMER_NOT_RUNNING",
-              f"{st}")
+        check(
+            "未在计时 stop → 422 TASK_TIMER_NOT_RUNNING",
+            st == 422 and (not_running.get("error") or {}).get("code") == "TASK_TIMER_NOT_RUNNING",
+            f"{st}",
+        )
         st, got = call("GET", f"{api}/tasks/{tm_id}")
         gd = got.get("data") or {}
-        check("GET 也露计时字段（response_model 不再静默过滤）",
-              st == 200 and gd.get("started_at") == t0 and gd.get("ended_at") == t10, f"{st}")
+        check(
+            "GET 也露计时字段（response_model 不再静默过滤）",
+            st == 200 and gd.get("started_at") == t0 and gd.get("ended_at") == t10,
+            f"{st}",
+        )
 
         st, added = call("POST", f"{api}/tasks/{tm_id}/subtasks", {"title": "冒烟子任务"}, dev)
         subs = (added.get("data") or {}).get("subtasks") or []
         sid = subs[0]["id"] if subs else None
-        check("subtasks 新建 201 + sort_order 进隔离键空间（TD-32）",
-              st == 201 and sid is not None and subs[0]["sort_order"] >= 1_000_000_000, f"{st}")
+        check(
+            "subtasks 新建 201 + sort_order 进隔离键空间（TD-32）",
+            st == 201 and sid is not None and subs[0]["sort_order"] >= 1_000_000_000,
+            f"{st}",
+        )
         st, empty = call("POST", f"{api}/tasks/{tm_id}/subtasks", {"title": "   "}, dev)
-        check("空标题 → 422 SUBTASK_TITLE_REQUIRED",
-              st == 422 and (empty.get("error") or {}).get("code") == "SUBTASK_TITLE_REQUIRED", f"{st}")
+        check(
+            "空标题 → 422 SUBTASK_TITLE_REQUIRED",
+            st == 422 and (empty.get("error") or {}).get("code") == "SUBTASK_TITLE_REQUIRED",
+            f"{st}",
+        )
         if sid:
             st, toggled = call("PATCH", f"{api}/tasks/{tm_id}/subtasks/{sid}", {"done": True}, dev)
             tsub = ((toggled.get("data") or {}).get("subtasks") or [{}])[0]
@@ -488,49 +677,88 @@ def main() -> int:
         call("DELETE", f"{api}/tasks/{tm_id}", None, dev)
 
     # sync 五新 op（D-9）：离线入队形状整批补传 + 重放 duplicate
-    st, tm2 = call("POST", f"{api}/tasks",
-                   {"title": f"冒烟任务 push5-{uuid.uuid4().hex[:6]}"},
-                   {**dev, "Idempotency-Key": str(uuid.uuid4())})
+    st, tm2 = call(
+        "POST",
+        f"{api}/tasks",
+        {"title": f"冒烟任务 push5-{uuid.uuid4().hex[:6]}"},
+        {**dev, "Idempotency-Key": str(uuid.uuid4())},
+    )
     tm2_id = (tm2.get("data") or {}).get("id")
     check("B5 造一条任务供五新 op push", st == 201 and bool(tm2_id), f"{st} id={tm2_id}")
     if tm2_id:
         ops5 = [
-            {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "timer_start",
-             "entity_id": tm2_id, "payload": {"at": t0}},
-            {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "timer_stop",
-             "entity_id": tm2_id, "payload": {"at": t10}},
-            {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "subtask_add",
-             "entity_id": tm2_id, "payload": {"title": "冒烟子任务 push"}},
+            {
+                "client_op_id": str(uuid.uuid4()),
+                "entity": "task",
+                "op": "timer_start",
+                "entity_id": tm2_id,
+                "payload": {"at": t0},
+            },
+            {
+                "client_op_id": str(uuid.uuid4()),
+                "entity": "task",
+                "op": "timer_stop",
+                "entity_id": tm2_id,
+                "payload": {"at": t10},
+            },
+            {
+                "client_op_id": str(uuid.uuid4()),
+                "entity": "task",
+                "op": "subtask_add",
+                "entity_id": tm2_id,
+                "payload": {"title": "冒烟子任务 push"},
+            },
         ]
-        st, pushed5 = call("POST", f"{api}/sync/push",
-                           {"device_id": "smoke-device", "ops": ops5}, dev)
+        st, pushed5 = call("POST", f"{api}/sync/push", {"device_id": "smoke-device", "ops": ops5}, dev)
         p5 = pushed5.get("data") or {}
         r5 = p5.get("results") or []
         sid5 = (r5[2].get("details") or {}).get("subtask_id") if len(r5) == 3 else None
-        check("push 三新 op applied + subtask_add 回带 subtask_id",
-              st == 200 and p5.get("applied") == 3 and bool(sid5),
-              f"{st} applied={p5.get('applied')}")
+        check(
+            "push 三新 op applied + subtask_add 回带 subtask_id",
+            st == 200 and p5.get("applied") == 3 and bool(sid5),
+            f"{st} applied={p5.get('applied')}",
+        )
         if sid5:
             follow = [
-                {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "subtask_update",
-                 "entity_id": tm2_id, "payload": {"subtask_id": sid5, "done": True}},
-                {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "subtask_delete",
-                 "entity_id": tm2_id, "payload": {"subtask_id": sid5}},
+                {
+                    "client_op_id": str(uuid.uuid4()),
+                    "entity": "task",
+                    "op": "subtask_update",
+                    "entity_id": tm2_id,
+                    "payload": {"subtask_id": sid5, "done": True},
+                },
+                {
+                    "client_op_id": str(uuid.uuid4()),
+                    "entity": "task",
+                    "op": "subtask_delete",
+                    "entity_id": tm2_id,
+                    "payload": {"subtask_id": sid5},
+                },
             ]
-            st, pushed_f = call("POST", f"{api}/sync/push",
-                                {"device_id": "smoke-device", "ops": follow}, dev)
-            check("subtask_update/delete 走 payload.subtask_id",
-                  st == 200 and (pushed_f.get("data") or {}).get("applied") == 2, f"{st}")
-        st, replay5 = call("POST", f"{api}/sync/push",
-                           {"device_id": "smoke-device", "ops": ops5}, dev)
+            st, pushed_f = call("POST", f"{api}/sync/push", {"device_id": "smoke-device", "ops": follow}, dev)
+            check(
+                "subtask_update/delete 走 payload.subtask_id",
+                st == 200 and (pushed_f.get("data") or {}).get("applied") == 2,
+                f"{st}",
+            )
+        st, replay5 = call("POST", f"{api}/sync/push", {"device_id": "smoke-device", "ops": ops5}, dev)
         rp = replay5.get("data") or {}
-        check("新 op 重放 duplicate（幂等）",
-              st == 200 and rp.get("applied") == 0 and rp.get("duplicates") == 3, f"{st}")
+        check(
+            "新 op 重放 duplicate（幂等）",
+            st == 200 and rp.get("applied") == 0 and rp.get("duplicates") == 3,
+            f"{st}",
+        )
         st, got2 = call("GET", f"{api}/tasks/{tm2_id}")
         g2 = got2.get("data") or {}
-        check("push 后 GET 回环：spent=10 / 计时字段 / 子任务已删",
-              st == 200 and g2.get("spent_min") == 10 and g2.get("started_at") == t0
-              and g2.get("ended_at") == t10 and g2.get("subtasks") == [], f"{st}")
+        check(
+            "push 后 GET 回环：spent=10 / 计时字段 / 子任务已删",
+            st == 200
+            and g2.get("spent_min") == 10
+            and g2.get("started_at") == t0
+            and g2.get("ended_at") == t10
+            and g2.get("subtasks") == [],
+            f"{st}",
+        )
         call("DELETE", f"{api}/tasks/{tm2_id}", None, dev)
 
     print("\n== 12. 冲突详情 + 销账环（B6 / TD-15）==")
@@ -546,26 +774,38 @@ def main() -> int:
         st, detail_resp = call("GET", f"{api}/sync/conflicts/{cid}")
         d = detail_resp.get("data") or {}
         check("GET /sync/conflicts/{id} 200", st == 200, f"{st}")
-        check("local_patch 有内容（客户端推的字段）",
-              isinstance(d.get("local_patch"), dict) and len(d["local_patch"]) > 0,
-              f"fields={list((d.get('local_patch') or {}).keys())[:5]}")
-        check("server_snapshot 含 title 字段（服务端当时全量）",
-              isinstance(d.get("server_snapshot"), dict) and "title" in d.get("server_snapshot", {}),
-              f"{st}")
+        check(
+            "local_patch 有内容（客户端推的字段）",
+            isinstance(d.get("local_patch"), dict) and len(d["local_patch"]) > 0,
+            f"fields={list((d.get('local_patch') or {}).keys())[:5]}",
+        )
+        check(
+            "server_snapshot 含 title 字段（服务端当时全量）",
+            isinstance(d.get("server_snapshot"), dict) and "title" in d.get("server_snapshot", {}),
+            f"{st}",
+        )
         # client_op_id 对账：列表和详情应该一致
-        check("ConflictDetail.client_op_id 和列表匹配",
-              d.get("client_op_id") == pick.get("client_op_id"),
-              f"d={d.get('client_op_id')} list={pick.get('client_op_id')}")
-        st, resolve_resp = call("POST", f"{api}/sync/conflicts/{cid}/resolve",
-                                {"resolution": "discarded"}, dev)
+        check(
+            "ConflictDetail.client_op_id 和列表匹配",
+            d.get("client_op_id") == pick.get("client_op_id"),
+            f"d={d.get('client_op_id')} list={pick.get('client_op_id')}",
+        )
+        st, resolve_resp = call(
+            "POST", f"{api}/sync/conflicts/{cid}/resolve", {"resolution": "discarded"}, dev
+        )
         rd = resolve_resp.get("data") or {}
-        check("POST /sync/conflicts/{id}/resolve 销账 200",
-              st == 200 and rd.get("resolution") == "discarded", f"{st}")
+        check(
+            "POST /sync/conflicts/{id}/resolve 销账 200",
+            st == 200 and rd.get("resolution") == "discarded",
+            f"{st}",
+        )
         st, after_conf = call("GET", f"{api}/sync/conflicts")
         after_ids = [c["id"] for c in ((after_conf.get("data") or {}).get("items") or [])]
         check("resolve 后 open 列表不再含该条", st == 200 and cid not in after_ids, f"ids={after_ids}")
-    check("GET /sync/conflicts/{不存在 id} 404 SYNC_CONFLICT_NOT_FOUND",
-          call("GET", f"{api}/sync/conflicts/9999999")[0] == 404)
+    check(
+        "GET /sync/conflicts/{不存在 id} 404 SYNC_CONFLICT_NOT_FOUND",
+        call("GET", f"{api}/sync/conflicts/9999999")[0] == 404,
+    )
 
     print("\n== 13. 旧接口回归 ==")
     st, legacy = call("GET", f"{api}/logs?limit=5")
@@ -597,24 +837,32 @@ def cleanup() -> None:
     """
     conn = sqlite3.connect(get_settings().sqlite_abspath)
     try:
-        ids = [r[0] for r in conn.execute(
-            "SELECT id FROM tasks WHERE title LIKE '冒烟任务 %' OR title LIKE '冒烟桥接-%'"
-        )]
+        ids = [
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM tasks WHERE title LIKE '冒烟任务 %' OR title LIKE '冒烟桥接-%'"
+            )
+        ]
         ph = ",".join("?" * len(ids)) if ids else "NULL"
         for (tid,) in conn.execute(f"SELECT id FROM tasks WHERE id IN ({ph})", ids):
             s = str(tid)
             conn.execute(
                 "DELETE FROM change_log WHERE entity_type = 'task' AND entity_id = ? AND ts >= ?",
-                (s, RUN_STARTED_AT))
+                (s, RUN_STARTED_AT),
+            )
             # entity_type 必须带上：entity_id 只是数字串，不区分会误删同 id 的其它实体冲突记录
             conn.execute(
                 "DELETE FROM sync_conflicts WHERE entity_type = 'task' AND entity_id = ? AND created_at >= ?",
-                (s, RUN_STARTED_AT))
-        time_ids = [str(r[0]) for r in conn.execute(f"SELECT id FROM time_entries WHERE task_id IN ({ph})", ids)]
+                (s, RUN_STARTED_AT),
+            )
+        time_ids = [
+            str(r[0]) for r in conn.execute(f"SELECT id FROM time_entries WHERE task_id IN ({ph})", ids)
+        ]
         tph = ",".join("?" * len(time_ids)) if time_ids else "NULL"
         conn.execute(
             f"DELETE FROM change_log WHERE entity_type = 'time_entry' AND entity_id IN ({tph}) AND ts >= ?",
-            [*time_ids, RUN_STARTED_AT])
+            [*time_ids, RUN_STARTED_AT],
+        )
         conn.execute(f"DELETE FROM task_tags WHERE task_id IN ({ph})", ids)
         conn.execute(f"DELETE FROM task_subtasks WHERE task_id IN ({ph})", ids)
         conn.execute(f"DELETE FROM time_entries WHERE task_id IN ({ph})", ids)
@@ -628,13 +876,19 @@ def cleanup() -> None:
             conn.execute(f"DELETE FROM subtasks WHERE log_id IN ({lph})", log_ids)
             conn.execute(f"DELETE FROM log_entries WHERE id IN ({lph})", log_ids)
         conn.commit()
-        left = conn.execute("SELECT COUNT(*) FROM tasks WHERE title LIKE '冒烟任务 %' OR title LIKE '冒烟桥接-%'").fetchone()[0]
+        left = conn.execute(
+            "SELECT COUNT(*) FROM tasks WHERE title LIKE '冒烟任务 %' OR title LIKE '冒烟桥接-%'"
+        ).fetchone()[0]
         logs_left = conn.execute(
             "SELECT COUNT(*) FROM change_log WHERE patch LIKE '%冒烟任务%' OR patch LIKE '%冒烟桥接%'"
         ).fetchone()[0]
-        legacy_left = conn.execute("SELECT COUNT(*) FROM log_entries WHERE title LIKE '冒烟桥接-%'").fetchone()[0]
-        print(f"  已清理（冒烟 tasks {len(ids)} / 旧记录 {len(log_ids)}），"
-              f"残留 tasks={left} change_log={logs_left} log_entries={legacy_left}")
+        legacy_left = conn.execute(
+            "SELECT COUNT(*) FROM log_entries WHERE title LIKE '冒烟桥接-%'"
+        ).fetchone()[0]
+        print(
+            f"  已清理（冒烟 tasks {len(ids)} / 旧记录 {len(log_ids)}），"
+            f"残留 tasks={left} change_log={logs_left} log_entries={legacy_left}"
+        )
     finally:
         conn.close()
 

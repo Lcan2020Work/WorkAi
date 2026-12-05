@@ -1,4 +1,5 @@
 """通用响应包裹、分页与游标（接口规范统一入口）。"""
+
 import base64
 from typing import Generic, List, Optional, TypeVar
 

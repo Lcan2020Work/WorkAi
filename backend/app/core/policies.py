@@ -16,6 +16,7 @@
 红线（§2.2 原文）：业务代码禁止 `if role == "leader"` 分支——一律
 `require("<domain>:<action>")` + `scope_owner_ids()`。
 """
+
 import logging
 from typing import Callable, List, NoReturn, Optional
 
@@ -43,32 +44,44 @@ _MEMBER = _OWN_WORK | {
 }
 # 组范围读（leader/boss/admin/super_admin 同有；member 无）
 _GROUP_READ = {"task:read(group)", "member:read(group)", "kb:read(group)", "insight:view(group)"}
-_LEADER = _MEMBER | _GROUP_READ | {
-    "task:assign(group)",
-    "report:review(group)",
-    "review:read(fact)",
-    "notify:send(group)",
-}
+_LEADER = (
+    _MEMBER
+    | _GROUP_READ
+    | {
+        "task:assign(group)",
+        "report:review(group)",
+        "review:read(fact)",
+        "notify:send(group)",
+    }
+)
 # boss：全员只读 + 自有任务读写（§四表第 1 行）；material/capture/kb:write 等一律无
-_BOSS = _OWN_WORK | _GROUP_READ | {
-    "kb:read(published)",
-    "review:read(fact)",
-    "report:read(all)",
-    "insight:view(all)",
-    "ops:dashboard",
-}
-_ADMIN = _MEMBER | _GROUP_READ | {
-    "review:read(fact)",
-    "report:read(all)",
-    "insight:view(all)",
-    "user:manage",
-    "group:manage",
-    "role:assign",
-    "backup:*",
-    "settings:*",
-    "audit:read",
-    "rule:manage",
-}
+_BOSS = (
+    _OWN_WORK
+    | _GROUP_READ
+    | {
+        "kb:read(published)",
+        "review:read(fact)",
+        "report:read(all)",
+        "insight:view(all)",
+        "ops:dashboard",
+    }
+)
+_ADMIN = (
+    _MEMBER
+    | _GROUP_READ
+    | {
+        "review:read(fact)",
+        "report:read(all)",
+        "insight:view(all)",
+        "user:manage",
+        "group:manage",
+        "role:assign",
+        "backup:*",
+        "settings:*",
+        "audit:read",
+        "rule:manage",
+    }
+)
 _SUPER_ADMIN = _ADMIN | {
     # 条件②的技术承载：普通 role:assign 只够授予 member/leader/boss；
     # 授予 admin / super_admin 另需 role:assign(all)——五角色里只有超管持有。
@@ -94,9 +107,7 @@ def has_permission(user: User, permission: str) -> bool:
     granted = ROLE_PERMISSIONS.get(str(user.role), frozenset())
     if permission in granted:
         return True
-    return any(
-        item.endswith(":*") and permission.startswith(item[:-1]) for item in granted
-    )
+    return any(item.endswith(":*") and permission.startswith(item[:-1]) for item in granted)
 
 
 def scope_owner_ids(user: User) -> Optional[List[int]]:
@@ -116,26 +127,18 @@ def scope_owner_ids(user: User) -> Optional[List[int]]:
         return [int(user.id)]
 
     with session_scope() as session:
-        led_groups = set(
-            session.execute(select(Group.id).where(Group.leader_id == user.id)).scalars()
-        )
+        led_groups = set(session.execute(select(Group.id).where(Group.leader_id == user.id)).scalars())
         joined_groups = set(
-            session.execute(
-                select(GroupMember.group_id).where(GroupMember.user_id == user.id)
-            ).scalars()
+            session.execute(select(GroupMember.group_id).where(GroupMember.user_id == user.id)).scalars()
         )
         group_ids = led_groups | joined_groups
         if not group_ids:
             # 无组可依：退化为 self（绝不退化成 all）
             return [int(user.id)]
         member_ids = set(
-            session.execute(
-                select(GroupMember.user_id).where(GroupMember.group_id.in_(group_ids))
-            ).scalars()
+            session.execute(select(GroupMember.user_id).where(GroupMember.group_id.in_(group_ids))).scalars()
         )
-        leader_ids = set(
-            session.execute(select(Group.leader_id).where(Group.id.in_(group_ids))).scalars()
-        )
+        leader_ids = set(session.execute(select(Group.leader_id).where(Group.id.in_(group_ids))).scalars())
     ids = {int(i) for i in (member_ids | leader_ids) if i is not None}
     ids.add(int(user.id))
     return sorted(ids)
@@ -194,9 +197,7 @@ def ensure_role_assignable(actor: User, role: str) -> None:
             message="无权分配角色",
             detail=f"尝试授予角色 {role}",
         )
-    if role in (Role.ADMIN.value, Role.SUPER_ADMIN.value) and not has_permission(
-        actor, "role:assign(all)"
-    ):
+    if role in (Role.ADMIN.value, Role.SUPER_ADMIN.value) and not has_permission(actor, "role:assign(all)"):
         deny(
             actor,
             "role:assign(all)",

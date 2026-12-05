@@ -74,7 +74,9 @@ export const useEntityCacheStore = defineStore('entityCache', () => {
     if (hydrated.value) return
     if (!hydrateOnce) {
       hydrateOnce = (async () => {
-        rows.value = (await idb.tasksAll<CachedTask>()).filter((r) => r && typeof r.key === 'string')
+        rows.value = (await idb.tasksAll<CachedTask>()).filter(
+          (r) => r && typeof r.key === 'string',
+        )
         hydrated.value = true
       })()
     }
@@ -198,8 +200,7 @@ export const useEntityCacheStore = defineStore('entityCache', () => {
       await put(localRow(ref, payload))
       return
     }
-    const row =
-      op.ref_uuid && !op.entity_id ? byRef(op.ref_uuid) : byId(Number(op.entity_id))
+    const row = op.ref_uuid && !op.entity_id ? byRef(op.ref_uuid) : byId(Number(op.entity_id))
     if (!row) return
     const stamp = nowUtcNaive()
     switch (op.op) {
@@ -214,7 +215,12 @@ export const useEntityCacheStore = defineStore('entityCache', () => {
         return
       case 'focus': {
         const minutes = Number(op.minutes ?? payload.minutes ?? 0) || 0
-        await put({ ...row, spent_min: (row.spent_min || 0) + minutes, key: row.key, updated_at: stamp })
+        await put({
+          ...row,
+          spent_min: (row.spent_min || 0) + minutes,
+          key: row.key,
+          updated_at: stamp,
+        })
         return
       }
       case 'timer_start':

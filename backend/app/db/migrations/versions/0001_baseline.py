@@ -7,6 +7,7 @@ Create Date: 2026-11-30
 基线一次性建表用 create_all（等价显式 DDL 但免手写 26 张表）；
 **后续 revision 必须写显式 op.create_table / op.add_column**。
 """
+
 import os
 
 from alembic import op

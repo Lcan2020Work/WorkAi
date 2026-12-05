@@ -1,7 +1,13 @@
 import axios from 'axios'
 import type { InternalAxiosRequestConfig } from 'axios'
 
-import { clearSession, getAccessToken, loadSession, readCachedMode, saveSession } from './authSession'
+import {
+  clearSession,
+  getAccessToken,
+  loadSession,
+  readCachedMode,
+  saveSession,
+} from './authSession'
 import { toSession } from '@/types/auth'
 
 declare module 'axios' {
@@ -159,12 +165,7 @@ client.interceptors.response.use(
         ? serverMsg
         : (error.message ?? '网络请求失败')
 
-    if (
-      down &&
-      MUTATIONS.has(method) &&
-      url.startsWith('/') &&
-      !error.config?.__noQueue
-    ) {
+    if (down && MUTATIONS.has(method) && url.startsWith('/') && !error.config?.__noQueue) {
       // 网络层失败（离线 / 后端未启动）：记成变更集入队，联网后整批补传（ADR-004）
       try {
         const [{ useOfflineStore }, { useToastStore }] = await Promise.all([

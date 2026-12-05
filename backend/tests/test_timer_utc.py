@@ -5,6 +5,7 @@
 2. 桥接 `desired_fields` 带着 started/ended，但 task_repo 白名单没有这两个字段，
    被静默丢弃——tasks 永远拿不到计时时间，_diff 还每次判「幻影漂移」。
 """
+
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -80,10 +81,14 @@ def test_timer_fields_reach_tasks_and_change_log(db, owner_id):
     assert snap["started_at"] == started
 
     with UnitOfWork() as uow:
-        patches = [row[0] for row in uow.session.execute(
-            select(ChangeLog.patch).where(
-                ChangeLog.entity_type == "task", ChangeLog.entity_id == str(snap["id"]))
-        ).all()]
+        patches = [
+            row[0]
+            for row in uow.session.execute(
+                select(ChangeLog.patch).where(
+                    ChangeLog.entity_type == "task", ChangeLog.entity_id == str(snap["id"])
+                )
+            ).all()
+        ]
     assert any("started_at" in p for p in patches), "计时变更没进变更流（ADR-004）"
     assert any("ended_at" in p for p in patches)
 

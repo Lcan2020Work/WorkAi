@@ -41,7 +41,11 @@ const blips = computed(() =>
       v-for="b in blips"
       :key="b.key"
       type="button"
-      :class="['scope-blip', `tone-${b.tone}`, { 'scope-blip-hot': b.tone === 'danger' && b.count > 0 }]"
+      :class="[
+        'scope-blip',
+        `tone-${b.tone}`,
+        { 'scope-blip-hot': b.tone === 'danger' && b.count > 0 },
+      ]"
       :style="{ left: `${b.x}%`, top: `${b.y}%`, width: `${b.size}px`, height: `${b.size}px` }"
       :title="`${b.label} ${b.count}`"
       @click="onBlip(b.key)"

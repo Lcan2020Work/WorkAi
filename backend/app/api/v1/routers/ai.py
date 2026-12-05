@@ -1,4 +1,5 @@
 """AI 对话 / 简报 / 建议 / 报告接口。"""
+
 from datetime import date, timedelta
 
 from fastapi import APIRouter

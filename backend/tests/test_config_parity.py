@@ -8,6 +8,7 @@
 - 模板有、Settings 没有 → 填了也不生效。`Settings` 是 `extra="ignore"`，多余键被**静默吞掉**，
   比缺项更阴：用户以为自己在配置，其实在写注释。
 """
+
 from __future__ import annotations
 
 import json
@@ -100,7 +101,9 @@ def test_template_value_equals_code_default(key, value):
     if expected == "":  # 空串默认值（密钥类）在模板里留空即可，不参与字符串比对
         assert value == "", f"{key} 代码默认是空串，模板应留空而不是写 {value!r}"
         return
-    normalized = value.strip().lower() if isinstance(expected, str) and expected in ("true", "false") else value
+    normalized = (
+        value.strip().lower() if isinstance(expected, str) and expected in ("true", "false") else value
+    )
     assert normalized == expected, (
         f"{key}：模板写 {value!r}，代码默认 {expected!r}。要么改模板，要么改默认值，别留两套。"
     )

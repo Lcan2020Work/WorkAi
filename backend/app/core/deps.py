@@ -6,6 +6,7 @@ M4a 起：请求身份由鉴权依赖写入 ContextVar（Week1 接 JWT）；`get
 TD-11：`_ensure_local_user()` 刻意不再缓存（每次查库）——换库 / 恢复备份后
 绝不返回陈旧 id，登录切换身份时也必须按当前上下文解析。
 """
+
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import AsyncIterator, Iterator, Optional
@@ -57,9 +58,7 @@ def _ensure_local_user() -> User:
     单行等值查询在 SQLite 上 <1ms，正确性优先于微优化。
     """
     with session_scope() as session:
-        user = session.execute(
-            select(User).where(User.username == LOCAL_USERNAME)
-        ).scalar_one_or_none()
+        user = session.execute(select(User).where(User.username == LOCAL_USERNAME)).scalar_one_or_none()
         if user is None:
             user = User(
                 username=LOCAL_USERNAME,
@@ -116,21 +115,15 @@ async def authenticate(
     try:
         user_id = int(str(payload.get("sub")))
     except (TypeError, ValueError):
-        raise UnauthorizedError(
-            "登录凭据无效，请重新登录", code=ErrorCode.AUTH_TOKEN_INVALID
-        ) from None
+        raise UnauthorizedError("登录凭据无效，请重新登录", code=ErrorCode.AUTH_TOKEN_INVALID) from None
 
     with session_scope() as session:
         user = session.get(User, user_id)
 
     if user is None or not user.is_active:
-        raise UnauthorizedError(
-            "账号不可用，请重新登录", code=ErrorCode.AUTH_ACCOUNT_INACTIVE
-        )
+        raise UnauthorizedError("账号不可用，请重新登录", code=ErrorCode.AUTH_ACCOUNT_INACTIVE)
     if payload.get("ver") != token_version(user.password_hash):
-        raise UnauthorizedError(
-            "登录凭据已失效，请重新登录", code=ErrorCode.AUTH_TOKEN_INVALID
-        )
+        raise UnauthorizedError("登录凭据已失效，请重新登录", code=ErrorCode.AUTH_TOKEN_INVALID)
     if user.must_change_password:
         # 403（非 401）：凭据有效但被业务规则拦截，前端据 code 引导改密（M-15）。
         # `/api/v1/auth/*` 是处理凭据问题自己的通道（改密/刷新/登出），必须网开一面:

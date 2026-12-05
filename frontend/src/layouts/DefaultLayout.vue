@@ -25,7 +25,16 @@ import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
 import { prettyDate, todayStr } from '@/utils/date'
 import { ALERT_LOG_EVENT, openPalette, openReport, openSyncPanel } from '@/utils/fx'
-import { EASE_OUT, getFxTier, gsap, modalEnter, modalLeave, pageEnter, pageLeave, prefersReducedMotion } from '@/utils/motion'
+import {
+  EASE_OUT,
+  getFxTier,
+  gsap,
+  modalEnter,
+  modalLeave,
+  pageEnter,
+  pageLeave,
+  prefersReducedMotion,
+} from '@/utils/motion'
 
 const route = useRoute()
 const router = useRouter()
@@ -57,10 +66,7 @@ const sections = NAV_SECTIONS
 const booted = ref(sessionStorage.getItem('workai:booted') === '1')
 const showBoot = computed(
   () =>
-    !booted.value &&
-    mode.value === 'cockpit' &&
-    getFxTier() !== 'off' &&
-    !prefersReducedMotion(),
+    !booted.value && mode.value === 'cockpit' && getFxTier() !== 'off' && !prefersReducedMotion(),
 )
 
 function onBootDone() {
@@ -339,7 +345,7 @@ watch(mode, () => {
         >
           {{ offline.pending }} 条待补传<template v-if="offline.needsAttention">
             · {{ offline.needsAttention }} 条待处理
-</template>
+          </template>
         </button>
         <div v-else>v0.6.0 · 变更集同步已就位（outbox 已对齐 /sync/push）</div>
       </div>

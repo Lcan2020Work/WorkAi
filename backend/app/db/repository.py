@@ -4,6 +4,7 @@
 旧表写完立刻把同一份状态映射进 `tasks` + `change_log`，否则跨设备/线上看到的
 是与总览完全不同的世界。实现见 `app/services/log_bridge.py`。
 """
+
 import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
@@ -167,9 +168,7 @@ def _subtask_parent(conn: sqlite3.Connection, subtask_id: int) -> Optional[int]:
 def add_subtask(log_id: int, title: str) -> int:
     conn = get_connection()
     try:
-        cursor = conn.execute(
-            "INSERT INTO subtasks (log_id, title) VALUES (?, ?)", (log_id, title)
-        )
+        cursor = conn.execute("INSERT INTO subtasks (log_id, title) VALUES (?, ?)", (log_id, title))
         subtask_id = int(cursor.lastrowid)
         conn.commit()
         _bridge_write(log_id)
@@ -190,9 +189,7 @@ def update_subtask(subtask_id: int, title: Optional[str] = None, done: Optional[
     conn = get_connection()
     try:
         parent = _subtask_parent(conn, subtask_id)
-        cursor = conn.execute(
-            f"UPDATE subtasks SET {sets} WHERE id = ?", (*updates.values(), subtask_id)
-        )
+        cursor = conn.execute(f"UPDATE subtasks SET {sets} WHERE id = ?", (*updates.values(), subtask_id))
         conn.commit()
         if parent is not None:
             _bridge_write(parent)
@@ -275,13 +272,9 @@ def update_log(log_id: int, **fields: Any) -> bool:
         if tags is not None:
             updates["tags"] = json.dumps(tags, ensure_ascii=False)
         if not updates:
-            return conn.execute(
-                "SELECT 1 FROM log_entries WHERE id = ?", (log_id,)
-            ).fetchone() is not None
+            return conn.execute("SELECT 1 FROM log_entries WHERE id = ?", (log_id,)).fetchone() is not None
         sets = ", ".join(f"{key} = ?" for key in updates)
-        cursor = conn.execute(
-            f"UPDATE log_entries SET {sets} WHERE id = ?", (*updates.values(), log_id)
-        )
+        cursor = conn.execute(f"UPDATE log_entries SET {sets} WHERE id = ?", (*updates.values(), log_id))
         conn.commit()
         if cursor.rowcount > 0:
             _bridge_write(log_id)
@@ -344,8 +337,7 @@ def get_recent_logs(limit: int = 50) -> list[dict[str, Any]]:
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT date, type, title, detail FROM log_entries"
-            " ORDER BY date DESC, created_at DESC LIMIT ?",
+            "SELECT date, type, title, detail FROM log_entries ORDER BY date DESC, created_at DESC LIMIT ?",
             (limit,),
         ).fetchall()
         return [dict(row) for row in rows]
@@ -373,9 +365,7 @@ def get_open_logs(limit: int = 100) -> list[dict[str, Any]]:
 def start_timer(log_id: int) -> bool:
     conn = get_connection()
     try:
-        cursor = conn.execute(
-            "UPDATE log_entries SET start_time = ? WHERE id = ?", (_now_str(), log_id)
-        )
+        cursor = conn.execute("UPDATE log_entries SET start_time = ? WHERE id = ?", (_now_str(), log_id))
         conn.commit()
         if cursor.rowcount > 0:
             _bridge_write(log_id)
@@ -522,9 +512,7 @@ def update_template(template_id: int, **fields: Any) -> bool:
     sets = ", ".join(f"{key} = ?" for key in updates)
     conn = get_connection()
     try:
-        cursor = conn.execute(
-            f"UPDATE templates SET {sets} WHERE id = ?", (*updates.values(), template_id)
-        )
+        cursor = conn.execute(f"UPDATE templates SET {sets} WHERE id = ?", (*updates.values(), template_id))
         conn.commit()
         return cursor.rowcount > 0
     finally:
@@ -607,8 +595,7 @@ def add_rule(name: str, trigger: str, conditions: dict, actions: list) -> int:
     conn = get_connection()
     try:
         cursor = conn.execute(
-            "INSERT INTO workflow_rules (name, trigger, conditions, actions)"
-            " VALUES (?, ?, ?, ?)",
+            "INSERT INTO workflow_rules (name, trigger, conditions, actions) VALUES (?, ?, ?, ?)",
             (
                 name,
                 trigger,
@@ -639,9 +626,7 @@ def update_rule(rule_id: int, **fields: Any) -> bool:
     sets = ", ".join(f"{key} = ?" for key in updates)
     conn = get_connection()
     try:
-        cursor = conn.execute(
-            f"UPDATE workflow_rules SET {sets} WHERE id = ?", (*updates.values(), rule_id)
-        )
+        cursor = conn.execute(f"UPDATE workflow_rules SET {sets} WHERE id = ?", (*updates.values(), rule_id))
         conn.commit()
         return cursor.rowcount > 0
     finally:
@@ -663,8 +648,7 @@ def touch_rule_run(rule_id: int) -> None:
     conn = get_connection()
     try:
         conn.execute(
-            "UPDATE workflow_rules SET run_count = COALESCE(run_count, 0) + 1,"
-            " last_run_at = ? WHERE id = ?",
+            "UPDATE workflow_rules SET run_count = COALESCE(run_count, 0) + 1, last_run_at = ? WHERE id = ?",
             (_now_str(), rule_id),
         )
         conn.commit()
@@ -688,9 +672,7 @@ def add_workflow_event(rule_id: Optional[int], rule_name: str, message: str) -> 
 def list_workflow_events(limit: int = 50) -> list[dict[str, Any]]:
     conn = get_connection()
     try:
-        rows = conn.execute(
-            "SELECT * FROM workflow_events ORDER BY id DESC LIMIT ?", (limit,)
-        ).fetchall()
+        rows = conn.execute("SELECT * FROM workflow_events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [dict(row) for row in rows]
     finally:
         conn.close()

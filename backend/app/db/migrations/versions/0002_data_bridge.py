@@ -9,6 +9,7 @@ Create Date: 2026-11-30
   2. 幂等：tasks.client_uuid 记 'legacy:<旧id>'，重复执行不会二次插入；
   3. 迁移后补写 change_log，保证多设备增量拉取能拿到历史数据。
 """
+
 import json
 from datetime import datetime
 
@@ -109,9 +110,7 @@ def upgrade() -> None:
 
     for row in legacy_rows:
         client_uuid = f"legacy:{row['id']}"
-        if bind.execute(
-            sa.text("SELECT 1 FROM tasks WHERE client_uuid = :u"), {"u": client_uuid}
-        ).scalar():
+        if bind.execute(sa.text("SELECT 1 FROM tasks WHERE client_uuid = :u"), {"u": client_uuid}).scalar():
             continue  # 幂等
 
         started = _parse_dt(row.get("start_time"))
@@ -162,8 +161,7 @@ def upgrade() -> None:
             if tag_id is None:
                 created_tag = bind.execute(
                     sa.text(
-                        "INSERT INTO tags (name, owner_id, created_at, updated_at)"
-                        " VALUES (:n, :o, :c, :u)"
+                        "INSERT INTO tags (name, owner_id, created_at, updated_at) VALUES (:n, :o, :c, :u)"
                     ),
                     {"n": tag_name, "o": owner_id, "c": now, "u": now},
                 )
@@ -259,7 +257,9 @@ def downgrade() -> None:
     # 实测踩过：标着 ✅ 的 M0 红线用例 5（downgrade base → upgrade head 可反复执行）
     # 在空库上根本跑不通——之前只在带旧表的生产库上验过，正好遮住了这个分支。
     if sa.inspect(bind).has_table("log_entries"):
-        bind.execute(sa.text(
-            "DELETE FROM projects WHERE name IN"
-            " (SELECT DISTINCT project FROM log_entries WHERE TRIM(project) <> '')"
-        ))
+        bind.execute(
+            sa.text(
+                "DELETE FROM projects WHERE name IN"
+                " (SELECT DISTINCT project FROM log_entries WHERE TRIM(project) <> '')"
+            )
+        )

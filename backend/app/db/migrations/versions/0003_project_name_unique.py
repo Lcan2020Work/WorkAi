@@ -17,6 +17,7 @@ Create Date: 2026-12-01
 tasks.project_id 的指向变化属于服务端内部的归属修正，不是一次需要同步的字段写入。
 将来 projects 接入同步时，这个迁移需要一并补记，届时请按 change_log 契约重写。
 """
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -89,8 +90,10 @@ def upgrade() -> None:
             sqlite_where=sa.text("deleted_at IS NULL"),
             postgresql_where=sa.text("deleted_at IS NULL"),
         )
-    print(f"[0003] 合并同名项目重复行 {merged} 条（{len(dup_groups)} 组），"
-          f"索引 {INDEX_NAME} {'已存在' if INDEX_NAME in existing else '已新建'}")
+    print(
+        f"[0003] 合并同名项目重复行 {merged} 条（{len(dup_groups)} 组），"
+        f"索引 {INDEX_NAME} {'已存在' if INDEX_NAME in existing else '已新建'}"
+    )
 
 
 def downgrade() -> None:

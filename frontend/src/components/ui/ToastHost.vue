@@ -3,7 +3,12 @@ import { useToastStore } from '@/stores/toast'
 
 const toast = useToastStore()
 
-const toneClass = { success: 'tone-emerald', danger: 'tone-rose', info: 'tone-cyan', warning: 'tone-amber' } as const
+const toneClass = {
+  success: 'tone-emerald',
+  danger: 'tone-rose',
+  info: 'tone-cyan',
+  warning: 'tone-amber',
+} as const
 </script>
 
 <template>

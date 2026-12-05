@@ -102,7 +102,13 @@ async function load() {
 
 onMounted(load)
 // B6：过滤条件改由 computed 自动响应，无需 watch filters
-watch(filters, () => { /* cache 计算属性自动重算，无需额外 fetch */ }, { deep: true })
+watch(
+  filters,
+  () => {
+    /* cache 计算属性自动重算，无需额外 fetch */
+  },
+  { deep: true },
+)
 
 /* 八轮：仪表语言延伸——示波镜 blip 点击=状态过滤，灯条=链路/过滤操控 */
 const SCOPE_TONES: Record<LogType, ScopeItem['tone']> = {
@@ -261,7 +267,11 @@ async function onMove(id: number, type: LogType) {
       await cache.updateLocal(t.key, { status: type })
       await offline.mergeIntoCreateOp(t.ref_uuid!, { status: type })
     } else {
-      const updated = await updateTask(id, { status: type, base_version: t.version }, crypto.randomUUID())
+      const updated = await updateTask(
+        id,
+        { status: type, base_version: t.version },
+        crypto.randomUUID(),
+      )
       await cache.applyTask(updated)
     }
     toast.push(`已流转至「${LOG_TYPE_META[type].label}」`, 'info')
@@ -399,7 +409,9 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
           {{ mode === 'list' ? '全部记录' : mode === 'board' ? '状态看板 · 拖拽流转' : '时间轴' }}
         </h3>
         <span class="zone-meta">
-          {{ logs.length }} 条<template v-if="truncated"> · 仅载前 200 / 共 {{ serverTotal }}</template>
+          {{ logs.length }} 条<template v-if="truncated">
+            · 仅载前 200 / 共 {{ serverTotal }}</template
+          >
         </span>
       </header>
 

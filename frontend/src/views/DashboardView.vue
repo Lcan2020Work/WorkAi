@@ -50,7 +50,14 @@ import {
   modalLeave,
   setFxTier,
 } from '@/utils/motion'
-import { cycleVolume, getVolumeLevel, playSound, SOUND_EVENT, volumeLabel, volumeToast } from '@/utils/sound'
+import {
+  cycleVolume,
+  getVolumeLevel,
+  playSound,
+  SOUND_EVENT,
+  volumeLabel,
+  volumeToast,
+} from '@/utils/sound'
 
 /**
  * 今日任务 feed（B3 / D-8）：读写同切 `/tasks`。适配产物的 id 是 **task id**，
@@ -286,10 +293,34 @@ const motto = computed(() => {
 })
 
 const telemetry = computed(() => [
-  { key: 'done', label: '已完成', value: mixKnown.value ? doneCount.value : '—', tone: 'success', raw: todayMix.value?.by_status.done ?? 0 },
-  { key: 'doing', label: '进行中', value: mixKnown.value ? doingCount.value : '—', tone: 'primary', raw: todayMix.value?.by_status.doing ?? 0 },
-  { key: 'todo', label: '待办', value: mixKnown.value ? todoCount.value : '—', tone: 'warning', raw: todayMix.value?.by_status.todo ?? 0 },
-  { key: 'blocked', label: '阻塞', value: mixKnown.value ? blockedCount.value : '—', tone: 'danger', raw: todayMix.value?.by_status.blocked ?? 0 },
+  {
+    key: 'done',
+    label: '已完成',
+    value: mixKnown.value ? doneCount.value : '—',
+    tone: 'success',
+    raw: todayMix.value?.by_status.done ?? 0,
+  },
+  {
+    key: 'doing',
+    label: '进行中',
+    value: mixKnown.value ? doingCount.value : '—',
+    tone: 'primary',
+    raw: todayMix.value?.by_status.doing ?? 0,
+  },
+  {
+    key: 'todo',
+    label: '待办',
+    value: mixKnown.value ? todoCount.value : '—',
+    tone: 'warning',
+    raw: todayMix.value?.by_status.todo ?? 0,
+  },
+  {
+    key: 'blocked',
+    label: '阻塞',
+    value: mixKnown.value ? blockedCount.value : '—',
+    tone: 'danger',
+    raw: todayMix.value?.by_status.blocked ?? 0,
+  },
 ])
 
 function barWidth(raw: number): string {
@@ -334,7 +365,15 @@ const readouts = computed<Readout[]>(() => {
     to?: string,
   ): void {
     if (!card) {
-      out.push({ key, label, value: '—', note: '等待 /overview', tone: 'neutral', state: 'idle', to })
+      out.push({
+        key,
+        label,
+        value: '—',
+        note: '等待 /overview',
+        tone: 'neutral',
+        state: 'idle',
+        to,
+      })
       return
     }
     if (!card.available) {
@@ -450,7 +489,14 @@ function fireCompletePulse() {
     gsap.fromTo(
       pctEl.value,
       { scale: 1 },
-      { scale: 1.14, duration: 0.22, ease: 'power2.out', yoyo: true, repeat: 1, clearProps: 'transform' },
+      {
+        scale: 1.14,
+        duration: 0.22,
+        ease: 'power2.out',
+        yoyo: true,
+        repeat: 1,
+        clearProps: 'transform',
+      },
     )
   }
 }

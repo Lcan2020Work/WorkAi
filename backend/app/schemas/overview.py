@@ -14,6 +14,7 @@ UTC 字符串**，而所有日期型字段都是**本地日历日**。/tasks 沿
 TD-29 修的就是「naive UTC 串被当本地解析 → 显示慢 8 小时」。本接口是新建的，
 没有历史包袱，所以把基准写在值里而不是写在注释里。
 """
+
 from datetime import date
 from typing import Any, Dict, List, Optional
 
@@ -146,7 +147,7 @@ class QuoteCard(BaseModel):
 class StatusBucket(BaseModel):
     # 恒五键 WORK_STATUSES（排除 archived），缺省键补 0；前端按固定键取值
     by_status: Dict[str, int]
-    total: int      # 五键之和，服务端算，前端不做加法
+    total: int  # 五键之和，服务端算，前端不做加法
     # SUM(spent_min) 不带状态过滤（含 note/archived），与 DoneCard.focus_min 同口径
     focus_min: int
 

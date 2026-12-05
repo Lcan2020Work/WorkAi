@@ -8,8 +8,7 @@
   --font-sans:
     'Inter', 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   /* 驾驶舱遥测数字 / HUD 读数：等宽字体，全部系统本地回退 */
-  --font-mono:
-    'JetBrains Mono', 'Cascadia Code', 'SF Mono', Consolas, 'Courier New', monospace;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'SF Mono', Consolas, 'Courier New', monospace;
 
   /* 圆角体系 */
   --radius-sm: 12px;

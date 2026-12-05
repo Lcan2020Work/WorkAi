@@ -6,6 +6,7 @@
 2) local 行被删（换库/恢复的等价状态）后必须查库并重建，不再命中进程缓存（TD-11）；
 3) acting_as / auth_enabled 的上下文语义（无上下文 = 401）。
 """
+
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import delete

@@ -5,6 +5,7 @@
   - **resolve 只销账不改实体**（§四.12 红线）——实体落定必须走 push，顺序错了要能看出来；
   - 归属与存在性都回 404 `SYNC_CONFLICT_NOT_FOUND`，不给别的 owner 端开洞。
 """
+
 import uuid
 
 PUSH = "/api/v1/sync/push"
@@ -13,8 +14,12 @@ TASKS = "/api/v1/tasks"
 
 
 def new_op(**over):
-    op = {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "create",
-          "payload": {"title": "冲突-新建"}}
+    op = {
+        "client_op_id": str(uuid.uuid4()),
+        "entity": "task",
+        "op": "create",
+        "payload": {"title": "冲突-新建"},
+    }
     op.update(over)
     return op
 
@@ -34,10 +39,20 @@ def create_task(client, title="冲突-服务端建", **over):
 def make_conflict(client, title="冲突-目标"):
     """造一条真实版本冲突（服务端先动 → 客户端拿旧 base_version push），返回 (task, conflict_id)。"""
     task = create_task(client, title)
-    client.patch(f"{TASKS}/{task['id']}",
-                 json={"title": f"{title}-服务端改过", "base_version": task["version"]})
-    push(client, [new_op(op="update", entity_id=task["id"], base_version=task["version"],
-                         payload={"title": f"{title}-客户端旧改", "priority": "urgent"})])
+    client.patch(
+        f"{TASKS}/{task['id']}", json={"title": f"{title}-服务端改过", "base_version": task["version"]}
+    )
+    push(
+        client,
+        [
+            new_op(
+                op="update",
+                entity_id=task["id"],
+                base_version=task["version"],
+                payload={"title": f"{title}-客户端旧改", "priority": "urgent"},
+            )
+        ],
+    )
     got = client.get(CONFLICTS).json()["data"]
     assert got["open"] == 1, f"前置条件没造出冲突：{got}"
     return task, got["items"][0]["id"]
@@ -79,8 +94,12 @@ def test_conflict_detail_of_other_owner_is_404(client):
 
     with session_scope() as session:
         foreign = SyncConflict(
-            entity_type="task", entity_id="1", owner_id=None, reason="version_mismatch",
-            local_patch={"title": "别人的改动"}, server_snapshot={"title": "别人的服务端"},
+            entity_type="task",
+            entity_id="1",
+            owner_id=None,
+            reason="version_mismatch",
+            local_patch={"title": "别人的改动"},
+            server_snapshot={"title": "别人的服务端"},
         )
         session.add(foreign)
         session.flush()
@@ -153,8 +172,9 @@ def test_merged_roundtrip_lands_entity_then_closes_conflict(client):
     patch = {"title": local["server_snapshot"]["title"], "priority": local["local_patch"]["priority"]}
     server_version = local["server_snapshot"]["version"]
 
-    result = push(client, [new_op(op="update", entity_id=task["id"],
-                                  base_version=server_version, payload=patch)])
+    result = push(
+        client, [new_op(op="update", entity_id=task["id"], base_version=server_version, payload=patch)]
+    )
     assert (result["applied"], result["conflicts"]) == (1, 0), result["results"]
 
     assert client.post(f"{CONFLICTS}/{cid}/resolve", json={"resolution": "merged"}).status_code == 200

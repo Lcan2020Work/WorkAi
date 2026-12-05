@@ -6,6 +6,7 @@
   - 版本不符既不覆盖也不丢弃，必须落 `sync_conflicts`；
   - 删除产生墓碑而不是消失。
 """
+
 import uuid
 
 PUSH = "/api/v1/sync/push"
@@ -15,8 +16,12 @@ TASKS = "/api/v1/tasks"
 
 
 def new_op(**over):
-    op = {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "create",
-          "payload": {"title": "push-新建", "status": "doing"}}
+    op = {
+        "client_op_id": str(uuid.uuid4()),
+        "entity": "task",
+        "op": "create",
+        "payload": {"title": "push-新建", "status": "doing"},
+    }
     op.update(over)
     return op
 
@@ -57,7 +62,7 @@ def test_same_batch_duplicate_client_op_id_only_applies_once(client):
 
 # ---------------- 不变式 6：一条坏数据不连累整批 ----------------
 def test_invalid_payload_fails_only_that_op(client):
-    bad = new_op(payload={"title": ""})          # title 必填，校验不过
+    bad = new_op(payload={"title": ""})  # title 必填，校验不过
     good = new_op(payload={"title": "push-该活下来"})
     result = push(client, [bad, good])
 
@@ -70,11 +75,14 @@ def test_invalid_payload_fails_only_that_op(client):
 def test_unsupported_entity_and_op_fail_instead_of_422(client):
     """poison pill 回归网：未接入的 entity/op 曾经让 pydantic 直接 422 整批，
     客户端既不敢丢也永远发不出去（丢了=丢数据）。现在必须逐条 failed。"""
-    result = push(client, [
-        new_op(entity="log", payload={"title": "旧记录"}),
-        new_op(op="archive", entity_id=1),
-        new_op(payload={"title": "push-别被我连累"}),
-    ])
+    result = push(
+        client,
+        [
+            new_op(entity="log", payload={"title": "旧记录"}),
+            new_op(op="archive", entity_id=1),
+            new_op(payload={"title": "push-别被我连累"}),
+        ],
+    )
     by_status = [r["status"] for r in result["results"]]
     assert by_status == ["failed", "failed", "applied"]
     assert result["results"][0]["error"]["code"] == "SYNC_ENTITY_UNSUPPORTED"
@@ -90,11 +98,15 @@ def test_stale_base_version_becomes_conflict_and_persists(client):
     tid = task["id"]
 
     # 先把服务端版本推到 2
-    r = client.patch(f"{TASKS}/{tid}", json={"title": "push-冲突-服务端改过", "base_version": task["version"]})
+    r = client.patch(
+        f"{TASKS}/{tid}", json={"title": "push-冲突-服务端改过", "base_version": task["version"]}
+    )
     server_version = r.json()["data"]["version"]
 
-    result = push(client, [new_op(op="update", entity_id=tid, base_version=1,
-                                 payload={"title": "push-冲突-客户端旧改"})])
+    result = push(
+        client,
+        [new_op(op="update", entity_id=tid, base_version=1, payload={"title": "push-冲突-客户端旧改"})],
+    )
     assert (result["conflicts"], result["failures"], result["applied"]) == (1, 0, 0), (
         "冲突不能记成 failed，否则客户端会当成普通失败重试覆盖"
     )
@@ -110,7 +122,9 @@ def test_conflict_survives_even_though_op_transaction_rolled_back(client):
     """冲突记录走独立短事务：外层 UoW 回滚后它必须还在（否则又变回静默丢数据）。"""
     task = create_task(client, "push-回滚不丢冲突")
     create_task(client, "push-服务端先动")
-    client.patch(f"{TASKS}/{task['id']}", json={"title": "push-服务端先动过", "base_version": task["version"]})
+    client.patch(
+        f"{TASKS}/{task['id']}", json={"title": "push-服务端先动过", "base_version": task["version"]}
+    )
 
     push(client, [new_op(op="update", entity_id=task["id"], base_version=1, payload={"title": "旧改"})])
 
@@ -127,7 +141,7 @@ def test_push_delete_writes_tombstone_into_change_stream(client):
     changes = client.get(CHANGES, params={"since": 0}).json()["data"]["changes"]
     ops = [(c["entity_id"], c["op"]) for c in changes]
     assert (str(task["id"]), "delete") in ops, "删除没进变更流 → 其它端永远删不掉"
-    assert client.get(f"{TASKS}/{task['id']}").status_code == 404   # 软删后默认不可见
+    assert client.get(f"{TASKS}/{task['id']}").status_code == 404  # 软删后默认不可见
 
 
 def test_missing_target_fails_without_killing_batch(client):

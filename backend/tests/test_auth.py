@@ -10,6 +10,7 @@
 
 审计断言只查 audit_logs 的 (action, result) 两字段——「越权/失败必留痕」是 M4 验收原文。
 """
+
 import hashlib
 from datetime import timedelta
 
@@ -151,9 +152,9 @@ def test_locked_window_expiry_allows_login(auth_env, client):
     uid = _create_user()
     with session_scope() as session:
         session.execute(
-            update(User).where(User.id == uid).values(
-                failed_count=5, locked_until=now_utc() - timedelta(minutes=1)
-            )
+            update(User)
+            .where(User.id == uid)
+            .values(failed_count=5, locked_until=now_utc() - timedelta(minutes=1))
         )
     assert _login(client).status_code == 200
 
@@ -174,16 +175,12 @@ def test_refresh_rotates_and_replay_revokes_all(auth_env, client):
     """M-14：refresh 即轮换；旧令牌再用 → 401 重放 + 该用户全部会话撤销 + 审计。"""
     _create_user()
     first = _login(client).json()["data"]
-    rotated = client.post(
-        "/api/v1/auth/refresh", json={"refresh_token": first["refresh_token"]}
-    )
+    rotated = client.post("/api/v1/auth/refresh", json={"refresh_token": first["refresh_token"]})
     assert rotated.status_code == 200
     second = rotated.json()["data"]
     assert second["refresh_token"] != first["refresh_token"]
 
-    replay = client.post(
-        "/api/v1/auth/refresh", json={"refresh_token": first["refresh_token"]}
-    )
+    replay = client.post("/api/v1/auth/refresh", json={"refresh_token": first["refresh_token"]})
     assert replay.status_code == 401
     assert replay.json()["error"]["code"] == "AUTH_REFRESH_REPLAY"
     rows = _token_rows()
@@ -196,9 +193,7 @@ def test_refresh_expired_and_unknown_rejected(auth_env, client):
     data = _login(client).json()["data"]
     with session_scope() as session:
         session.execute(update(RefreshToken).values(expires_at=now_utc()))
-    expired = client.post(
-        "/api/v1/auth/refresh", json={"refresh_token": data["refresh_token"]}
-    )
+    expired = client.post("/api/v1/auth/refresh", json={"refresh_token": data["refresh_token"]})
     assert expired.status_code == 401
     assert expired.json()["error"]["code"] == "AUTH_TOKEN_EXPIRED"
 
@@ -232,10 +227,7 @@ def test_business_api_requires_bearer_when_auth_enabled(auth_env, client):
 
     # 篡改签名 → 401
     tampered = token[:-4] + "AAAA"
-    assert (
-        client.get("/api/v1/overview", headers={"Authorization": f"Bearer {tampered}"}).status_code
-        == 401
-    )
+    assert client.get("/api/v1/overview", headers={"Authorization": f"Bearer {tampered}"}).status_code == 401
 
 
 def test_must_change_password_blocks_business_api(auth_env, client):
@@ -244,15 +236,11 @@ def test_must_change_password_blocks_business_api(auth_env, client):
     data = _login(client).json()["data"]
     assert data["user"]["must_change_password"] is True
 
-    blocked = client.get(
-        "/api/v1/overview", headers={"Authorization": f"Bearer {data['access_token']}"}
-    )
+    blocked = client.get("/api/v1/overview", headers={"Authorization": f"Bearer {data['access_token']}"})
     assert blocked.status_code == 403
     assert blocked.json()["error"]["code"] == "AUTH_PASSWORD_CHANGE_REQUIRED"
 
-    rotated = client.post(
-        "/api/v1/auth/refresh", json={"refresh_token": data["refresh_token"]}
-    )
+    rotated = client.post("/api/v1/auth/refresh", json={"refresh_token": data["refresh_token"]})
     assert rotated.status_code == 200
 
 
@@ -265,9 +253,7 @@ def test_password_change_invalidates_old_token(auth_env, client):
 
     with session_scope() as session:
         session.execute(
-            update(User)
-            .where(User.id == uid)
-            .values(password_hash=security.hash_password("NewPass-4567"))
+            update(User).where(User.id == uid).values(password_hash=security.hash_password("NewPass-4567"))
         )
     relogin = client.get("/api/v1/overview", headers=headers)
     assert relogin.status_code == 401
@@ -305,9 +291,7 @@ def test_change_password_full_flow(auth_env, client):
     stale = client.get("/api/v1/overview", headers=old_headers)
     assert stale.status_code == 401
     assert stale.json()["error"]["code"] == "AUTH_TOKEN_INVALID"
-    replay = client.post(
-        "/api/v1/auth/refresh", json={"refresh_token": data["refresh_token"]}
-    )
+    replay = client.post("/api/v1/auth/refresh", json={"refresh_token": data["refresh_token"]})
     assert replay.status_code == 401
     assert replay.json()["error"]["code"] == "AUTH_REFRESH_REPLAY"
 

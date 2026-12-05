@@ -1,4 +1,5 @@
 """项目仓储。"""
+
 from typing import Any, List, Optional
 
 from sqlalchemy import case, func, select
@@ -10,8 +11,17 @@ from app.db.models.base import apply_patch, now_utc
 from app.modules.work.task_repo import _as_date
 
 PATCHABLE = {
-    "name", "code", "description", "status", "color",
-    "root_path", "open_command", "owner_name", "start_date", "target_date", "ext",
+    "name",
+    "code",
+    "description",
+    "status",
+    "color",
+    "root_path",
+    "open_command",
+    "owner_name",
+    "start_date",
+    "target_date",
+    "ext",
 }
 
 
@@ -37,9 +47,7 @@ class ProjectRepository:
           `updated_at` 在大面积回填/迁移后极可能并列，没有次级键则排序不确定，
           同一次首屏刷两次项目会自己换位。
         """
-        stmt = select(Project).where(
-            Project.deleted_at.is_(None), Project.owner_id == owner_id
-        )
+        stmt = select(Project).where(Project.deleted_at.is_(None), Project.owner_id == owner_id)
         if status is not None:
             stmt = stmt.where(Project.status == status)
         elif not include_archived:
@@ -140,18 +148,13 @@ class ProjectRepository:
         # TD-27：分母排除 note/archived。写成条件求和而不是给整条语句加 where，是因为
         # spent_min 必须继续统计全部可见行——随笔上记的工时是真花掉的时间，把它从
         # 投入里剔掉会让「这个项目花了多久」跟着虚低（那是另一个错数，不是修正）。
-        stmt = (
-            select(
-                func.sum(
-                    case((Task.status.notin_(PROGRESS_EXCLUDED_STATUSES), 1), else_=0)
-                ).label("total"),
-                func.sum(case((Task.status == "done", 1), else_=0)).label("done"),
-                func.sum(case((Task.status == "doing", 1), else_=0)).label("doing"),
-                func.sum(case((Task.status == "blocked", 1), else_=0)).label("blocked"),
-                func.coalesce(func.sum(Task.spent_min), 0).label("spent_min"),
-            )
-            .where(*visible)
-        )
+        stmt = select(
+            func.sum(case((Task.status.notin_(PROGRESS_EXCLUDED_STATUSES), 1), else_=0)).label("total"),
+            func.sum(case((Task.status == "done", 1), else_=0)).label("done"),
+            func.sum(case((Task.status == "doing", 1), else_=0)).label("doing"),
+            func.sum(case((Task.status == "blocked", 1), else_=0)).label("blocked"),
+            func.coalesce(func.sum(Task.spent_min), 0).label("spent_min"),
+        ).where(*visible)
         row = self._session.execute(stmt).one()
         total = int(row.total or 0)
         done = int(row.done or 0)

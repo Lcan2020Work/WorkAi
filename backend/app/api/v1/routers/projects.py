@@ -15,6 +15,7 @@
 
 因此 §六 表里的 `PROJECT_NAME_REQUIRED` 一并推迟——不发明这一轮用不到的错误码。
 """
+
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query
@@ -70,9 +71,7 @@ def list_projects(
         recent_first=recent_first,
     )
     today = clock.local_today()
-    items: List[ProjectOut] = [
-        _serialize(p, uow, owner_id, today, with_stats=with_stats) for p in projects
-    ]
+    items: List[ProjectOut] = [_serialize(p, uow, owner_id, today, with_stats=with_stats) for p in projects]
     # total 恒等于条数（无分页），给锚点断言一个明确可读的来源
     return ok(items, PageMeta(total=len(items)))
 
@@ -93,8 +92,6 @@ def get_project(
     if project is None:
         raise NotFoundError("项目不存在", code="PROJECT_NOT_FOUND")
     return {
-        "data": _serialize(
-            project, uow, owner_id, clock.local_today(), with_stats=with_stats
-        ),
+        "data": _serialize(project, uow, owner_id, clock.local_today(), with_stats=with_stats),
         "meta": None,
     }

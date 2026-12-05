@@ -3,6 +3,7 @@
 可见范围当前 = 未软删除 + owner 匹配；M4 换成 scope（self/group/all）注入，
 调用方签名不变，避免二次改造。
 """
+
 from datetime import date as date_type
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -22,12 +23,28 @@ from app.db.models.base import apply_patch, now_utc
 
 # 可创建字段
 CREATABLE = {
-    "title", "detail", "status", "priority", "work_date", "due_date", "project_id",
-    "link", "external_ref", "plan_min", "spent_min", "is_key", "sort_order",
-    "outcome_flags", "source", "source_ref", "ext", "client_uuid",
+    "title",
+    "detail",
+    "status",
+    "priority",
+    "work_date",
+    "due_date",
+    "project_id",
+    "link",
+    "external_ref",
+    "plan_min",
+    "spent_min",
+    "is_key",
+    "sort_order",
+    "outcome_flags",
+    "source",
+    "source_ref",
+    "ext",
+    "client_uuid",
     # TD-29：桥接的计时字段原来不在白名单里被静默丢弃，tasks 永远拿不到
     # started/ended，且 _diff 每次计时写入都判「幻影漂移」白跑一次 update。
-    "started_at", "ended_at",
+    "started_at",
+    "ended_at",
 }
 # 可 patch 字段（不含 client_uuid 等只写字段）
 PATCHABLE = CREATABLE - {"client_uuid"}
@@ -68,9 +85,7 @@ class TaskRepository:
         self._session = session
 
     # ---------------- 读 ----------------
-    def _owner_predicates(
-        self, *, owner_id: Any = _UNSET, owner_ids: Any = _UNSET
-    ) -> List[Any]:
+    def _owner_predicates(self, *, owner_id: Any = _UNSET, owner_ids: Any = _UNSET) -> List[Any]:
         """归属谓词（M4a 第 3 步）：owner_id=精确匹配；owner_ids=None 不过滤（all），
         空列表给恒假谓词（不返回任何行，绝不退化成不过滤）。"""
         preds: List[Any] = []
@@ -180,10 +195,10 @@ class TaskRepository:
             where.append(func.date(Task.work_date) == work_date)
         date_from = _as_date(work_date_from)
         if date_from is not None:
-            where.append(Task.work_date >= date_from)   # 含边界
+            where.append(Task.work_date >= date_from)  # 含边界
         date_to = _as_date(work_date_to)
         if date_to is not None:
-            where.append(Task.work_date <= date_to)     # 含边界
+            where.append(Task.work_date <= date_to)  # 含边界
         if only_key:
             where.append(Task.is_key.is_(True))
         if keyword:
@@ -231,15 +246,10 @@ class TaskRepository:
         ]
         overdue_where = where + [Task.work_date < today]
         count = int(
-            self._session.execute(
-                select(func.count()).select_from(Task).where(*where)
-            ).scalar_one()
-            or 0
+            self._session.execute(select(func.count()).select_from(Task).where(*where)).scalar_one() or 0
         )
         overdue_count = int(
-            self._session.execute(
-                select(func.count()).select_from(Task).where(*overdue_where)
-            ).scalar_one()
+            self._session.execute(select(func.count()).select_from(Task).where(*overdue_where)).scalar_one()
             or 0
         )
         # 逾期置顶在 SQLite 下写 `(work_date < today) DESC` 也能跑，但换 PG 就撞
@@ -294,10 +304,7 @@ class TaskRepository:
             stamp < end_utc,
         ]
         count = int(
-            self._session.execute(
-                select(func.count()).select_from(Task).where(*where)
-            ).scalar_one()
-            or 0
+            self._session.execute(select(func.count()).select_from(Task).where(*where)).scalar_one() or 0
         )
         stmt = (
             select(Task)
@@ -321,9 +328,7 @@ class TaskRepository:
         """
         return self.focus_between(owner_id, work_date, work_date)
 
-    def focus_between(
-        self, owner_id: Optional[int], date_from: date_type, date_to: date_type
-    ) -> int:
+    def focus_between(self, owner_id: Optional[int], date_from: date_type, date_to: date_type) -> int:
         """区间内投入分钟（含边界），**不带状态过滤**（含 note/archived）。
 
         §四.8 的 `status_counts.*.focus_min` 与 §四.3 的 `done_today.focus_min`
@@ -386,9 +391,7 @@ class TaskRepository:
         rows = self._session.execute(
             select(
                 Task.work_date,
-                func.sum(
-                    case((Task.status.notin_(PROGRESS_EXCLUDED_STATUSES), 1), else_=0)
-                ),
+                func.sum(case((Task.status.notin_(PROGRESS_EXCLUDED_STATUSES), 1), else_=0)),
                 func.sum(case((Task.status == "done", 1), else_=0)),
             )
             .where(
@@ -426,9 +429,9 @@ class TaskRepository:
             Task.work_date == work_date,
         ]
         sums = {
-            kind: func.sum(
-                case((func.json_extract(Task.outcome_flags, f"$.{kind}") == 1, 1), else_=0)
-            ).label(f"n_{kind}")
+            kind: func.sum(case((func.json_extract(Task.outcome_flags, f"$.{kind}") == 1, 1), else_=0)).label(
+                f"n_{kind}"
+            )
             for kind in kinds
         }
         row = self._session.execute(select(*sums.values()).where(*visible)).one()

@@ -3,6 +3,7 @@
 兼容策略：新响应同时输出 `detail`（旧 api/client.ts 拦截器读它）与结构化 `error{}`，
 M1 前端切完后可移除 detail 字段。旧路由的 HTTPException 保持原样，不受影响。
 """
+
 import logging
 from typing import Any, Dict, Optional
 

@@ -5,6 +5,7 @@
   - 幂等由 client_op_id 保证，因此客户端可以安全重发整批；
   - 版本冲突不算失败：状态 conflict，服务端已独立落 sync_conflicts，客户端不再丢数据。
 """
+
 from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field

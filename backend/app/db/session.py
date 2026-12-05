@@ -7,6 +7,7 @@
   1. 与 SQLAlchemy 指向同一个数据库文件（修复 cwd 不同导致「两个库」的隐患）；
   2. 每条旧连接同样开启 WAL / foreign_keys / busy_timeout（旧实现完全没开）。
 """
+
 import sqlite3
 
 from app.core.config import get_settings

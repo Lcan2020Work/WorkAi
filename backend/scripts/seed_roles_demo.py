@@ -23,6 +23,7 @@ TD-22（`users ↔ groups` FK 环）写入顺序，禁止「先填环再修环�
 推荐演示库单独指：
     DATABASE_PATH=backend/data/demo_auth.db  AUTH_ENABLED=true
 """
+
 import argparse
 import secrets
 import sqlite3
@@ -50,29 +51,62 @@ GROUPS = (
 )
 
 USERS = (
-    {"username": "zhang.lei", "display_name": "张雷", "role": Role.LEADER.value,
-     "group": "rd", "job_title": "研发组长"},
-    {"username": "li.si", "display_name": "李四", "role": Role.MEMBER.value,
-     "group": "rd", "job_title": None},
-    {"username": "wang.wu", "display_name": "王五", "role": Role.MEMBER.value,
-     "group": "rd", "job_title": None},
-    {"username": "zhao.liu", "display_name": "赵六", "role": Role.MEMBER.value,
-     "group": "mkt", "job_title": None},
-    {"username": "wang.zong", "display_name": "王总", "role": Role.BOSS.value,
-     "group": None, "job_title": None},
-    {"username": "admin", "display_name": "管理员", "role": Role.ADMIN.value,
-     "group": None, "job_title": None},
-    {"username": "root", "display_name": "超级管理员", "role": Role.SUPER_ADMIN.value,
-     "group": None, "job_title": None},
+    {
+        "username": "zhang.lei",
+        "display_name": "张雷",
+        "role": Role.LEADER.value,
+        "group": "rd",
+        "job_title": "研发组长",
+    },
+    {
+        "username": "li.si",
+        "display_name": "李四",
+        "role": Role.MEMBER.value,
+        "group": "rd",
+        "job_title": None,
+    },
+    {
+        "username": "wang.wu",
+        "display_name": "王五",
+        "role": Role.MEMBER.value,
+        "group": "rd",
+        "job_title": None,
+    },
+    {
+        "username": "zhao.liu",
+        "display_name": "赵六",
+        "role": Role.MEMBER.value,
+        "group": "mkt",
+        "job_title": None,
+    },
+    {
+        "username": "wang.zong",
+        "display_name": "王总",
+        "role": Role.BOSS.value,
+        "group": None,
+        "job_title": None,
+    },
+    {
+        "username": "admin",
+        "display_name": "管理员",
+        "role": Role.ADMIN.value,
+        "group": None,
+        "job_title": None,
+    },
+    {
+        "username": "root",
+        "display_name": "超级管理员",
+        "role": Role.SUPER_ADMIN.value,
+        "group": None,
+        "job_title": None,
+    },
 )
 
 # 组长 → 组（groups.leader_id 与 group_members.role_in_group 两处同步的唯一真源）
 GROUP_LEADERS = {"rd": "zhang.lei"}
 
 # 剔除易混淆字符（0/O/1/l/I），演示密码要能手输
-_PASSWORD_CHARS = "".join(
-    c for c in string.ascii_letters + string.digits if c not in "0O1lI"
-)
+_PASSWORD_CHARS = "".join(c for c in string.ascii_letters + string.digits if c not in "0O1lI")
 
 
 def _demo_password(length: int = 12) -> str:
@@ -114,8 +148,7 @@ def _guard_target(allow_auth_db: bool) -> Path:
 
 def _seed(password: str, apply: bool, schema_ready: bool = True) -> dict:
     """按 TD-22 顺序建组建人再互绑；`apply=False` 只查不写。"""
-    stats = {"groups_new": 0, "groups_exist": 0, "users_new": 0, "users_exist": 0,
-             "members_new": 0}
+    stats = {"groups_new": 0, "groups_exist": 0, "users_new": 0, "users_exist": 0, "members_new": 0}
     group_state: dict[str, str] = {}
     user_state: dict[str, str] = {}
     group_ids: dict[str, int] = {}
@@ -129,15 +162,12 @@ def _seed(password: str, apply: bool, schema_ready: bool = True) -> dict:
         for spec in USERS:
             stats["users_new"] += 1
             user_state[spec["username"]] = "新建"
-        return {"stats": stats, "groups": group_state, "users": user_state,
-                "root_id": None}
+        return {"stats": stats, "groups": group_state, "users": user_state, "root_id": None}
 
     with session_scope() as session:
         # ① 建组：leader_id 留空（TD-22：环只能先断后连，禁止先填环再修环）
         for spec in GROUPS:
-            group = session.execute(
-                select(Group).where(Group.name == spec["name"])
-            ).scalar_one_or_none()
+            group = session.execute(select(Group).where(Group.name == spec["name"])).scalar_one_or_none()
             if group is None:
                 stats["groups_new"] += 1
                 group_state[spec["code"]] = "新建"
@@ -153,9 +183,7 @@ def _seed(password: str, apply: bool, schema_ready: bool = True) -> dict:
 
         # ② 建人：primary_group_id 留空；新建账号统一临时密码 + 首登改密标记
         for spec in USERS:
-            user = session.execute(
-                select(User).where(User.username == spec["username"])
-            ).scalar_one_or_none()
+            user = session.execute(select(User).where(User.username == spec["username"])).scalar_one_or_none()
             if user is None:
                 stats["users_new"] += 1
                 user_state[spec["username"]] = "新建"
@@ -209,16 +237,18 @@ def _seed(password: str, apply: bool, schema_ready: bool = True) -> dict:
             for code, username in GROUP_LEADERS.items():
                 session.get(Group, group_ids[code]).leader_id = user_ids[username]
 
-    return {"stats": stats, "groups": group_state, "users": user_state,
-            "root_id": user_ids.get("root") if apply else None}
+    return {
+        "stats": stats,
+        "groups": group_state,
+        "users": user_state,
+        "root_id": user_ids.get("root") if apply else None,
+    }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="五角色演示种子（权限矩阵 §6.1）")
     parser.add_argument("--apply", action="store_true", help="真正写入（不加就只打印计划）")
-    parser.add_argument(
-        "--allow-auth-db", action="store_true", help="生产库路径也允许写入（双确认）"
-    )
+    parser.add_argument("--allow-auth-db", action="store_true", help="生产库路径也允许写入（双确认）")
     args = parser.parse_args()
 
     path = _guard_target(args.allow_auth_db)
@@ -246,19 +276,24 @@ def main() -> int:
     print("组计划：")
     for spec in GROUPS:
         leader = GROUP_LEADERS.get(spec["code"], "—")
-        print(f"  {spec['name']}（{spec['code']}） leader={leader}  "
-              f"{result['groups'][spec['code']]}")
+        print(f"  {spec['name']}（{spec['code']}） leader={leader}  {result['groups'][spec['code']]}")
     print("账号计划：")
     for spec in USERS:
         group = spec["group"] or "—"
-        print(f"  {spec['username']:<10} {spec['role']:<11} 组={group:<4} "
-              f"{result['users'][spec['username']]}")
+        print(
+            f"  {spec['username']:<10} {spec['role']:<11} 组={group:<4} {result['users'][spec['username']]}"
+        )
 
     verb = "新建" if args.apply else "将新建"
-    skip = "" if not (stats["groups_exist"] or stats["users_exist"]) else \
-        f"，已存在跳过 组 {stats['groups_exist']} / 账号 {stats['users_exist']}"
-    print(f"结果：{verb}组 {stats['groups_new']} 个、账号 {stats['users_new']} 个"
-          f"{'、成员关系 ' + str(stats['members_new']) + ' 条' if args.apply else ''}{skip}")
+    skip = (
+        ""
+        if not (stats["groups_exist"] or stats["users_exist"])
+        else f"，已存在跳过 组 {stats['groups_exist']} / 账号 {stats['users_exist']}"
+    )
+    print(
+        f"结果：{verb}组 {stats['groups_new']} 个、账号 {stats['users_new']} 个"
+        f"{'、成员关系 ' + str(stats['members_new']) + ' 条' if args.apply else ''}{skip}"
+    )
 
     if args.apply:
         audit.record(

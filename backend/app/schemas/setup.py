@@ -1,4 +1,5 @@
 """首位超级管理员引导的请求 / 响应模型（M4a，权限矩阵 §2.4）。"""
+
 from typing import Optional
 
 from pydantic import BaseModel, Field

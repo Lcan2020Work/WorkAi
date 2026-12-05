@@ -207,8 +207,7 @@ function skipAdopt() {
   overflow: hidden;
   background:
     radial-gradient(60% 50% at 50% 0%, var(--aurora-2), transparent 70%),
-    radial-gradient(45% 40% at 85% 80%, var(--aurora-3), transparent 70%),
-    var(--bg-base);
+    radial-gradient(45% 40% at 85% 80%, var(--aurora-3), transparent 70%), var(--bg-base);
 }
 
 .setup-aurora {
