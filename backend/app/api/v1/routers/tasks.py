@@ -4,6 +4,7 @@ M4a 第 3 步：读写一律先过权限点（require，权限矩阵 §四），
 `scope_owner_ids()` 的数据范围过滤（§2.2）；范围外直访 → 403 ACL_DENIED + denied 审计。
 说明：B7-α 起路由文件已整体迁入 api/v1/routers/（原「>8 个则迁移」的约定已兑现，ADR-018）。
 """
+
 from datetime import date
 from typing import Optional
 
@@ -77,8 +78,12 @@ def create_task(
     target_owner = data.pop("owner_id", None) or user.id
     ensure_assign_capability(user, target_owner)
     task = task_service.create_from_raw(
-        uow, target_owner, data, actor_id=user.id,
-        client_op_id=client_op_id, device_id=device_id,
+        uow,
+        target_owner,
+        data,
+        actor_id=user.id,
+        client_op_id=client_op_id,
+        device_id=device_id,
     )
     return {"data": task, "meta": None}
 
@@ -119,9 +124,7 @@ def delete_task(
     device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
     client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
-    task_service.delete_task(
-        uow, user.id, task_id, client_op_id=client_op_id, device_id=device_id
-    )
+    task_service.delete_task(uow, user.id, task_id, client_op_id=client_op_id, device_id=device_id)
     return {"data": None, "meta": None}
 
 
@@ -133,9 +136,7 @@ def restore_task(
     device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
     client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
-    task = task_service.restore_task(
-        uow, user.id, task_id, client_op_id=client_op_id, device_id=device_id
-    )
+    task = task_service.restore_task(uow, user.id, task_id, client_op_id=client_op_id, device_id=device_id)
     return {"data": task, "meta": None}
 
 
@@ -176,9 +177,12 @@ def start_task_timer(
     client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
     task = task_service.start_timer(
-        uow, user.id, task_id,
+        uow,
+        user.id,
+        task_id,
         at=payload.at if payload else None,
-        client_op_id=client_op_id, device_id=device_id,
+        client_op_id=client_op_id,
+        device_id=device_id,
     )
     return {"data": task, "meta": None}
 
@@ -193,9 +197,12 @@ def stop_task_timer(
     client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
     task = task_service.stop_timer(
-        uow, user.id, task_id,
+        uow,
+        user.id,
+        task_id,
         at=payload.at if payload else None,
-        client_op_id=client_op_id, device_id=device_id,
+        client_op_id=client_op_id,
+        device_id=device_id,
     )
     return {"data": task, "meta": None}
 
@@ -210,8 +217,12 @@ def create_subtask(
     client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
     task = task_service.add_subtask(
-        uow, user.id, task_id, payload.title,
-        client_op_id=client_op_id, device_id=device_id,
+        uow,
+        user.id,
+        task_id,
+        payload.title,
+        client_op_id=client_op_id,
+        device_id=device_id,
     )
     return {"data": task, "meta": None}
 
@@ -227,9 +238,14 @@ def patch_subtask(
     client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
     task = task_service.update_subtask(
-        uow, user.id, task_id, subtask_id,
-        title=payload.title, done=payload.done,
-        client_op_id=client_op_id, device_id=device_id,
+        uow,
+        user.id,
+        task_id,
+        subtask_id,
+        title=payload.title,
+        done=payload.done,
+        client_op_id=client_op_id,
+        device_id=device_id,
     )
     return {"data": task, "meta": None}
 
@@ -244,7 +260,11 @@ def delete_subtask(
     client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
     task = task_service.delete_subtask(
-        uow, user.id, task_id, subtask_id,
-        client_op_id=client_op_id, device_id=device_id,
+        uow,
+        user.id,
+        task_id,
+        subtask_id,
+        client_op_id=client_op_id,
+        device_id=device_id,
     )
     return {"data": task, "meta": None}

@@ -1,4 +1,5 @@
 """登录 / 刷新 / 登出的请求与响应模型（M4a，权限矩阵 §2.1）。"""
+
 from typing import Optional
 
 from pydantic import BaseModel, Field

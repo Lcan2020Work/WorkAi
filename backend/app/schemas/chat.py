@@ -1,4 +1,5 @@
 """AI 对话 / 简报 / 建议 / 报告的请求与响应模型。"""
+
 from typing import Literal
 
 from pydantic import BaseModel, Field

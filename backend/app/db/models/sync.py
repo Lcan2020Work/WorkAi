@@ -5,6 +5,7 @@ change_log 是「唯一事实流」：任何实体写入都在同一事务内追
   - pull：客户端按 since 游标增量拉取
 版本不符 → 409 且写 sync_conflicts，**永不静默丢弃**（旧实现丢数据的根治）。
 """
+
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -36,9 +37,7 @@ class ChangeLog(Base):
     entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
     entity_id: Mapped[str] = mapped_column(String(64), nullable=False)
     op: Mapped[str] = mapped_column(String(16), nullable=False)  # create/update/delete/restore
-    owner_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), index=True
-    )
+    owner_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     actor_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     patch: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON)  # 删除只存摘要，不存正文
     version_after: Mapped[Optional[int]] = mapped_column(Integer)
@@ -59,9 +58,7 @@ class SyncConflict(Base, TimestampMixin):
     entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
     entity_id: Mapped[str] = mapped_column(String(64), nullable=False)
     # 归属人：多人后冲突必须按 owner 隔离，否则 A 会看到 B 的冲突
-    owner_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), index=True
-    )
+    owner_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     device_id: Mapped[Optional[str]] = mapped_column(String(64))
     client_op_id: Mapped[Optional[str]] = mapped_column(String(36))
     reason: Mapped[str] = mapped_column(
@@ -82,9 +79,7 @@ class SyncDevice(Base, TimestampMixin):
     device_key: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[Optional[str]] = mapped_column(String(80))
     platform: Mapped[Optional[str]] = mapped_column(String(24))  # web/electron/android/server
-    user_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), index=True
-    )
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     last_cursor: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     last_pushed_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
@@ -97,9 +92,7 @@ class Notification(Base, TimestampMixin):
     __table_args__ = (Index("ix_notify_user_read", "user_id", "read_at"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    user_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True
-    )
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     level: Mapped[str] = mapped_column(
         String(12), default="info", server_default=text("'info'")
     )  # info/warn/success

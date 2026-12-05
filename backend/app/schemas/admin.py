@@ -2,6 +2,7 @@
 
 管理面视图刻意不含 password_hash；临时密码只在建号 / 重置响应里出现一次。
 """
+
 from datetime import datetime
 from typing import Dict, Optional
 

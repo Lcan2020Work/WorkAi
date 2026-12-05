@@ -9,6 +9,7 @@
 3) refresh token 是不透明随机串（不参与 JWT），服务端只存 sha256；轮换与重放检测
    在 services/auth_service.py。
 """
+
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -128,10 +129,6 @@ def decode_access_token(token: str) -> dict:
             options={"require": ["exp", "sub"]},
         )
     except jwt.ExpiredSignatureError:
-        raise UnauthorizedError(
-            "登录已过期，请刷新或重新登录", code=ErrorCode.AUTH_TOKEN_EXPIRED
-        ) from None
+        raise UnauthorizedError("登录已过期，请刷新或重新登录", code=ErrorCode.AUTH_TOKEN_EXPIRED) from None
     except jwt.InvalidTokenError:
-        raise UnauthorizedError(
-            "登录凭据无效，请重新登录", code=ErrorCode.AUTH_TOKEN_INVALID
-        ) from None
+        raise UnauthorizedError("登录凭据无效，请重新登录", code=ErrorCode.AUTH_TOKEN_INVALID) from None

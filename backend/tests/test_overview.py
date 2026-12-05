@@ -10,6 +10,7 @@
 
 只有走真实 HTTP 的锚点用例按「机器今天」相对播种（见 `_seed_relative` 的理由）。
 """
+
 import re
 from datetime import date, datetime, timedelta, timezone
 
@@ -39,9 +40,9 @@ TODAY = date(2026, 12, 3)
 WEEK_START = date(2026, 11, 30)  # 12-03 是周四，本自然周起点是 11-30 周一
 REAL_NOW = datetime.now(timezone.utc)  # HTTP 路径不注入时钟，只能用真实「今天」
 
-PROJ_A = "首屏项目"   # active
-PROJ_B = "暂停项目"   # paused：证明卡片取的是 status=active 而不是「所有项目」
-PROJ_C = "归档项目"   # archived
+PROJ_A = "首屏项目"  # active
+PROJ_B = "暂停项目"  # paused：证明卡片取的是 status=active 而不是「所有项目」
+PROJ_C = "归档项目"  # archived
 
 
 # ══ 播种 ════════════════════════════════════════════════════════════════
@@ -68,19 +69,44 @@ def _seed_fixed(session, owner_id):
         # key, title, status, work_date, spent, project, priority, completed_at(UTC naive)
         ("overdue_urgent", "逾期的急事", "todo", date(2026, 11, 27), 30, pa.id, "urgent", None),
         ("today_doing", "今天在做", "doing", TODAY, 15, pa.id, "normal", None),
-        ("week_done", "本周完成", "done", date(2026, 12, 1), 60, pa.id, "normal", datetime(2026, 12, 1, 5, 0)),
+        (
+            "week_done",
+            "本周完成",
+            "done",
+            date(2026, 12, 1),
+            60,
+            pa.id,
+            "normal",
+            datetime(2026, 12, 1, 5, 0),
+        ),
         ("note", "写周报的随笔", "note", TODAY, 20, pa.id, "low", None),
         ("today_done", "今日完成", "done", TODAY, 45, pa.id, "normal", datetime(2026, 12, 2, 19, 5)),
-        ("last_week_done", "上周完成", "done", date(2026, 11, 24), 25, pb.id, "normal", datetime(2026, 11, 24, 2, 0)),
+        (
+            "last_week_done",
+            "上周完成",
+            "done",
+            date(2026, 11, 24),
+            25,
+            pb.id,
+            "normal",
+            datetime(2026, 11, 24, 2, 0),
+        ),
         ("yesterday_open", "昨天该交", "todo", date(2026, 12, 2), 0, pa.id, "important", None),
         ("blocked_old", "卡住的欠账", "blocked", date(2026, 11, 28), 0, None, "normal", None),
     ]
     ids = {}
     for key, title, status, work_date, spent, project_id, priority, stamp in specs:
-        task = tasks.create(owner_id, {
-            "title": title, "status": status, "work_date": work_date,
-            "spent_min": spent, "project_id": project_id, "priority": priority,
-        })
+        task = tasks.create(
+            owner_id,
+            {
+                "title": title,
+                "status": status,
+                "work_date": work_date,
+                "spent_min": spent,
+                "project_id": project_id,
+                "priority": priority,
+            },
+        )
         ids[key] = task.id
         if stamp is not None:
             # `create()` 对 done 行会填 `now_utc()`，而真实「现在」并不在 2026-12-03，
@@ -88,10 +114,16 @@ def _seed_fixed(session, owner_id):
             session.get(Task, task.id).completed_at = stamp
 
     # 墓碑行：证明软删没有漏进任何一张卡（spent 给大值，混进 focus_min 就会被发现）
-    dead = tasks.create(owner_id, {
-        "title": "删掉的", "status": "todo", "work_date": TODAY,
-        "spent_min": 9900, "project_id": pa.id,
-    })
+    dead = tasks.create(
+        owner_id,
+        {
+            "title": "删掉的",
+            "status": "todo",
+            "work_date": TODAY,
+            "spent_min": 9900,
+            "project_id": pa.id,
+        },
+    )
     tasks.soft_delete(dead)
     ids["_deleted"] = dead.id
     return ids, {"a": pa.id, "b": pb.id, "c": pc.id}
@@ -117,19 +149,36 @@ def _seed_relative(owner_id):
         project = ProjectRepository(session).get_or_create_by_name("锚点项目", owner_id)
         tasks = TaskRepository(session)
         for offset, status in ((-3, "todo"), (0, "doing"), (0, "blocked")):
-            tasks.create(owner_id, {
-                "title": f"锚点{status}{offset}", "status": status,
-                "work_date": today + timedelta(days=offset),
-                "project_id": project.id, "spent_min": 10,
-            })
-        tasks.create(owner_id, {
-            "title": "锚点done", "status": "done", "work_date": week_start,
-            "project_id": project.id, "spent_min": 5,
-        })
-        tasks.create(owner_id, {  # note：两边都必须把它排除在分母外
-            "title": "锚点note", "status": "note", "work_date": today,
-            "project_id": project.id, "spent_min": 7,
-        })
+            tasks.create(
+                owner_id,
+                {
+                    "title": f"锚点{status}{offset}",
+                    "status": status,
+                    "work_date": today + timedelta(days=offset),
+                    "project_id": project.id,
+                    "spent_min": 10,
+                },
+            )
+        tasks.create(
+            owner_id,
+            {
+                "title": "锚点done",
+                "status": "done",
+                "work_date": week_start,
+                "project_id": project.id,
+                "spent_min": 5,
+            },
+        )
+        tasks.create(
+            owner_id,
+            {  # note：两边都必须把它排除在分母外
+                "title": "锚点note",
+                "status": "note",
+                "work_date": today,
+                "project_id": project.id,
+                "spent_min": 7,
+            },
+        )
     return today, week_start, project.id
 
 
@@ -146,17 +195,25 @@ def _data(payload, card):
 
 def _changelog_count(owner_id):
     with session_scope() as session:
-        return int(session.execute(
-            text("SELECT COUNT(*) FROM change_log WHERE owner_id = :o"), {"o": owner_id}
-        ).scalar_one())
+        return int(
+            session.execute(
+                text("SELECT COUNT(*) FROM change_log WHERE owner_id = :o"), {"o": owner_id}
+            ).scalar_one()
+        )
 
 
 def _last_update_patch(owner_id):
     with session_scope() as session:
-        return session.execute(
-            text("SELECT patch FROM change_log WHERE owner_id = :o AND op = 'update'"
-                 " ORDER BY id DESC LIMIT 1"), {"o": owner_id}
-        ).scalar_one_or_none() or {}
+        return (
+            session.execute(
+                text(
+                    "SELECT patch FROM change_log WHERE owner_id = :o AND op = 'update'"
+                    " ORDER BY id DESC LIMIT 1"
+                ),
+                {"o": owner_id},
+            ).scalar_one_or_none()
+            or {}
+        )
 
 
 # ══ 一、信封形态（§三 规则 1 / §八.4）═══════════════════════════════════
@@ -240,7 +297,10 @@ def test_todo_card_includes_overdue_backlog(seeded):
     assert data["count"] == 4, "count 要把逾期欠账算进来"
     assert data["overdue_count"] == 3
     assert [t["title"] for t in data["items"]] == [
-        "逾期的急事", "昨天该交", "卡住的欠账", "今天在做",
+        "逾期的急事",
+        "昨天该交",
+        "卡住的欠账",
+        "今天在做",
     ], "排序应为：逾期置顶 → 优先级 → 到期日"
     assert [t["overdue"] for t in data["items"]] == [True, True, True, False]
     assert data["items"][0]["id"] == ids["overdue_urgent"]
@@ -343,17 +403,20 @@ def test_local_early_morning_completion_belongs_to_today(db, owner_id):
     """
     with session_scope() as session:
         tasks = TaskRepository(session)
-        early = tasks.create(owner_id, {
-            "title": "凌晨做完的", "status": "done", "work_date": date(2026, 12, 2),
-        })
+        early = tasks.create(
+            owner_id,
+            {
+                "title": "凌晨做完的",
+                "status": "done",
+                "work_date": date(2026, 12, 2),
+            },
+        )
         session.get(Task, early.id).completed_at = datetime(2026, 12, 1, 23, 30)
 
     payload = _build(owner_id, now=datetime(2026, 12, 1, 23, 30, tzinfo=timezone.utc))
     assert payload.meta.date == date(2026, 12, 2), "meta.date 用了 UTC 日而不是本地日"
     data = _data(payload, "done_today")
-    assert [t["title"] for t in data["items"]] == ["凌晨做完的"], (
-        "本地 00:00–08:00 的完成被归到了昨天"
-    )
+    assert [t["title"] for t in data["items"]] == ["凌晨做完的"], "本地 00:00–08:00 的完成被归到了昨天"
 
 
 def test_local_day_boundary_is_half_open(db, owner_id):
@@ -364,9 +427,14 @@ def test_local_day_boundary_is_half_open(db, owner_id):
     """
     with session_scope() as session:
         tasks = TaskRepository(session)
-        edge = tasks.create(owner_id, {
-            "title": "零点整做完的", "status": "done", "work_date": date(2026, 12, 3),
-        })
+        edge = tasks.create(
+            owner_id,
+            {
+                "title": "零点整做完的",
+                "status": "done",
+                "work_date": date(2026, 12, 3),
+            },
+        )
         session.get(Task, edge.id).completed_at = datetime(2026, 12, 2, 16, 0)
 
     prev_day = _build(owner_id, now=datetime(2026, 12, 2, 15, 59, tzinfo=timezone.utc))
@@ -427,9 +495,7 @@ def test_week_rate_matches_tasks_endpoint(client, db, owner_id):
 
     total = client.get(TASKS_URL, params=base).json()["meta"]["total"]
     done = client.get(TASKS_URL, params={**base, "status": "done"}).json()["meta"]["total"]
-    assert (done, total) == (week["done"], week["total"]), (
-        "环图与明细页各算一套 → 完成率成了不可核对的黑箱"
-    )
+    assert (done, total) == (week["done"], week["total"]), "环图与明细页各算一套 → 完成率成了不可核对的黑箱"
 
 
 # ══ 六、单卡降级（§三 规则 2 / §五.2 SAVEPOINT）═════════════════════════
@@ -442,6 +508,7 @@ def test_one_broken_card_does_not_kill_the_screen(client, db, owner_id, monkeypa
     会把事务置为 aborted，后续每张卡都 `InFailedSqlTransaction`。行为红不了，就只能
     钉结构。
     """
+
     def _boom(self, *_args, **_kwargs):
         self._session.execute(text("SELECT * FROM table_that_does_not_exist"))
 
@@ -481,6 +548,7 @@ def test_one_broken_card_does_not_kill_the_screen(client, db, owner_id, monkeypa
 
 def test_quote_failure_degrades_independently(client, db, owner_id, monkeypatch):
     """文案库读不出来时也只降级那一格（quote 是六卡里唯一不碰数据库的）。"""
+
     def _boom():
         raise OSError("quotes.json 读不到")
 
@@ -501,9 +569,14 @@ def test_flagging_outcome_roundtrips_and_is_idempotent(client, db, owner_id):
     """
     today = clock.local_today()
     with session_scope() as session:
-        task = TaskRepository(session).create(owner_id, {
-            "title": "交付方案", "status": "done", "work_date": today,
-        })
+        task = TaskRepository(session).create(
+            owner_id,
+            {
+                "title": "交付方案",
+                "status": "done",
+                "work_date": today,
+            },
+        )
         task_id = task.id
 
     def outcome_count():
@@ -524,9 +597,7 @@ def test_flagging_outcome_roundtrips_and_is_idempotent(client, db, owner_id):
 
     after = _changelog_count(owner_id)
     assert after == before + 1, "写实体必须同事务写变更流（不变式 1）"
-    assert "outcome_flags" in _last_update_patch(owner_id), (
-        "变更流里看不到这一列，多端就同步不过来"
-    )
+    assert "outcome_flags" in _last_update_patch(owner_id), "变更流里看不到这一列，多端就同步不过来"
 
     # 重放：同 key 带着不同的 body 再来一次，仍应命中幂等而不产生副作用
     replay = client.patch(
@@ -546,26 +617,39 @@ def test_outcome_needs_no_done_status(client, db, owner_id):
     这条会红——那是 §四.6 的口径，不是笔误。
     """
     with session_scope() as session:
-        TaskRepository(session).create(owner_id, {
-            "title": "客户已确认", "status": "doing", "work_date": clock.local_today(),
-            "outcome_flags": {"customer": True},
-        })
+        TaskRepository(session).create(
+            owner_id,
+            {
+                "title": "客户已确认",
+                "status": "doing",
+                "work_date": clock.local_today(),
+                "outcome_flags": {"customer": True},
+            },
+        )
     data = _data(_build(owner_id, now=REAL_NOW), "outcomes")
     assert data["counts"]["customer"] == 1
     assert data["flagged"] is True
 
 
-@pytest.mark.parametrize("flags", [
-    {"repotr": True},     # 键名打错一个字母 → 永远不计数
-    {"report": "yes"},    # 值不是真假值
-    {"report": 1.5},      # 浮点也不是真假值
-])
+@pytest.mark.parametrize(
+    "flags",
+    [
+        {"repotr": True},  # 键名打错一个字母 → 永远不计数
+        {"report": "yes"},  # 值不是真假值
+        {"report": 1.5},  # 浮点也不是真假值
+    ],
+)
 def test_invalid_outcome_flags_rejected_by_api(client, db, owner_id, flags):
     """非法 `outcome_flags` 必须 422，而不是静默存下永不上屏的数据（§六）。"""
     with session_scope() as session:
-        task = TaskRepository(session).create(owner_id, {
-            "title": "校验靶子", "status": "todo", "work_date": clock.local_today(),
-        })
+        task = TaskRepository(session).create(
+            owner_id,
+            {
+                "title": "校验靶子",
+                "status": "todo",
+                "work_date": clock.local_today(),
+            },
+        )
         task_id = task.id
     before = _changelog_count(owner_id)
 
@@ -578,9 +662,14 @@ def test_invalid_outcome_flags_rejected_by_api(client, db, owner_id, flags):
 def test_invalid_outcome_flags_rejected_in_service(db, owner_id):
     """服务层也要挡：`/sync/push` 传的是原始 dict，没有 pydantic 兜底。"""
     with session_scope() as session:
-        task = TaskRepository(session).create(owner_id, {
-            "title": "同步靶子", "status": "todo", "work_date": clock.local_today(),
-        })
+        task = TaskRepository(session).create(
+            owner_id,
+            {
+                "title": "同步靶子",
+                "status": "todo",
+                "work_date": clock.local_today(),
+            },
+        )
         task_id = task.id
 
     with UnitOfWork() as uow:
@@ -647,9 +736,15 @@ def test_status_counts_excludes_archived_but_focus_includes_it(seeded):
     """archived 不进分布（五键里没有它），但花掉的时间是真发生的 → focus 继续含。"""
     _, _, owner_id = seeded
     with session_scope() as session:
-        TaskRepository(session).create(owner_id, {
-            "title": "归档的", "status": "archived", "work_date": TODAY, "spent_min": 100,
-        })
+        TaskRepository(session).create(
+            owner_id,
+            {
+                "title": "归档的",
+                "status": "archived",
+                "work_date": TODAY,
+                "spent_min": 100,
+            },
+        )
     payload = _build(owner_id)
     sc = _status_data(payload)
     assert sc["today"]["total"] == 3, "archived 混进了分布"
@@ -685,6 +780,7 @@ def test_status_counts_matches_tasks_endpoint(client, db, owner_id):
 
 def test_status_counts_degrades_independently(client, db, owner_id, monkeypatch):
     """它坏了只降级这一个字段，九卡不受影响（信封三规则对顶层字段同样适用）。"""
+
     def _boom(self, *_args, **_kwargs):
         self._session.execute(text("SELECT * FROM table_that_does_not_exist"))
 

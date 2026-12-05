@@ -53,8 +53,8 @@ html[data-mode='cockpit'] .glass-3::after {
       color-mix(in srgb, var(--text-primary) 3%, transparent) 0 1px,
       transparent 1px 3px
     ),
-    /* 四角准星：每角一横一竖 */
-    linear-gradient(var(--hud-corner), var(--hud-corner)) 0 0 / 16px 2px,
+    /* 四角准星：每角一横一竖 */ linear-gradient(var(--hud-corner), var(--hud-corner)) 0 0 / 16px
+      2px,
     linear-gradient(var(--hud-corner), var(--hud-corner)) 0 0 / 2px 16px,
     linear-gradient(var(--hud-corner), var(--hud-corner)) 100% 0 / 16px 2px,
     linear-gradient(var(--hud-corner), var(--hud-corner)) 100% 0 / 2px 16px,
@@ -79,7 +79,13 @@ html[data-mode='cockpit'] .topbar::after {
   right: 0;
   bottom: 8px;
   height: 1px;
-  background: linear-gradient(90deg, var(--hud-line), transparent 30%, transparent 70%, var(--hud-line));
+  background: linear-gradient(
+    90deg,
+    var(--hud-line),
+    transparent 30%,
+    transparent 70%,
+    var(--hud-line)
+  );
 }
 
 html[data-mode='cockpit'] .topbar::before {
@@ -142,7 +148,9 @@ html[data-mode='cockpit'] .side-status {
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.4px;
-  box-shadow: inset 0 0 0 1px var(--field-border), inset 0 0 20px var(--hud-dim);
+  box-shadow:
+    inset 0 0 0 1px var(--field-border),
+    inset 0 0 20px var(--hud-dim);
 }
 
 /* ---------- 甲板：开放式 HUD zone 四角框线 + 刻度环旋转 + 横扫光带 ---------- */

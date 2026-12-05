@@ -1,4 +1,5 @@
 """工作记录 / 子任务 / 模板 / 统计的请求与响应模型。"""
+
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field

@@ -1,4 +1,5 @@
 """统计接口。"""
+
 from fastapi import APIRouter
 
 from app.db import repository as repo

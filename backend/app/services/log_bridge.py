@@ -18,6 +18,7 @@
     `tasks.spent_min`，不逐次追加明细（M1 切到 `/tasks` 后由 `POST /tasks/{id}/focus` 写明细）；
   - 内容级漂移（绕过接口直接改库/还原旧备份）不在启动路径处理，用 `--reconcile` 显式跑。
 """
+
 import logging
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
@@ -139,8 +140,13 @@ def _sync_subtasks(uow: UnitOfWork, task: Task, legacy_subs: List[Dict[str, Any]
         row = current.get(order)
         if row is None:
             task.subtasks.append(
-                Subtask(title=title, done=done, sort_order=order, owner_id=owner_id,
-                        completed_at=now_utc() if done else None)
+                Subtask(
+                    title=title,
+                    done=done,
+                    sort_order=order,
+                    owner_id=owner_id,
+                    completed_at=now_utc() if done else None,
+                )
             )
             changed = True
             continue
@@ -163,10 +169,16 @@ def _sync_subtasks(uow: UnitOfWork, task: Task, legacy_subs: List[Dict[str, Any]
         uow.session.flush()
         # 聚合内变更单独记一条：子任务不是 tasks 的列，混进字段 patch 会让对端误判
         uow.changes.record(
-            "task", task.id, "update",
-            owner_id=owner_id, actor_id=owner_id,
-            patch={"subtasks": [{"title": s.title, "done": s.done, "sort_order": s.sort_order}
-                                for s in task.subtasks]},
+            "task",
+            task.id,
+            "update",
+            owner_id=owner_id,
+            actor_id=owner_id,
+            patch={
+                "subtasks": [
+                    {"title": s.title, "done": s.done, "sort_order": s.sort_order} for s in task.subtasks
+                ]
+            },
             version_after=task.version,
             device_id=BRIDGE_DEVICE,
         )
@@ -199,9 +211,7 @@ def sync_log(log_id: int) -> str:
             raw: Dict[str, Any] = {**fields, "client_uuid": key, "tags": tags}
             if project_name:
                 raw["project"] = project_name
-            created = task_service.create_from_raw(
-                uow, owner_id, raw, device_id=BRIDGE_DEVICE
-            )
+            created = task_service.create_from_raw(uow, owner_id, raw, device_id=BRIDGE_DEVICE)
             task = uow.tasks.get(int(created["id"]), owner_id)
             action = "created"
         else:
@@ -305,12 +315,13 @@ def resync_links(limit: Optional[int] = MAX_STARTUP_FIX) -> Dict[str, int]:
     for log_id in missing:
         if sync_log(log_id) == "created":
             created += 1
-    for log_id in (gaps["orphan"] if limit is None else gaps["orphan"][:limit]):
+    for log_id in gaps["orphan"] if limit is None else gaps["orphan"][:limit]:
         if remove_log(log_id) == "deleted":
             deleted += 1
     if gaps["missing"] and limit is not None and len(gaps["missing"]) > limit:
-        logger.warning("待桥接 %s 条超过启动上限 %s，请跑 scripts/bridge_logs.py --all",
-                       len(gaps["missing"]), limit)
+        logger.warning(
+            "待桥接 %s 条超过启动上限 %s，请跑 scripts/bridge_logs.py --all", len(gaps["missing"]), limit
+        )
     return {"scanned": len(missing) + len(gaps["orphan"]), "created": created, "deleted": deleted}
 
 

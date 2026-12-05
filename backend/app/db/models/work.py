@@ -9,6 +9,7 @@ tasks 取代旧 log_entries（迁移见 0002_data_bridge），字段映射：
 注意：子任务表名为 task_subtasks —— 旧库已有 subtasks(log_id) 表，
 若同名会让 create_all(checkfirst) 静默跳过建表并在写入时崩，故更名避让。
 """
+
 from datetime import date as date_type
 from datetime import datetime
 from typing import List, Optional
@@ -148,9 +149,7 @@ class Task(Base, Baseline):
     subtasks: Mapped[List["Subtask"]] = relationship(
         back_populates="task", cascade="all, delete-orphan", order_by="Subtask.sort_order"
     )
-    task_tags: Mapped[List["TaskTag"]] = relationship(
-        back_populates="task", cascade="all, delete-orphan"
-    )
+    task_tags: Mapped[List["TaskTag"]] = relationship(back_populates="task", cascade="all, delete-orphan")
     time_entries: Mapped[List["TimeEntry"]] = relationship(
         back_populates="task", cascade="all, delete-orphan"
     )
@@ -165,9 +164,7 @@ class Subtask(Base, Baseline):
     __table_args__ = (Index("ix_task_subtasks_task", "task_id"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    task_id: Mapped[int] = mapped_column(
-        ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
-    )
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     done: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
@@ -184,20 +181,14 @@ class Tag(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(40), index=True)
     color: Mapped[Optional[str]] = mapped_column(String(16))
     kind: Mapped[Optional[str]] = mapped_column(String(16))
-    owner_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), index=True
-    )
+    owner_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
 
 
 class TaskTag(Base):
     __tablename__ = "task_tags"
 
-    task_id: Mapped[int] = mapped_column(
-        ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
-    )
-    tag_id: Mapped[int] = mapped_column(
-        ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True
-    )
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True)
 
     task: Mapped["Task"] = relationship(back_populates="task_tags")
     tag: Mapped[Optional["Tag"]] = relationship()
@@ -210,9 +201,7 @@ class TimeEntry(Base, Baseline):
     __table_args__ = (Index("ix_time_entries_owner_day", "owner_id", "day"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    task_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("tasks.id", ondelete="CASCADE"), index=True
-    )
+    task_id: Mapped[Optional[int]] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(
         String(16), default="focus", server_default=text("'focus'")
     )  # timer/focus/pomodoro/manual

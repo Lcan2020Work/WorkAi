@@ -11,6 +11,7 @@ M-10（备份/恢复）与 M-11（db:reset 危险区）属 M4b 数据管理页 /
 审计口径（§5.1 尾注）：每条用例同时断言 `audit_logs(action, result, actor_id)`——
 「越权必被拒 + 审计」是 M4 验收原文，缺审计即失败。
 """
+
 import sqlite3
 from typing import Optional
 
@@ -149,9 +150,7 @@ def test_m01_five_roles_read_own_data(auth_env, client):
     # owner_id 过滤的唯一真源：落库的归属人必须与登录身份一致
     with session_scope() as session:
         for role in ROLES:
-            task = session.execute(
-                select(Task).where(Task.client_uuid == f"m01-{role}")
-            ).scalar_one()
+            task = session.execute(select(Task).where(Task.client_uuid == f"m01-{role}")).scalar_one()
             assert task.owner_id == owners[f"m01_{role}"], role
 
 
@@ -160,15 +159,10 @@ def test_m12_logout_keeps_local_data(auth_env, client):
     _create_user()
     data = _login(client).json()["data"]
     headers = _bearer(data["access_token"])
-    assert (
-        client.post("/api/v1/tasks", json={"title": "登出前"}, headers=headers).status_code
-        == 201
-    )
+    assert client.post("/api/v1/tasks", json={"title": "登出前"}, headers=headers).status_code == 201
 
     before = _row_counts()
-    resp = client.post(
-        "/api/v1/auth/logout", json={"refresh_token": data["refresh_token"]}
-    )
+    resp = client.post("/api/v1/auth/logout", json={"refresh_token": data["refresh_token"]})
     assert resp.status_code == 200
     after = _row_counts()
 
@@ -311,9 +305,7 @@ def test_m07_leader_assigns_task_in_group_only(auth_env, client):
         assert log.actor_id == leader
 
     # 跨组：403 + denied 审计
-    cross = client.post(
-        "/api/v1/tasks", json={"title": "越权派单", "owner_id": zhao}, headers=headers
-    )
+    cross = client.post("/api/v1/tasks", json={"title": "越权派单", "owner_id": zhao}, headers=headers)
     assert cross.status_code == 403
     assert cross.json()["error"]["code"] == "ACL_DENIED"
     denied = _audits(result="denied", action="task:assign(group)")
@@ -370,9 +362,7 @@ def test_m08_admin_manages_accounts(auth_env, client):
     assert first_login.json()["data"]["user"]["must_change_password"] is True
 
     # 重置密码：旧口令 401、新口令 200，既有会话被撤销
-    reset = client.post(
-        f"/api/v1/admin/users/{member_id}/reset-password", headers=headers
-    )
+    reset = client.post(f"/api/v1/admin/users/{member_id}/reset-password", headers=headers)
     assert reset.status_code == 200
     new_password = reset.json()["data"]["initial_password"]
     assert new_password != initial_password
@@ -381,9 +371,7 @@ def test_m08_admin_manages_accounts(auth_env, client):
     assert _login(client, "m08_member", new_password).status_code == 200
 
     # 停用：登录 401 + AUTH_ACCOUNT_INACTIVE
-    deactivated = client.post(
-        f"/api/v1/admin/users/{member_id}/deactivate", headers=headers
-    )
+    deactivated = client.post(f"/api/v1/admin/users/{member_id}/deactivate", headers=headers)
     assert deactivated.status_code == 200
     blocked = _login(client, "m08_member", new_password)
     assert blocked.status_code == 401
@@ -464,9 +452,7 @@ def test_m11_super_admin_dangerous_ops_need_confirm(auth_env, client):
     """M-11：super_admin db:reset 不带二次确认 400 / 带确认 200 + action='db.reset'。"""
 
 
-@pytest.mark.skip(
-    reason="真用例见 tests/test_auth.py::test_login_locks_after_fail_limit（M-13，防双写）"
-)
+@pytest.mark.skip(reason="真用例见 tests/test_auth.py::test_login_locks_after_fail_limit（M-13，防双写）")
 def test_m13_lock_after_fail_limit(auth_env, client):
     """M-13：连续 5 次错误密码 → 锁定 15 分钟，期间正确密码也 401 + 审计。"""
 
@@ -488,9 +474,7 @@ def test_m15_must_change_password_blocks_api(auth_env, client):
 def test_m16_takeover_local_data(auth_env, client):
     """M-16：接管 local 数据 → owner 迁移、行数不变、审计含行数；幂等可重跑。"""
     root_id = _create_user(username="m16_root", role="super_admin")
-    local_id = _create_user(
-        username="local", role="super_admin", password=None, is_virtual=True
-    )
+    local_id = _create_user(username="local", role="super_admin", password=None, is_virtual=True)
     _make_task(local_id, "历史任务-1")
     _make_task(local_id, "历史任务-2")
     headers = _bearer(_login(client, "m16_root").json()["data"]["access_token"])
@@ -510,14 +494,9 @@ def test_m16_takeover_local_data(auth_env, client):
     assert after["audit_logs"] == before["audit_logs"] + 1
 
     with session_scope() as session:
-        migrated = session.execute(
-            select(Task).where(Task.owner_id == root_id)
-        ).scalars().all()
+        migrated = session.execute(select(Task).where(Task.owner_id == root_id)).scalars().all()
         assert {task.title for task in migrated} == {"历史任务-1", "历史任务-2"}
-        assert (
-            session.execute(select(Task.id).where(Task.owner_id == local_id)).first()
-            is None
-        )
+        assert session.execute(select(Task.id).where(Task.owner_id == local_id)).first() is None
         local = session.get(User, local_id)
         assert local is not None and local.is_active is False  # 退役但保留行
 
@@ -538,7 +517,4 @@ def test_m16_takeover_local_data(auth_env, client):
     forbidden = client.post("/api/v1/admin/adopt-local-data", headers=admin_headers)
     assert forbidden.status_code == 403
     assert forbidden.json()["error"]["code"] == "ACL_DENIED"
-    assert any(
-        a.actor_id == admin_id
-        for a in _audits(result="denied", action="user:adopt_local")
-    )
+    assert any(a.actor_id == admin_id for a in _audits(result="denied", action="user:adopt_local"))

@@ -20,6 +20,7 @@
 Revision ID: 0004_backfill_completed_at
 Revises: 0003_project_name_unique
 """
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -39,15 +40,19 @@ TARGET = "status = 'done' AND completed_at IS NULL"
 def upgrade() -> None:
     # IF NOT EXISTS 而非 op.create_table：test_0003 用例会把版本号拨回 0002 再升，
     # 审计表可能已经在库里（0001 的 create_all 不认识它，也不会删它）
-    op.execute(sa.text(
-        f"CREATE TABLE IF NOT EXISTS {AUDIT_TABLE} ("
-        " task_id INTEGER PRIMARY KEY, filled_completed_at TIMESTAMP NOT NULL)"
-    ))
+    op.execute(
+        sa.text(
+            f"CREATE TABLE IF NOT EXISTS {AUDIT_TABLE} ("
+            " task_id INTEGER PRIMARY KEY, filled_completed_at TIMESTAMP NOT NULL)"
+        )
+    )
     # OR IGNORE：重跑时不覆盖首次回填的快照（downgrade 的比对依据）
-    op.execute(sa.text(
-        f"INSERT OR IGNORE INTO {AUDIT_TABLE} (task_id, filled_completed_at)"
-        f" SELECT id, updated_at FROM tasks WHERE {TARGET}"
-    ))
+    op.execute(
+        sa.text(
+            f"INSERT OR IGNORE INTO {AUDIT_TABLE} (task_id, filled_completed_at)"
+            f" SELECT id, updated_at FROM tasks WHERE {TARGET}"
+        )
+    )
     # 先记账后 UPDATE：此刻 TARGET 还能选中这批行。patch 里的时间转 ISO 'T' 分隔，
     # 与 json_dumps(datetime.isoformat()) 的格式一致。不用 strftime——'%H:%M:%S'
     # 里的 :M/:S 会被 sa.text() 误认成绑定参数。
@@ -62,17 +67,17 @@ def upgrade() -> None:
         ).bindparams(ts=now_utc())
     )
     # raw SQL 不触发 ORM onupdate → updated_at 保持不变，正是 downgrade 的比对依据
-    op.execute(sa.text(
-        f"UPDATE tasks SET completed_at = updated_at, version = version + 1 WHERE {TARGET}"
-    ))
+    op.execute(sa.text(f"UPDATE tasks SET completed_at = updated_at, version = version + 1 WHERE {TARGET}"))
 
 
 def downgrade() -> None:
     # 只还原「回填后没再动过」的行：completed_at 仍等于快照值才置回 NULL
-    op.execute(sa.text(
-        "UPDATE tasks SET completed_at = NULL, version = version - 1"
-        f" WHERE id IN (SELECT b.task_id FROM {AUDIT_TABLE} b JOIN tasks t ON t.id = b.task_id"
-        " WHERE t.completed_at = b.filled_completed_at)"
-    ))
+    op.execute(
+        sa.text(
+            "UPDATE tasks SET completed_at = NULL, version = version - 1"
+            f" WHERE id IN (SELECT b.task_id FROM {AUDIT_TABLE} b JOIN tasks t ON t.id = b.task_id"
+            " WHERE t.completed_at = b.filled_completed_at)"
+        )
+    )
     op.execute(sa.text(f"DELETE FROM change_log WHERE device_id = '{BACKFILL_DEVICE}'"))
     op.execute(sa.text(f"DROP TABLE IF EXISTS {AUDIT_TABLE}"))

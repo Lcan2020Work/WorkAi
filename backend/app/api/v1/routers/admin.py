@@ -8,6 +8,7 @@
 
 拒绝一律走 policies.deny：denied 审计 + 403 `ACL_DENIED`（与登录态 401 严格区分）。
 """
+
 from typing import List
 
 from fastapi import APIRouter, Depends
@@ -51,17 +52,13 @@ def create_user(payload: UserCreateIn, actor: User = Depends(require("user:manag
     }
 
 
-@router.post(
-    "/users/{user_id}/reset-password", response_model=ApiResponse[ResetPasswordOut]
-)
+@router.post("/users/{user_id}/reset-password", response_model=ApiResponse[ResetPasswordOut])
 def reset_password(user_id: int, actor: User = Depends(require("user:manage"))):
     """重置密码：临时口令仅展示一次，目标全部会话撤销（M-08）。"""
     return {"data": admin_service.reset_password(actor, user_id), "meta": None}
 
 
-@router.post(
-    "/users/{user_id}/deactivate", response_model=ApiResponse[UserActionResult]
-)
+@router.post("/users/{user_id}/deactivate", response_model=ApiResponse[UserActionResult])
 def deactivate_user(user_id: int, actor: User = Depends(require("user:manage"))):
     """停用：登录与既有会话立即失效（M-08「停用后登录 401」）。"""
     return {

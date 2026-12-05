@@ -9,6 +9,7 @@
    （§2.4 第 2 步，前端引导不重复造迁移逻辑）；
 6) 审计 user.bootstrap_superadmin 留痕（§2.3 危险操作）。
 """
+
 from sqlalchemy import select
 
 from app.core import security
@@ -113,9 +114,7 @@ def test_setup_create_superadmin_full_flow(auth_env, client):
     assert data["user"]["username"] in (audits[0].detail or "")
 
     # 本人设定的密码可用：按常规登录再走一遍
-    login = client.post(
-        "/api/v1/auth/login", json={"username": "root", "password": PASSWORD}
-    )
+    login = client.post("/api/v1/auth/login", json={"username": "root", "password": PASSWORD})
     assert login.status_code == 200
 
 
@@ -126,10 +125,7 @@ def test_setup_second_call_rejected(auth_env, client):
     assert again.status_code == 409
     assert again.json()["error"]["code"] == "SETUP_ALREADY_DONE"
     with session_scope() as session:
-        assert (
-            session.execute(select(User.id).where(User.username == "other-root")).first()
-            is None
-        )
+        assert session.execute(select(User.id).where(User.username == "other-root")).first() is None
 
 
 def test_setup_weak_password_rejected(auth_env, client):

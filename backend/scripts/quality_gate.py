@@ -23,6 +23,7 @@ r"""WorkAi 本地质量闸门（M0-B）——发布前必须一次跑绿。
     python backend/scripts/quality_gate.py --frontend --smoke
     python backend/scripts/quality_gate.py --release                 # 发布/打 tag 前
 """
+
 import argparse
 import os
 import shutil
@@ -39,8 +40,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(errors="replace")
 
 
-def run(name: str, args: list[str], cwd: Path,
-        warn_codes: tuple[int, ...] = ()) -> tuple[str, str, int]:
+def run(name: str, args: list[str], cwd: Path, warn_codes: tuple[int, ...] = ()) -> tuple[str, str, int]:
     """跑一项检查，返回 (名字, PASS/WARN/FAIL, 退出码)。
 
     WARN 留给「结果本身合法、但需要人来判断」的场合（目前只有压测超预算）：
@@ -56,8 +56,15 @@ def run(name: str, args: list[str], cwd: Path,
     print(f"\n==> {name}")
     print(f"    $ {' '.join(args)}   (cwd={cwd.name})")
     try:
-        proc = subprocess.run(args, cwd=cwd, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", env=_child_env())
+        proc = subprocess.run(
+            args,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_child_env(),
+        )
         code = proc.returncode
         output = (proc.stdout or "") + (proc.stderr or "")
     except OSError as exc:
@@ -67,7 +74,7 @@ def run(name: str, args: list[str], cwd: Path,
         return name, "FAIL", -1
     status = "PASS" if code == 0 else ("WARN" if code in warn_codes else "FAIL")
     lines = [ln for ln in output.splitlines() if ln.strip()]
-    for ln in (lines[-1:] if status == "PASS" else lines[-25:]):
+    for ln in lines[-1:] if status == "PASS" else lines[-25:]:
         print(f"    | {ln}")
     mark = {"PASS": "OK  ", "WARN": "WARN", "FAIL": "FAIL"}[status]
     print(f"    {mark} {name}" + ("" if status == "PASS" else f"  (exit {code})"))
@@ -100,8 +107,9 @@ def main() -> int:
     parser.add_argument("--smoke", action="store_true", help="追加接口冒烟（会写真实库）")
     parser.add_argument("--load", action="store_true", help="追加 1000 条重放压测（隔离临时库，慢）")
     parser.add_argument("--crash", action="store_true", help="追加崩溃强杀演练（隔离临时库）")
-    parser.add_argument("--release", action="store_true",
-                        help="发布前完整一跑：等价 --smoke --load --crash --frontend")
+    parser.add_argument(
+        "--release", action="store_true", help="发布前完整一跑：等价 --smoke --load --crash --frontend"
+    )
     parser.add_argument("--frontend", action="store_true", help="追加前端 type-check / lint / build")
     parser.add_argument("--quick", action="store_true", help="只跑 ruff + pytest")
     args = parser.parse_args()
@@ -111,10 +119,14 @@ def main() -> int:
     py = sys.executable
     results: list[tuple[str, str, int]] = []
 
-    results.append(run("ruff check（规则见 backend/ruff.toml：E9/F/B006）",
-                       [py, "-m", "ruff", "check", "app", "scripts", "tests"], BACKEND))
-    results.append(run("pytest（每用例一个临时库，不碰生产数据）",
-                       [py, "-m", "pytest", "-q"], BACKEND))
+    results.append(
+        run(
+            "ruff check（规则见 backend/ruff.toml：E9/F/B006）",
+            [py, "-m", "ruff", "check", "app", "scripts", "tests"],
+            BACKEND,
+        )
+    )
+    results.append(run("pytest（每用例一个临时库，不碰生产数据）", [py, "-m", "pytest", "-q"], BACKEND))
 
     # 故意不「遇错就停」：闸门要的是这一次把红灯看全，而不是只看到第一个
     if not args.quick:
@@ -130,8 +142,9 @@ def main() -> int:
         print("\n    i 压测在临时目录建库，不碰生产数据；耗时十几秒属正常（冷首轮更慢）")
         # 退出码 3 = 正确性达标但耗时超预算：这项受背景负载影响太大（实测 5.5~22s），
         # 判红只会让人开始忽略闸门；但它必须出现在表里，不默默放行。
-        results.append(run("同步重放压测 1000 条（NFR < 15s）", [py, "scripts/load_replay.py"],
-                           BACKEND, warn_codes=(3,)))
+        results.append(
+            run("同步重放压测 1000 条（NFR < 15s）", [py, "scripts/load_replay.py"], BACKEND, warn_codes=(3,))
+        )
 
     if args.crash:
         results.append(run("崩溃强杀演练（M0 红线 4）", [py, "scripts/crash_drill.py"], BACKEND))
@@ -170,7 +183,10 @@ def main() -> int:
         skipped.append("前端三项")
     if warned:
         print(f"\n待人工确认（{len(warned)} 项）：{', '.join(warned)}。不拦发布，但要人过目。")
-    print("\n结论：全绿。" + (f"未覆盖：{', '.join(skipped)}（发布前按 docs/RELEASE.md 补齐）" if skipped else "无跳过项。"))
+    print(
+        "\n结论：全绿。"
+        + (f"未覆盖：{', '.join(skipped)}（发布前按 docs/RELEASE.md 补齐）" if skipped else "无跳过项。")
+    )
     return 0
 
 

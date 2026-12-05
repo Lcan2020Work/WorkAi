@@ -73,7 +73,9 @@ const segments = computed(() => {
         <i class="legend-dot" :style="{ background: COLORS[t] }"></i>
         <span class="flex-1 truncate donut-legend-label">{{ LOG_TYPE_META[t].label }}</span>
         <span class="font-semibold stat-value-inline">{{ byType[t] ?? 0 }}</span>
-        <span class="donut-pct">{{ total ? Math.round(((byType[t] ?? 0) / total) * 100) : 0 }}%</span>
+        <span class="donut-pct"
+          >{{ total ? Math.round(((byType[t] ?? 0) / total) * 100) : 0 }}%</span
+        >
       </div>
       <div v-if="!total" class="text-xs donut-legend-label">本周暂无记录</div>
     </div>

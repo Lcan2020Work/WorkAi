@@ -7,12 +7,7 @@
  */
 import client from './client'
 import { deviceName } from './auth'
-import type {
-  AdoptLocalResult,
-  BootstrapRequest,
-  SetupStatus,
-  TokenPayload,
-} from '@/types/auth'
+import type { AdoptLocalResult, BootstrapRequest, SetupStatus, TokenPayload } from '@/types/auth'
 
 /** 与 sync.ts 同款：新接口统一 ApiResponse 信封，拆一层 data。 */
 interface Envelope<T> {

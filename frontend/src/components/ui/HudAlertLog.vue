@@ -239,10 +239,19 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="alertlog-mask" @click.self="emit('close')">
-    <div ref="boxEl" class="alertlog-box" role="dialog" aria-modal="true" aria-label="告警历史回放" tabindex="-1">
+    <div
+      ref="boxEl"
+      class="alertlog-box"
+      role="dialog"
+      aria-modal="true"
+      aria-label="告警历史回放"
+      tabindex="-1"
+    >
       <header class="alertlog-head">
         <span class="alertlog-title">ALERT·LOG</span>
-        <span class="alertlog-sub">MASTER·CAUTION 告警历史 · ←/→ 筛选 · ↑/↓ 选择 · Enter 回放 · ESC 关闭</span>
+        <span class="alertlog-sub"
+          >MASTER·CAUTION 告警历史 · ←/→ 筛选 · ↑/↓ 选择 · Enter 回放 · ESC 关闭</span
+        >
       </header>
 
       <div v-if="entries.length" class="alertlog-stats" role="group" aria-label="按类型筛选">

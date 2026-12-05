@@ -10,6 +10,7 @@
 登录错误文案统一为「用户名或密码错误」，不区分「用户不存在 / 密码错」，防枚举。
 锁定与停用是管理员可见的状态，给明确文案便于用户求助。
 """
+
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -55,9 +56,7 @@ def build_token_payload(user: User, refresh_raw: str) -> dict:
     }
 
 
-def _issue_refresh(
-    session, user_id: int, device_name: Optional[str], now: datetime
-) -> str:
+def _issue_refresh(session, user_id: int, device_name: Optional[str], now: datetime) -> str:
     """签发不透明 refresh token：明文只进响应，库内只留 sha256。"""
     settings = get_settings()
     raw = new_refresh_token()
@@ -79,21 +78,24 @@ def login(username: str, password: str, device_name: Optional[str] = None) -> di
 
     with session_scope() as session:
         # expire_on_commit=False：离开事务后简单列仍可读（detached 安全）
-        user = session.execute(
-            select(User).where(User.username == username)
-        ).scalar_one_or_none()
+        user = session.execute(select(User).where(User.username == username)).scalar_one_or_none()
 
     if user is None or user.is_virtual:
         # 虚拟用户 local 永远不能登录（它是单机形态的数据锚点）
         audit.record(
-            "auth.login", result="denied", actor_name=username,
+            "auth.login",
+            result="denied",
+            actor_name=username,
             detail="用户不存在或为虚拟账号",
         )
         raise UnauthorizedError(INVALID_CREDENTIALS, code=ErrorCode.AUTH_INVALID_CREDENTIALS)
 
     if not user.is_active:
         audit.record(
-            "auth.login", result="denied", actor_id=user.id, actor_name=username,
+            "auth.login",
+            result="denied",
+            actor_id=user.id,
+            actor_name=username,
             detail="账号已停用",
         )
         raise UnauthorizedError("账号已停用，请联系管理员", code=ErrorCode.AUTH_ACCOUNT_INACTIVE)
@@ -101,7 +103,10 @@ def login(username: str, password: str, device_name: Optional[str] = None) -> di
     if user.locked_until is not None and now < user.locked_until:
         # 锁定期间正确密码同样拒绝（M-13）；locked_until 是 UTC naive，不直接展示给用户
         audit.record(
-            "auth.login", result="denied", actor_id=user.id, actor_name=username,
+            "auth.login",
+            result="denied",
+            actor_id=user.id,
+            actor_name=username,
             detail="锁定期内登录尝试",
         )
         raise UnauthorizedError(
@@ -119,7 +124,10 @@ def login(username: str, password: str, device_name: Optional[str] = None) -> di
                 db_user.locked_until = now + timedelta(minutes=settings.login_lock_minutes)
             failed_count = db_user.failed_count
         audit.record(
-            "auth.login", result="denied", actor_id=user.id, actor_name=username,
+            "auth.login",
+            result="denied",
+            actor_id=user.id,
+            actor_name=username,
             detail=(
                 f"密码错误达上限（{failed_count} 次），已锁定"
                 if locked
@@ -137,7 +145,9 @@ def login(username: str, password: str, device_name: Optional[str] = None) -> di
         refresh_raw = _issue_refresh(session, user.id, device_name, now)
 
     audit.record(
-        "auth.login", actor_id=user.id, actor_name=user.username,
+        "auth.login",
+        actor_id=user.id,
+        actor_name=user.username,
         detail=f"device={device_name or '-'}",
     )
     # password_hash / role 未在上面的 UPDATE 里变，ver 仍与库一致
@@ -153,9 +163,7 @@ def refresh(refresh_token: str) -> dict:
             select(RefreshToken).where(RefreshToken.token_hash == sha256_hex(refresh_token))
         ).scalar_one_or_none()
         if row is None:
-            raise UnauthorizedError(
-                "刷新令牌无效，请重新登录", code=ErrorCode.AUTH_TOKEN_INVALID
-            )
+            raise UnauthorizedError("刷新令牌无效，请重新登录", code=ErrorCode.AUTH_TOKEN_INVALID)
         user = session.get(User, row.user_id)
         if row.revoked_at is not None:
             # 已撤销令牌再次出现 = 泄漏重放：撤销该用户全部未撤销会话（§2.1 最保守处置）
@@ -169,20 +177,18 @@ def refresh(refresh_token: str) -> dict:
             )
             replay = True
         elif row.expires_at <= now:
-            raise UnauthorizedError(
-                "刷新令牌已过期，请重新登录", code=ErrorCode.AUTH_TOKEN_EXPIRED
-            )
+            raise UnauthorizedError("刷新令牌已过期，请重新登录", code=ErrorCode.AUTH_TOKEN_EXPIRED)
         elif user is None or not user.is_active:
-            raise UnauthorizedError(
-                "账号不可用，请重新登录", code=ErrorCode.AUTH_ACCOUNT_INACTIVE
-            )
+            raise UnauthorizedError("账号不可用，请重新登录", code=ErrorCode.AUTH_ACCOUNT_INACTIVE)
         else:
             row.revoked_at = now  # 轮换：旧令牌即刻失效
             new_raw = _issue_refresh(session, row.user_id, row.device_name, now)
 
     if replay:
         audit.record(
-            "auth.refresh_replay", result="denied", actor_id=row.user_id,
+            "auth.refresh_replay",
+            result="denied",
+            actor_id=row.user_id,
             detail="已撤销令牌被再次使用，已撤销该用户全部会话",
         )
         raise UnauthorizedError(
@@ -205,14 +211,15 @@ def change_password(user_id: int, old_password: str, new_password: str) -> dict:
     with session_scope() as session:
         user = session.get(User, user_id)
     if user is None or not user.is_active:  # 防御：authenticate 已拦，状态在请求间变化也兜住
-        raise UnauthorizedError(
-            "账号不可用，请重新登录", code=ErrorCode.AUTH_ACCOUNT_INACTIVE
-        )
+        raise UnauthorizedError("账号不可用，请重新登录", code=ErrorCode.AUTH_ACCOUNT_INACTIVE)
 
     if not verify_password(old_password, user.password_hash):
         audit.record(
-            "auth.change_password", result="denied", actor_id=user.id,
-            actor_name=user.username, detail="旧密码校验失败",
+            "auth.change_password",
+            result="denied",
+            actor_id=user.id,
+            actor_name=user.username,
+            detail="旧密码校验失败",
         )
         raise UnauthorizedError("当前密码不正确", code=ErrorCode.AUTH_INVALID_CREDENTIALS)
 
@@ -240,7 +247,9 @@ def change_password(user_id: int, old_password: str, new_password: str) -> dict:
         ).rowcount
 
     audit.record(
-        "auth.change_password", actor_id=user.id, actor_name=user.username,
+        "auth.change_password",
+        actor_id=user.id,
+        actor_name=user.username,
         detail=f"已撤销 {revoked or 0} 个会话，需重新登录",
     )
     return {"changed": True, "relogin_required": True}
@@ -264,7 +273,8 @@ def logout(refresh_token: str) -> dict:
 
     if user_id is not None:
         audit.record(
-            "auth.logout", actor_id=user_id,
+            "auth.logout",
+            actor_id=user_id,
             detail="已撤销当前会话" if revoked else "令牌已撤销（幂等重放）",
         )
     return {"revoked": revoked}

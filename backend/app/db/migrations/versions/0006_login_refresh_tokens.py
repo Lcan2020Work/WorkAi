@@ -18,6 +18,7 @@ DROP 顺序问题，原生 DROP COLUMN 绕开整条重建链。
 Revision ID: 0006_login_refresh_tokens
 Revises: 0005_timer_utc_cleansing
 """
+
 import sqlalchemy as sa
 from alembic import context, op
 

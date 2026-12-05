@@ -2,6 +2,7 @@
 
 用法：python scripts/ddl_dump.py [table ...]
 """
+
 import sqlite3
 import sys
 from pathlib import Path
@@ -27,10 +28,7 @@ def main() -> int:
     names = tuple(sys.argv[1:]) or DEFAULT_TABLES
     conn = sqlite3.connect(get_settings().sqlite_abspath)
     try:
-        existing = {
-            row[0]
-            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
-        }
+        existing = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for name in names:
             if name not in existing:
                 print(f"-- {name}: <缺失>")

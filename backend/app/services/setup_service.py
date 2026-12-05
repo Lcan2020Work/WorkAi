@@ -15,6 +15,7 @@
 - 审计 `user.bootstrap_superadmin`（§2.3：危险操作留痕）在业务事务提交后
   独立写（同 admin_service 的事务纪律）。
 """
+
 from datetime import timedelta
 from typing import Optional
 
@@ -41,9 +42,7 @@ BOOTSTRAP_ACTION = "user.bootstrap_superadmin"
 def _non_virtual_user_count() -> int:
     with session_scope() as session:
         return int(
-            session.execute(
-                select(func.count(User.id)).where(User.is_virtual.is_(False))
-            ).scalar_one()
+            session.execute(select(func.count(User.id)).where(User.is_virtual.is_(False))).scalar_one()
         )
 
 
@@ -76,17 +75,13 @@ def create_superadmin(
     now = now_utc()
     with session_scope() as session:
         # 事务内复核：判定与写入不可跨事务（防御两个引导请求各建一个超管）
-        if session.execute(
-            select(func.count(User.id)).where(User.is_virtual.is_(False))
-        ).scalar_one():
+        if session.execute(select(func.count(User.id)).where(User.is_virtual.is_(False))).scalar_one():
             raise AppError(
                 "首位超级管理员已创建，引导入口已关闭",
                 code=ErrorCode.SETUP_ALREADY_DONE,
                 http_status=409,
             )
-        if session.execute(
-            select(User.id).where(User.username == username)
-        ).scalar_one_or_none() is not None:
+        if session.execute(select(User.id).where(User.username == username)).scalar_one_or_none() is not None:
             raise ConflictError(f"用户名已存在：{username}")
 
         user = User(

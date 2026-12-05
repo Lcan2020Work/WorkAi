@@ -1,4 +1,5 @@
 """重复任务模板接口。"""
+
 from fastapi import APIRouter, HTTPException
 
 from app.db import repository as repo

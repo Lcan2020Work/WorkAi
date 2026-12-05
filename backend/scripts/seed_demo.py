@@ -19,6 +19,7 @@
 **走服务层写，不拼 SQL**：这样 `change_log` 与 `tasks` 天然同事务，示例数据也就顺带
 验证了一次写入路径。直接 INSERT 会让变更流看不见这批数据，等于给自己造了个假库。
 """
+
 import argparse
 import sys
 from datetime import date, timedelta
@@ -40,31 +41,150 @@ PROJECTS = ("示例·客户交付", "示例·内部平台", "示例·个人成�
 # 12 种任务形态，够把 M1 卡片要的状态/优先级/逾期/子任务/工时组合都铺满。
 # 刻意不用随机：随机数会让「重跑一次」得到不同数据集，M1 的前端走查没法复现。
 SHAPES = (
-    {"slug": "req-review", "title": "评审需求说明书", "status": "doing", "priority": "urgent",
-     "tags": ["评审", "客户"], "subs": [("确认边界条款", 1), ("补估算工时", 0)], "focus": 45,
-     "day": 0, "due": 1, "link": "https://example.com/spec"},
-    {"slug": "api-contract", "title": "对齐接口契约字段", "status": "todo", "priority": "important",
-     "tags": ["接口"], "subs": [("列出必填项", 0)], "focus": 0, "day": 0, "due": 3, "link": None},
-    {"slug": "bug-triage", "title": "排查同步游标错位", "status": "blocked", "priority": "urgent",
-     "tags": ["缺陷", "同步"], "subs": [], "focus": 25, "day": -1, "due": -2, "link": None},
-    {"slug": "weekly-report", "title": "写本周周报", "status": "done", "priority": "normal",
-     "tags": ["复盘"], "subs": [("汇总数字", 1), ("提炼风险", 1)], "focus": 60, "day": -1, "due": 0, "link": None},
-    {"slug": "db-backup", "title": "核对备份与恢复步骤", "status": "todo", "priority": "important",
-     "tags": ["运维", "备份"], "subs": [], "focus": 0, "day": 0, "due": 5, "link": None},
-    {"slug": "doc-sync", "title": "更新架构文档口径", "status": "doing", "priority": "normal",
-     "tags": ["文档"], "subs": [("技术债台账", 0), ("ADR 补编号", 0)], "focus": 30, "day": -2, "due": 2, "link": None},
-    {"slug": "study-sync", "title": "读变更流压缩方案", "status": "note", "priority": "low",
-     "tags": ["学习"], "subs": [], "focus": 15, "day": -3, "due": None, "link": "https://example.com/notes"},
-    {"slug": "ui-walkthrough", "title": "走查总览卡片亮暗主题", "status": "doing", "priority": "important",
-     "tags": ["前端", "设计"], "subs": [("暗色对比度", 1)], "focus": 40, "day": 0, "due": 1, "link": None},
-    {"slug": "perf-profile", "title": "跑重放压测取基线", "status": "todo", "priority": "urgent",
-     "tags": ["性能"], "subs": [], "focus": 0, "day": 0, "due": -1, "link": None},
-    {"slug": "meeting-minutes", "title": "整理会议纪要", "status": "done", "priority": "normal",
-     "tags": ["会议"], "subs": [("待办归档", 1)], "focus": 20, "day": -4, "due": 0, "link": None},
-    {"slug": "cleanup-legacy", "title": "清理旧表冗余字段", "status": "blocked", "priority": "low",
-     "tags": ["运维"], "subs": [], "focus": 0, "day": -5, "due": 7, "link": None},
-    {"slug": "plan-next", "title": "排下一迭代目标", "status": "todo", "priority": "important",
-     "tags": ["计划", "复盘"], "subs": [("拆任务", 0), ("估工时", 0)], "focus": 35, "day": 0, "due": 4, "link": None},
+    {
+        "slug": "req-review",
+        "title": "评审需求说明书",
+        "status": "doing",
+        "priority": "urgent",
+        "tags": ["评审", "客户"],
+        "subs": [("确认边界条款", 1), ("补估算工时", 0)],
+        "focus": 45,
+        "day": 0,
+        "due": 1,
+        "link": "https://example.com/spec",
+    },
+    {
+        "slug": "api-contract",
+        "title": "对齐接口契约字段",
+        "status": "todo",
+        "priority": "important",
+        "tags": ["接口"],
+        "subs": [("列出必填项", 0)],
+        "focus": 0,
+        "day": 0,
+        "due": 3,
+        "link": None,
+    },
+    {
+        "slug": "bug-triage",
+        "title": "排查同步游标错位",
+        "status": "blocked",
+        "priority": "urgent",
+        "tags": ["缺陷", "同步"],
+        "subs": [],
+        "focus": 25,
+        "day": -1,
+        "due": -2,
+        "link": None,
+    },
+    {
+        "slug": "weekly-report",
+        "title": "写本周周报",
+        "status": "done",
+        "priority": "normal",
+        "tags": ["复盘"],
+        "subs": [("汇总数字", 1), ("提炼风险", 1)],
+        "focus": 60,
+        "day": -1,
+        "due": 0,
+        "link": None,
+    },
+    {
+        "slug": "db-backup",
+        "title": "核对备份与恢复步骤",
+        "status": "todo",
+        "priority": "important",
+        "tags": ["运维", "备份"],
+        "subs": [],
+        "focus": 0,
+        "day": 0,
+        "due": 5,
+        "link": None,
+    },
+    {
+        "slug": "doc-sync",
+        "title": "更新架构文档口径",
+        "status": "doing",
+        "priority": "normal",
+        "tags": ["文档"],
+        "subs": [("技术债台账", 0), ("ADR 补编号", 0)],
+        "focus": 30,
+        "day": -2,
+        "due": 2,
+        "link": None,
+    },
+    {
+        "slug": "study-sync",
+        "title": "读变更流压缩方案",
+        "status": "note",
+        "priority": "low",
+        "tags": ["学习"],
+        "subs": [],
+        "focus": 15,
+        "day": -3,
+        "due": None,
+        "link": "https://example.com/notes",
+    },
+    {
+        "slug": "ui-walkthrough",
+        "title": "走查总览卡片亮暗主题",
+        "status": "doing",
+        "priority": "important",
+        "tags": ["前端", "设计"],
+        "subs": [("暗色对比度", 1)],
+        "focus": 40,
+        "day": 0,
+        "due": 1,
+        "link": None,
+    },
+    {
+        "slug": "perf-profile",
+        "title": "跑重放压测取基线",
+        "status": "todo",
+        "priority": "urgent",
+        "tags": ["性能"],
+        "subs": [],
+        "focus": 0,
+        "day": 0,
+        "due": -1,
+        "link": None,
+    },
+    {
+        "slug": "meeting-minutes",
+        "title": "整理会议纪要",
+        "status": "done",
+        "priority": "normal",
+        "tags": ["会议"],
+        "subs": [("待办归档", 1)],
+        "focus": 20,
+        "day": -4,
+        "due": 0,
+        "link": None,
+    },
+    {
+        "slug": "cleanup-legacy",
+        "title": "清理旧表冗余字段",
+        "status": "blocked",
+        "priority": "low",
+        "tags": ["运维"],
+        "subs": [],
+        "focus": 0,
+        "day": -5,
+        "due": 7,
+        "link": None,
+    },
+    {
+        "slug": "plan-next",
+        "title": "排下一迭代目标",
+        "status": "todo",
+        "priority": "important",
+        "tags": ["计划", "复盘"],
+        "subs": [("拆任务", 0), ("估工时", 0)],
+        "focus": 35,
+        "day": 0,
+        "due": 4,
+        "link": None,
+    },
 )
 
 
@@ -77,20 +197,22 @@ def _plan(count: int) -> list[dict]:
         project = PROJECTS[(i // len(SHAPES)) % len(PROJECTS)]
         work = today + timedelta(days=shape["day"] - (i // len(SHAPES)))
         due = today + timedelta(days=shape["due"]) if shape["due"] is not None else None
-        rows.append({
-            "key": f"{shape['slug']}-{i:03d}",
-            "title": f"【示例】{shape['title']}",
-            "detail": f"seed_demo.py 生成，形态 {shape['slug']}；可随时用 --purge 清理。",
-            "project": project,
-            "status": shape["status"],
-            "priority": shape["priority"],
-            "tags": list(shape["tags"]),
-            "subtasks": list(shape["subs"]),
-            "focus": shape["focus"],
-            "work_date": work,
-            "due_date": due,
-            "link": shape["link"],
-        })
+        rows.append(
+            {
+                "key": f"{shape['slug']}-{i:03d}",
+                "title": f"【示例】{shape['title']}",
+                "detail": f"seed_demo.py 生成，形态 {shape['slug']}；可随时用 --purge 清理。",
+                "project": project,
+                "status": shape["status"],
+                "priority": shape["priority"],
+                "tags": list(shape["tags"]),
+                "subtasks": list(shape["subs"]),
+                "focus": shape["focus"],
+                "work_date": work,
+                "due_date": due,
+                "link": shape["link"],
+            }
+        )
     return rows
 
 
@@ -106,31 +228,47 @@ def _seed(rows: list[dict], owner_id: int, apply: bool) -> tuple[int, int]:
                 created += 1
                 continue
             task = task_service.create_from_raw(
-                uow, owner_id,
-                {k: row[k] for k in ("title", "detail", "status", "priority", "work_date", "due_date", "link")}
+                uow,
+                owner_id,
+                {
+                    k: row[k]
+                    for k in ("title", "detail", "status", "priority", "work_date", "due_date", "link")
+                }
                 | {"client_uuid": key, "tags": row["tags"], "project": row["project"], "source": "manual"},
-                client_op_id=key, device_id=SEED_DEVICE,
+                client_op_id=key,
+                device_id=SEED_DEVICE,
             )
             created += 1
             if row["subtasks"]:
                 # 子任务不是 tasks 的列，照桥接的写法单独补一条聚合变更，对端才拉得到
                 row_task = uow.session.get(Task, int(task["id"]))
                 for order, (title, done) in enumerate(row["subtasks"], start=1):
-                    row_task.subtasks.append(Subtask(title=title, done=bool(done), sort_order=order,
-                                                     owner_id=owner_id))
+                    row_task.subtasks.append(
+                        Subtask(title=title, done=bool(done), sort_order=order, owner_id=owner_id)
+                    )
                 row_task.version += 1
                 uow.session.flush()
                 uow.changes.record(
-                    "task", row_task.id, "update", owner_id=owner_id, actor_id=owner_id,
-                    patch={"subtasks": [{"title": s.title, "done": s.done, "sort_order": s.sort_order}
-                                        for s in row_task.subtasks]},
-                    version_after=row_task.version, device_id=SEED_DEVICE,
+                    "task",
+                    row_task.id,
+                    "update",
+                    owner_id=owner_id,
+                    actor_id=owner_id,
+                    patch={
+                        "subtasks": [
+                            {"title": s.title, "done": s.done, "sort_order": s.sort_order}
+                            for s in row_task.subtasks
+                        ]
+                    },
+                    version_after=row_task.version,
+                    device_id=SEED_DEVICE,
                 )
             if row["focus"]:
                 # add_focus 把明细落在今天（TimeEntry.day 是写死的），
                 # 所以「按日工时分布」类卡片的多日数据要靠前端切 work_date 看，别指望这里
-                task_service.add_focus(uow, owner_id, int(task["id"]), row["focus"],
-                                       kind="focus", device_id=SEED_DEVICE)
+                task_service.add_focus(
+                    uow, owner_id, int(task["id"]), row["focus"], kind="focus", device_id=SEED_DEVICE
+                )
     return created, existed
 
 
@@ -163,7 +301,9 @@ def _stream_size() -> int:
 
     conn = sqlite3.connect(get_settings().sqlite_abspath)
     try:
-        return conn.execute("SELECT COUNT(*) FROM change_log WHERE device_id = ?", (SEED_DEVICE,)).fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM change_log WHERE device_id = ?", (SEED_DEVICE,)).fetchone()[
+            0
+        ]
     finally:
         conn.close()
 
@@ -186,16 +326,20 @@ def main() -> int:
         if not args.hard:
             print("提示：默认只做软删（留墓碑，符合协议）。要连本体一起删掉加 --hard。")
         tombstoned, removed = _purge(owner_id, args.hard)
-        print(f"清理：墓碑 {tombstoned} 条，物理删除 {removed} 条；"
-              f"change_log 里属于示例数据的 {_stream_size()} 条按追加流原则保留")
+        print(
+            f"清理：墓碑 {tombstoned} 条，物理删除 {removed} 条；"
+            f"change_log 里属于示例数据的 {_stream_size()} 条按追加流原则保留"
+        )
         return 0
 
     rows = _plan(args.count)
     mode = "写入" if args.apply else "干跑（未写库，加 --apply 才写）"
     print(f"模式：{mode}  owner_id={owner_id}  计划 {len(rows)} 条")
     for row in rows[:5]:
-        print(f"  {row['key']:<24} {row['status']:<8} {row['priority']:<10} "
-              f"work={row['work_date']} due={row['due_date']} {row['project']}")
+        print(
+            f"  {row['key']:<24} {row['status']:<8} {row['priority']:<10} "
+            f"work={row['work_date']} due={row['due_date']} {row['project']}"
+        )
     if len(rows) > 5:
         print(f"  ...（其余 {len(rows) - 5} 条同理循环这 12 种形态）")
 

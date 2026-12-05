@@ -7,6 +7,7 @@
 本模块只装配、不写 SQL：所有数字都来自 `TaskRepository` / `ProjectRepository`
 （§八.1 要求 /overview 只打 tasks / projects，log_entries 一条都不许碰）。
 """
+
 import json
 import logging
 from datetime import timedelta
@@ -147,7 +148,9 @@ def _card_week(uow: UnitOfWork, owner_id: Optional[int], today) -> WeekRateCard:
     「趋势图与环图各算一套」——旧周视图正是这么长歪的。
     """
     week_start = clock.week_start(today)
-    by_day = {day: (total, done) for day, total, done in uow.tasks.daily_progress(owner_id, week_start, today)}
+    by_day = {
+        day: (total, done) for day, total, done in uow.tasks.daily_progress(owner_id, week_start, today)
+    }
 
     trend = []
     total = done = 0
@@ -188,12 +191,7 @@ def _card_outcomes(uow: UnitOfWork, owner_id: Optional[int], today) -> OutcomesC
     """
     counts, by_kind = uow.tasks.outcome_projection(owner_id, today, OUTCOME_KINDS)
     items = {
-        kind: [
-            OutcomeItem(
-                id=t.id, title=t.title, kind=kind, completed_at=_utc(_done_at(t))
-            )
-            for t in tasks
-        ]
+        kind: [OutcomeItem(id=t.id, title=t.title, kind=kind, completed_at=_utc(_done_at(t))) for t in tasks]
         for kind, tasks in by_kind.items()
     }
     return OutcomesCard(counts=counts, items=items, flagged=any(counts.values()))
@@ -285,9 +283,7 @@ def build_overview(
         "quote": lambda: _card_quote(today),
     }
 
-    cards: Dict[str, Any] = {
-        name: _build_safely(uow, name, builder) for name, builder in builders.items()
-    }
+    cards: Dict[str, Any] = {name: _build_safely(uow, name, builder) for name, builder in builders.items()}
     # 后三张依赖 captures / events 表（M2），刻意不走 try：它们不是「坏了」，
     # 是「还没做」，两者在契约上必须能被前端区分开。
     for name in M2_CARDS:
@@ -295,9 +291,7 @@ def build_overview(
 
     # status_counts 是顶层字段（§四.8 / D-7），不进 cards：九卡键集不变。
     # 同样走 _build_safely 的 SAVEPOINT——它坏了只降级这一个字段，九卡不受影响。
-    status_counts = _build_safely(
-        uow, "status_counts", lambda: _card_status_counts(uow, owner_id, today)
-    )
+    status_counts = _build_safely(uow, "status_counts", lambda: _card_status_counts(uow, owner_id, today))
 
     meta = OverviewMeta(
         date=today,

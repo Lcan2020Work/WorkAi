@@ -1,4 +1,5 @@
 """工作流规则（自动化引擎）接口。"""
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app.db import repository as repo

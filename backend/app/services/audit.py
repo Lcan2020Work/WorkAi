@@ -8,6 +8,7 @@
    401 之外的额外信息；记日志留痕即可）。`detail` 必须脱敏：不存密码、token、
    正文、完整本地路径。
 """
+
 import logging
 from typing import Optional
 

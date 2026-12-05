@@ -3,6 +3,7 @@
 业务事务回滚时，SyncConflict 若写在同一个会话里会一起消失 —— 那等于又回到
 「静默丢弃客户端改动」（旧实现的技术债 D1）。因此冲突走独立短事务落库。
 """
+
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select

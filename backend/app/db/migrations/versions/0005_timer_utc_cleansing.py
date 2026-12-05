@@ -30,6 +30,7 @@ stop_timer 时长两端 UTC、桥接白名单补 started_at/ended_at）。
 Revision ID: 0005_timer_utc_cleansing
 Revises: 0004_backfill_completed_at
 """
+
 import sqlalchemy as sa
 from alembic import context, op
 
@@ -80,85 +81,106 @@ def upgrade() -> None:
 
     # 1) log_entries.start_time/end_time：本地串 → UTC
     if has_log:
-        op.execute(sa.text(
-            f"CREATE TABLE IF NOT EXISTS {AUDIT_LOG} ("
-            " log_id INTEGER PRIMARY KEY, old_start TEXT, old_end TEXT)"
-        ))
-        op.execute(sa.text(
-            f"INSERT OR IGNORE INTO {AUDIT_LOG} (log_id, old_start, old_end)"
-            " SELECT id, start_time, end_time FROM log_entries"
-            " WHERE start_time IS NOT NULL OR end_time IS NOT NULL"
-        ))
-        op.execute(sa.text(
-            "UPDATE log_entries SET"
-            " start_time = CASE WHEN start_time IS NOT NULL THEN datetime(start_time, :shift) END,"
-            " end_time = CASE WHEN end_time IS NOT NULL THEN datetime(end_time, :shift) END"
-            f" WHERE id IN (SELECT a.log_id FROM {AUDIT_LOG} a JOIN log_entries l ON l.id = a.log_id"
-            " WHERE l.start_time IS a.old_start AND l.end_time IS a.old_end)"
-        ).bindparams(shift=shift))
+        op.execute(
+            sa.text(
+                f"CREATE TABLE IF NOT EXISTS {AUDIT_LOG} ("
+                " log_id INTEGER PRIMARY KEY, old_start TEXT, old_end TEXT)"
+            )
+        )
+        op.execute(
+            sa.text(
+                f"INSERT OR IGNORE INTO {AUDIT_LOG} (log_id, old_start, old_end)"
+                " SELECT id, start_time, end_time FROM log_entries"
+                " WHERE start_time IS NOT NULL OR end_time IS NOT NULL"
+            )
+        )
+        op.execute(
+            sa.text(
+                "UPDATE log_entries SET"
+                " start_time = CASE WHEN start_time IS NOT NULL THEN datetime(start_time, :shift) END,"
+                " end_time = CASE WHEN end_time IS NOT NULL THEN datetime(end_time, :shift) END"
+                f" WHERE id IN (SELECT a.log_id FROM {AUDIT_LOG} a JOIN log_entries l ON l.id = a.log_id"
+                " WHERE l.start_time IS a.old_start AND l.end_time IS a.old_end)"
+            ).bindparams(shift=shift)
+        )
 
     # 2) tasks（legacy 行）：started/ended 全转；completed 仅 0002 搬来的才转
-    op.execute(sa.text(
-        f"CREATE TABLE IF NOT EXISTS {AUDIT_TASK} ("
-        " task_id INTEGER PRIMARY KEY, old_started TIMESTAMP, old_ended TIMESTAMP,"
-        " old_completed TIMESTAMP)"
-    ))
-    op.execute(sa.text(
-        f"INSERT OR IGNORE INTO {AUDIT_TASK} (task_id, old_started, old_ended, old_completed)"
-        " SELECT t.id, t.started_at, t.ended_at, t.completed_at FROM tasks t"
-        " WHERE t.client_uuid LIKE 'legacy:%' AND (t.started_at IS NOT NULL OR t.ended_at IS NOT NULL"
-        f" OR {_completed_match('t', 't.completed_at', has_log)})"
-    ))
+    op.execute(
+        sa.text(
+            f"CREATE TABLE IF NOT EXISTS {AUDIT_TASK} ("
+            " task_id INTEGER PRIMARY KEY, old_started TIMESTAMP, old_ended TIMESTAMP,"
+            " old_completed TIMESTAMP)"
+        )
+    )
+    op.execute(
+        sa.text(
+            f"INSERT OR IGNORE INTO {AUDIT_TASK} (task_id, old_started, old_ended, old_completed)"
+            " SELECT t.id, t.started_at, t.ended_at, t.completed_at FROM tasks t"
+            " WHERE t.client_uuid LIKE 'legacy:%' AND (t.started_at IS NOT NULL OR t.ended_at IS NOT NULL"
+            f" OR {_completed_match('t', 't.completed_at', has_log)})"
+        )
+    )
     # 先记账后 UPDATE：patch 只含实际被转换的字段（显式 null 会误导对端清空，D8）
     completed_case = (
         "CASE WHEN a.old_completed IS NOT NULL AND"
         f" {_completed_match('t', 'a.old_completed', has_log)} THEN"
         " '\"completed_at\":\"' || replace(CAST(datetime(a.old_completed, :shift) AS TEXT), ' ', 'T') || '\",' ELSE '' END"
-        if has_log else "''"
+        if has_log
+        else "''"
     )
-    op.execute(sa.text(
-        "INSERT INTO change_log (entity_type, entity_id, op, owner_id, actor_id,"
-        " patch, version_after, device_id, ts)"
-        " SELECT 'task', CAST(t.id AS TEXT), 'update', t.owner_id, t.owner_id,"
-        " '{' || rtrim("
-        " CASE WHEN a.old_started IS NOT NULL THEN"
-        "  '\"started_at\":\"' || replace(CAST(datetime(a.old_started, :shift) AS TEXT), ' ', 'T') || '\",' ELSE '' END ||"
-        " CASE WHEN a.old_ended IS NOT NULL THEN"
-        "  '\"ended_at\":\"' || replace(CAST(datetime(a.old_ended, :shift) AS TEXT), ' ', 'T') || '\",' ELSE '' END ||"
-        f" {completed_case}"
-        " , ',') || '}',"
-        f" t.version + 1, '{DEVICE}', :ts"
-        f" FROM {AUDIT_TASK} a JOIN tasks t ON t.id = a.task_id"
-        " WHERE t.started_at IS a.old_started AND t.ended_at IS a.old_ended"
-        " AND t.completed_at IS a.old_completed"
-    ).bindparams(shift=shift, ts=now_utc()))
-    op.execute(sa.text(
-        "UPDATE tasks SET"
-        " started_at = CASE WHEN started_at IS NOT NULL THEN datetime(started_at, :shift) END,"
-        " ended_at = CASE WHEN ended_at IS NOT NULL THEN datetime(ended_at, :shift) END,"
-        f" completed_at = CASE WHEN {_completed_match('tasks', 'tasks.completed_at', has_log)}"
-        "  THEN datetime(completed_at, :shift) ELSE completed_at END,"
-        " version = version + 1"
-        f" WHERE id IN (SELECT a.task_id FROM {AUDIT_TASK} a JOIN tasks t ON t.id = a.task_id"
-        " WHERE t.started_at IS a.old_started AND t.ended_at IS a.old_ended"
-        " AND t.completed_at IS a.old_completed)"
-    ).bindparams(shift=shift))
+    op.execute(
+        sa.text(
+            "INSERT INTO change_log (entity_type, entity_id, op, owner_id, actor_id,"
+            " patch, version_after, device_id, ts)"
+            " SELECT 'task', CAST(t.id AS TEXT), 'update', t.owner_id, t.owner_id,"
+            " '{' || rtrim("
+            " CASE WHEN a.old_started IS NOT NULL THEN"
+            "  '\"started_at\":\"' || replace(CAST(datetime(a.old_started, :shift) AS TEXT), ' ', 'T') || '\",' ELSE '' END ||"
+            " CASE WHEN a.old_ended IS NOT NULL THEN"
+            "  '\"ended_at\":\"' || replace(CAST(datetime(a.old_ended, :shift) AS TEXT), ' ', 'T') || '\",' ELSE '' END ||"
+            f" {completed_case}"
+            " , ',') || '}',"
+            f" t.version + 1, '{DEVICE}', :ts"
+            f" FROM {AUDIT_TASK} a JOIN tasks t ON t.id = a.task_id"
+            " WHERE t.started_at IS a.old_started AND t.ended_at IS a.old_ended"
+            " AND t.completed_at IS a.old_completed"
+        ).bindparams(shift=shift, ts=now_utc())
+    )
+    op.execute(
+        sa.text(
+            "UPDATE tasks SET"
+            " started_at = CASE WHEN started_at IS NOT NULL THEN datetime(started_at, :shift) END,"
+            " ended_at = CASE WHEN ended_at IS NOT NULL THEN datetime(ended_at, :shift) END,"
+            f" completed_at = CASE WHEN {_completed_match('tasks', 'tasks.completed_at', has_log)}"
+            "  THEN datetime(completed_at, :shift) ELSE completed_at END,"
+            " version = version + 1"
+            f" WHERE id IN (SELECT a.task_id FROM {AUDIT_TASK} a JOIN tasks t ON t.id = a.task_id"
+            " WHERE t.started_at IS a.old_started AND t.ended_at IS a.old_ended"
+            " AND t.completed_at IS a.old_completed)"
+        ).bindparams(shift=shift)
+    )
 
     # 3) workflow_rules.last_run_at：显示元数据，同样归一 UTC（前端已改按 UTC 解析）
     if has_rules:
-        op.execute(sa.text(
-            f"CREATE TABLE IF NOT EXISTS {AUDIT_RULE} ("
-            " rule_id INTEGER PRIMARY KEY, old_last_run TEXT NOT NULL)"
-        ))
-        op.execute(sa.text(
-            f"INSERT OR IGNORE INTO {AUDIT_RULE} (rule_id, old_last_run)"
-            " SELECT id, last_run_at FROM workflow_rules WHERE last_run_at IS NOT NULL"
-        ))
-        op.execute(sa.text(
-            "UPDATE workflow_rules SET last_run_at = datetime(last_run_at, :shift)"
-            f" WHERE id IN (SELECT a.rule_id FROM {AUDIT_RULE} a JOIN workflow_rules w ON w.id = a.rule_id"
-            " WHERE w.last_run_at = a.old_last_run)"
-        ).bindparams(shift=shift))
+        op.execute(
+            sa.text(
+                f"CREATE TABLE IF NOT EXISTS {AUDIT_RULE} ("
+                " rule_id INTEGER PRIMARY KEY, old_last_run TEXT NOT NULL)"
+            )
+        )
+        op.execute(
+            sa.text(
+                f"INSERT OR IGNORE INTO {AUDIT_RULE} (rule_id, old_last_run)"
+                " SELECT id, last_run_at FROM workflow_rules WHERE last_run_at IS NOT NULL"
+            )
+        )
+        op.execute(
+            sa.text(
+                "UPDATE workflow_rules SET last_run_at = datetime(last_run_at, :shift)"
+                f" WHERE id IN (SELECT a.rule_id FROM {AUDIT_RULE} a JOIN workflow_rules w ON w.id = a.rule_id"
+                " WHERE w.last_run_at = a.old_last_run)"
+            ).bindparams(shift=shift)
+        )
 
 
 def downgrade() -> None:
@@ -167,35 +189,41 @@ def downgrade() -> None:
     # 只还原「清洗后没再动过」的行：当前值仍等于清洗写入值（或未被转换的旧值）
     if _has_table(bind, AUDIT_TASK):
         has_log_audit = _has_table(bind, AUDIT_LOG)
-        op.execute(sa.text(
-            "UPDATE tasks SET"
-            f" started_at = (SELECT a.old_started FROM {AUDIT_TASK} a WHERE a.task_id = tasks.id),"
-            f" ended_at = (SELECT a.old_ended FROM {AUDIT_TASK} a WHERE a.task_id = tasks.id),"
-            f" completed_at = CASE WHEN {_completed_match('tasks', f'(SELECT a.old_completed FROM {AUDIT_TASK} a WHERE a.task_id = tasks.id)', has_log_audit)}"
-            f"  THEN (SELECT a.old_completed FROM {AUDIT_TASK} a WHERE a.task_id = tasks.id)"
-            "  ELSE completed_at END,"
-            " version = version - 1"
-            f" WHERE id IN (SELECT a.task_id FROM {AUDIT_TASK} a JOIN tasks t ON t.id = a.task_id"
-            " WHERE t.started_at IS (CASE WHEN a.old_started IS NOT NULL THEN datetime(a.old_started, :shift) END)"
-            "  AND t.ended_at IS (CASE WHEN a.old_ended IS NOT NULL THEN datetime(a.old_ended, :shift) END)"
-            "  AND (t.completed_at IS a.old_completed OR t.completed_at = datetime(a.old_completed, :shift)))"
-        ).bindparams(shift=shift))
+        op.execute(
+            sa.text(
+                "UPDATE tasks SET"
+                f" started_at = (SELECT a.old_started FROM {AUDIT_TASK} a WHERE a.task_id = tasks.id),"
+                f" ended_at = (SELECT a.old_ended FROM {AUDIT_TASK} a WHERE a.task_id = tasks.id),"
+                f" completed_at = CASE WHEN {_completed_match('tasks', f'(SELECT a.old_completed FROM {AUDIT_TASK} a WHERE a.task_id = tasks.id)', has_log_audit)}"
+                f"  THEN (SELECT a.old_completed FROM {AUDIT_TASK} a WHERE a.task_id = tasks.id)"
+                "  ELSE completed_at END,"
+                " version = version - 1"
+                f" WHERE id IN (SELECT a.task_id FROM {AUDIT_TASK} a JOIN tasks t ON t.id = a.task_id"
+                " WHERE t.started_at IS (CASE WHEN a.old_started IS NOT NULL THEN datetime(a.old_started, :shift) END)"
+                "  AND t.ended_at IS (CASE WHEN a.old_ended IS NOT NULL THEN datetime(a.old_ended, :shift) END)"
+                "  AND (t.completed_at IS a.old_completed OR t.completed_at = datetime(a.old_completed, :shift)))"
+            ).bindparams(shift=shift)
+        )
     if _has_table(bind, AUDIT_LOG):
-        op.execute(sa.text(
-            "UPDATE log_entries SET"
-            f" start_time = (SELECT a.old_start FROM {AUDIT_LOG} a WHERE a.log_id = log_entries.id),"
-            f" end_time = (SELECT a.old_end FROM {AUDIT_LOG} a WHERE a.log_id = log_entries.id)"
-            f" WHERE id IN (SELECT a.log_id FROM {AUDIT_LOG} a JOIN log_entries l ON l.id = a.log_id"
-            " WHERE l.start_time IS (CASE WHEN a.old_start IS NOT NULL THEN datetime(a.old_start, :shift) END)"
-            "  AND l.end_time IS (CASE WHEN a.old_end IS NOT NULL THEN datetime(a.old_end, :shift) END))"
-        ).bindparams(shift=shift))
+        op.execute(
+            sa.text(
+                "UPDATE log_entries SET"
+                f" start_time = (SELECT a.old_start FROM {AUDIT_LOG} a WHERE a.log_id = log_entries.id),"
+                f" end_time = (SELECT a.old_end FROM {AUDIT_LOG} a WHERE a.log_id = log_entries.id)"
+                f" WHERE id IN (SELECT a.log_id FROM {AUDIT_LOG} a JOIN log_entries l ON l.id = a.log_id"
+                " WHERE l.start_time IS (CASE WHEN a.old_start IS NOT NULL THEN datetime(a.old_start, :shift) END)"
+                "  AND l.end_time IS (CASE WHEN a.old_end IS NOT NULL THEN datetime(a.old_end, :shift) END))"
+            ).bindparams(shift=shift)
+        )
     if _has_table(bind, AUDIT_RULE):
-        op.execute(sa.text(
-            "UPDATE workflow_rules SET"
-            f" last_run_at = (SELECT a.old_last_run FROM {AUDIT_RULE} a WHERE a.rule_id = workflow_rules.id)"
-            f" WHERE id IN (SELECT a.rule_id FROM {AUDIT_RULE} a JOIN workflow_rules w ON w.id = a.rule_id"
-            " WHERE w.last_run_at = datetime(a.old_last_run, :shift))"
-        ).bindparams(shift=shift))
+        op.execute(
+            sa.text(
+                "UPDATE workflow_rules SET"
+                f" last_run_at = (SELECT a.old_last_run FROM {AUDIT_RULE} a WHERE a.rule_id = workflow_rules.id)"
+                f" WHERE id IN (SELECT a.rule_id FROM {AUDIT_RULE} a JOIN workflow_rules w ON w.id = a.rule_id"
+                " WHERE w.last_run_at = datetime(a.old_last_run, :shift))"
+            ).bindparams(shift=shift)
+        )
     op.execute(sa.text(f"DELETE FROM change_log WHERE device_id = '{DEVICE}'"))
     op.execute(sa.text(f"DROP TABLE IF EXISTS {AUDIT_LOG}"))
     op.execute(sa.text(f"DROP TABLE IF EXISTS {AUDIT_TASK}"))

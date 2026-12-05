@@ -6,6 +6,7 @@
 为什么在 service 层测而不是只靠 HTTP 冒烟：`scripts/smoke_api.py` 直连**生产库**，
 能验证链路但不能反复跑（会留痕、会被并发干扰）。真正的回归网必须能在空库上跑一万次。
 """
+
 from datetime import date
 
 import pytest
@@ -68,7 +69,7 @@ def test_add_log_bridges_into_task_and_change_log(db, owner_id):
     snap = snapshot(log_id, owner_id)
     assert snap is not None, "旧记录没有桥接成 task，同步端将永远看不到这条"
     assert snap["title"] == "桥接-新建"
-    assert snap["status"] == "done"          # type → status 映射与 0002 同口径
+    assert snap["status"] == "done"  # type → status 映射与 0002 同口径
     assert snap["work_date"] == date.today()
     assert snap["tags"] == ["k1", "k2"]
     assert snap["project_id"] is not None, "project 字符串没有落成 projects 外键"
@@ -85,8 +86,16 @@ def test_unmapped_type_falls_back_to_todo(db, owner_id):
     fields = log_bridge.desired_fields({"id": 1, "title": "脏数据", "type": "乱写的", "date": "2026-12-01"})
     assert fields["status"] == "todo"
     # 旧库里出现过 date 为空 / 格式不对的行，不能把 None 直塞 NOT NULL 列
-    assert log_bridge.desired_fields({"id": 2, "title": "无日期", "type": "doing", "date": ""})["work_date"] == date.today()
-    assert log_bridge.desired_fields({"id": 3, "title": "坏日期", "type": "doing", "date": "不是日期"})["work_date"] == date.today()
+    assert (
+        log_bridge.desired_fields({"id": 2, "title": "无日期", "type": "doing", "date": ""})["work_date"]
+        == date.today()
+    )
+    assert (
+        log_bridge.desired_fields({"id": 3, "title": "坏日期", "type": "doing", "date": "不是日期"})[
+            "work_date"
+        ]
+        == date.today()
+    )
 
 
 # ---------------- 2. 幂等：重放不得产生第二条，也不得白涨版本 ----------------
@@ -150,9 +159,7 @@ def test_delete_log_produces_tombstone_not_hard_delete(db, owner_id):
     assert repo.delete_log(log_id) is True
 
     with UnitOfWork() as uow:
-        row = uow.session.execute(
-            select(Task.deleted_at, Task.version).where(Task.id == task_id)
-        ).first()
+        row = uow.session.execute(select(Task.deleted_at, Task.version).where(Task.id == task_id)).first()
     assert row is not None, "task 被硬删了——下游端再也收不到删除通知"
     assert row[0] is not None, "旧记录删除后 task 未软删"
     assert ("delete", log_bridge.BRIDGE_DEVICE) in change_ops(task_id)
@@ -178,7 +185,7 @@ def test_bridge_failure_keeps_user_write_and_is_recoverable(db, owner_id, monkey
         raise boom
 
     monkeypatch.setattr(log_bridge, "sync_log", fake_sync)
-    log_id = repo.add_log("桥接-失败不影响主写", "doing")   # 不该抛
+    log_id = repo.add_log("桥接-失败不影响主写", "doing")  # 不该抛
     assert repo.get_log(log_id)["title"] == "桥接-失败不影响主写"
 
     assert log_id in log_bridge.drift()["missing"], "桥接失败后漂移检测必须能发现缺口"
@@ -190,7 +197,7 @@ def test_bridge_failure_keeps_user_write_and_is_recoverable(db, owner_id, monkey
 
 # ---------------- 6. 漂移检测与自愈 ----------------
 def test_drift_reports_missing_and_orphan(db, owner_id):
-    log_id = raw_log("桥接-绕过接口直写")           # 有 log 没 task
+    log_id = raw_log("桥接-绕过接口直写")  # 有 log 没 task
     assert log_bridge.drift() == {"missing": [log_id], "orphan": [], "tombstoned": []}
 
     fixed = log_bridge.resync_links()
@@ -222,8 +229,9 @@ def test_bridged_delete_leaves_no_phantom_drift(db, owner_id):
     log_id = repo.add_log("桥接-删完要对得上", "doing")
     repo.delete_log(log_id)
 
-    assert log_bridge.drift() == {"missing": [], "orphan": [], "tombstoned": [log_id]}, \
+    assert log_bridge.drift() == {"missing": [], "orphan": [], "tombstoned": [log_id]}, (
         "已墓碑的条目不该再算漂移"
+    )
 
     again = log_bridge.resync_links()
     assert again["deleted"] == 0, "已打墓碑的条目被当成孤儿反复处理"

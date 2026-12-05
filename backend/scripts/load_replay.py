@@ -21,6 +21,7 @@
 把 create 和它的后续修改塞进同一批是错的——那 50% 的操作会拿到
 `SYNC_OP_TARGET_MISSING`，量到的只是失败分支的耗时，NFR 就成了假绿。
 """
+
 import argparse
 import json
 import logging
@@ -52,11 +53,16 @@ def build_plan(count: int) -> tuple[list[dict], list[dict]]:
     for i in range(n_create):
         ref = str(uuid.uuid4())
         refs.append(ref)
-        creates.append({
-            "client_op_id": str(uuid.uuid4()), "entity": "task", "op": "create",
-            "ref_uuid": ref, "client_uuid": ref,
-            "payload": {"title": f"压测任务 {i}", "priority": "normal", "project": "压测项目"},
-        })
+        creates.append(
+            {
+                "client_op_id": str(uuid.uuid4()),
+                "entity": "task",
+                "op": "create",
+                "ref_uuid": ref,
+                "client_uuid": ref,
+                "payload": {"title": f"压测任务 {i}", "priority": "normal", "project": "压测项目"},
+            }
+        )
 
     rest = count - len(creates)
     dependents: list[dict] = []
@@ -70,8 +76,7 @@ def build_plan(count: int) -> tuple[list[dict], list[dict]]:
             # 删掉就从候选池摘走：后续再往已软删实体上打会算 failed，
             # 那是语义正确但会稀释计时，压测里不想要这种噪声。
             targets.remove(ref)
-        op = {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": kind,
-              "entity_id": None, "_ref": ref}
+        op = {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": kind, "entity_id": None, "_ref": ref}
         if kind == "update":
             # 与 offline.ts::toPushOp 一致：只有 create/update 带 payload，focus/delete 带 null
             op["payload"] = {"status": "doing", "detail": f"压测第 {i} 次修改"}
@@ -87,7 +92,7 @@ def build_plan(count: int) -> tuple[list[dict], list[dict]]:
 
 def chunks(items: list[dict], size: int):
     for start in range(0, len(items), size):
-        yield items[start:start + size]
+        yield items[start : start + size]
 
 
 def wire(op: dict) -> dict:
@@ -145,13 +150,22 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="同步重放压测")
     ap.add_argument("--ops", type=int, default=1000, help="重放多少条写操作（默认 1000）")
     ap.add_argument("--batch", type=int, default=BATCH_CAP, help=f"每批条数（服务端上限 {BATCH_CAP}）")
-    ap.add_argument("--budget", type=float, default=15.0, help="NFR 预算秒数（超了给退出码 3，配 --strict 才判 1）")
+    ap.add_argument(
+        "--budget", type=float, default=15.0, help="NFR 预算秒数（超了给退出码 3，配 --strict 才判 1）"
+    )
     ap.add_argument("--live", help="打真实服务（会写它的库），不填则用隔离临时库")
     ap.add_argument("--db", help="指定隔离库路径（给崩溃演练留的口子），仍拒绝生产库")
-    ap.add_argument("--strict", action="store_true",
-                    help="把超预算也判为失败（退出码 1）。默认超预算只给退出码 3，让人定夺")
-    ap.add_argument("--warmup", type=int, default=60,
-                    help="先跑这么多条但不进判定，只为把页缓存与连接池先跑热；0 = 关（复现冷启动）")
+    ap.add_argument(
+        "--strict",
+        action="store_true",
+        help="把超预算也判为失败（退出码 1）。默认超预算只给退出码 3，让人定夺",
+    )
+    ap.add_argument(
+        "--warmup",
+        type=int,
+        default=60,
+        help="先跑这么多条但不进判定，只为把页缓存与连接池先跑热；0 = 关（复现冷启动）",
+    )
     args = ap.parse_args()
 
     if args.batch < 1 or args.batch > BATCH_CAP:
@@ -180,16 +194,22 @@ def main() -> int:
                 with opener.open(req, timeout=timeout) as resp:
                     return json.loads(resp.read().decode())
             except urllib.error.HTTPError as exc:
-                raise SystemExit(f"live 调用被拒 {req.full_url} → HTTP {exc.code}：{exc.read().decode()[:200]}")
+                raise SystemExit(
+                    f"live 调用被拒 {req.full_url} → HTTP {exc.code}：{exc.read().decode()[:200]}"
+                )
             except OSError as exc:
-                raise SystemExit(f"live 连不上 {req.full_url}：{exc}\n"
-                                 f"确认服务在跑且端口对（`--live` 走真实 HTTP，进程内那条路不需要它）")
+                raise SystemExit(
+                    f"live 连不上 {req.full_url}：{exc}\n"
+                    f"确认服务在跑且端口对（`--live` 走真实 HTTP，进程内那条路不需要它）"
+                )
 
         def push(batch):
             req = urllib.request.Request(
                 f"{api}/sync/push",
                 data=json.dumps({"device_id": "load-device", "ops": batch}).encode(),
-                method="POST", headers={**dev, "Content-Type": "application/json"})
+                method="POST",
+                headers={**dev, "Content-Type": "application/json"},
+            )
             return call(req, 60)["data"]
 
         def state():
@@ -200,9 +220,9 @@ def main() -> int:
         mode = "隔离临时库（进程内 ASGI，测服务端处理成本）"
 
         def push(batch):
-            return client.post("/api/v1/sync/push",
-                               json={"device_id": "load-device", "ops": batch},
-                               headers=dev).json()["data"]
+            return client.post(
+                "/api/v1/sync/push", json={"device_id": "load-device", "ops": batch}, headers=dev
+            ).json()["data"]
 
         def state():
             return client.get("/api/v1/sync/state", headers=dev).json()["data"]
@@ -219,8 +239,10 @@ def main() -> int:
         base_cursor = int(state()["server_cursor"])
         if base_cursor:
             print(f"提醒：目标服务已有游标 {base_cursor}（库里不是空的）。")
-    print(f"负载：{total} 条（create {len(creates)} / "
-          f"{' / '.join(f'{k} {v}' for k, v in sorted(mix.items()))}），每批 {args.batch} 条\n")
+    print(
+        f"负载：{total} 条（create {len(creates)} / "
+        f"{' / '.join(f'{k} {v}' for k, v in sorted(mix.items()))}），每批 {args.batch} 条\n"
+    )
 
     def send(items_create, items_dep):
         """按真实客户端的两阶段口径发一轮，返回 (耗时, 分桶, ref→id)。
@@ -271,9 +293,13 @@ def main() -> int:
 
     # NFR 的「1000 条」必须真被服务端**应用**过；一半失败也照样「快」，那种数字没意义
     slow = elapsed >= args.budget
-    sound = (bucket_totals["applied"] > 0 and bucket_totals["failures"] == 0
-             and bucket_totals["conflicts"] == 0 and cursor_after >= bucket_totals["applied"]
-             and not missing)
+    sound = (
+        bucket_totals["applied"] > 0
+        and bucket_totals["failures"] == 0
+        and bucket_totals["conflicts"] == 0
+        and cursor_after >= bucket_totals["applied"]
+        and not missing
+    )
 
     # ── 第二轮整批重放：幂等必须生效，且**不允许再推进游标** ──
     replay_start = time.perf_counter()
@@ -287,10 +313,12 @@ def main() -> int:
     print(f"整批重放：{replay_elapsed:.2f}s  分桶 {replay}  游标 {cursor_after} → {cursor_replayed}")
 
     idempotent = replay["applied"] == 0 and replay["duplicates"] == total and cursor_replayed == cursor_after
-    print(f"\n判定：耗时 {elapsed:.2f}s / 预算 {args.budget}s → "
-          f"{'超预算' if slow else '达标'}"
-          f"；数据正确性 → {'通过' if sound else '不通过'}"
-          f"；重放幂等且游标不推进 → {'通过' if idempotent else '不通过'}")
+    print(
+        f"\n判定：耗时 {elapsed:.2f}s / 预算 {args.budget}s → "
+        f"{'超预算' if slow else '达标'}"
+        f"；数据正确性 → {'通过' if sound else '不通过'}"
+        f"；重放幂等且游标不推进 → {'通过' if idempotent else '不通过'}"
+    )
 
     if stack is not None:
         stack.close()

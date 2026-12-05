@@ -3,6 +3,7 @@
 pull：增量变更流 + 冲突可见性。
 push：把客户端 outbox 的批量操作逐条应用（**逐条独立事务**，幂等可重发）。
 """
+
 import logging
 from typing import List, Optional
 
@@ -60,9 +61,7 @@ def conflict_summary(uow: UnitOfWork, owner_id: Optional[int] = None) -> dict:
     }
 
 
-def conflict_detail(
-    uow: UnitOfWork, conflict_id: int, owner_id: Optional[int] = None
-) -> dict:
+def conflict_detail(uow: UnitOfWork, conflict_id: int, owner_id: Optional[int] = None) -> dict:
     """单条冲突的两端内容 —— 字段级 diff 的唯一数据源（B6 / §四.12 D-12）。
 
     `local_patch` / `server_snapshot` 自 M0-C 起就在落库，但此前**只写不读**（幻影数据）；
@@ -99,9 +98,7 @@ def resolve_conflict(
     return uow.conflicts.resolve(conflict, resolution)
 
 
-def _require_conflict(
-    uow: UnitOfWork, conflict_id: int, owner_id: Optional[int]
-) -> SyncConflict:
+def _require_conflict(uow: UnitOfWork, conflict_id: int, owner_id: Optional[int]) -> SyncConflict:
     conflict = uow.conflicts.get(conflict_id, owner_id)
     if conflict is None:
         raise NotFoundError(
@@ -224,9 +221,7 @@ def _dispatch(uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: O
 
     if op.op == "delete":
         task_id = _require_target(op)
-        task_service.delete_task(
-            uow, owner_id, task_id, client_op_id=op.client_op_id, device_id=device_id
-        )
+        task_service.delete_task(uow, owner_id, task_id, client_op_id=op.client_op_id, device_id=device_id)
         return {"entity_id": task_id}
 
     if op.op == "restore":
@@ -243,8 +238,13 @@ def _dispatch(uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: O
         if not minutes:
             raise ValidationError("focus 需要 minutes", code="FOCUS_MINUTES_INVALID")
         task = task_service.add_focus(
-            uow, owner_id, task_id, float(minutes), kind=kind,
-            client_op_id=op.client_op_id, device_id=device_id,
+            uow,
+            owner_id,
+            task_id,
+            float(minutes),
+            kind=kind,
+            client_op_id=op.client_op_id,
+            device_id=device_id,
         )
         return {"entity_id": task["id"], "version": task["version"]}
 
@@ -255,8 +255,12 @@ def _dispatch(uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: O
         mark = TimerMark(**payload)
         apply = task_service.start_timer if op.op == "timer_start" else task_service.stop_timer
         task = apply(
-            uow, owner_id, task_id, at=mark.at,
-            client_op_id=op.client_op_id, device_id=device_id,
+            uow,
+            owner_id,
+            task_id,
+            at=mark.at,
+            client_op_id=op.client_op_id,
+            device_id=device_id,
         )
         return {"entity_id": task["id"], "version": task["version"]}
 
@@ -264,13 +268,18 @@ def _dispatch(uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: O
         task_id = _require_target(op)
         body = SubtaskCreate(**payload)
         task = task_service.add_subtask(
-            uow, owner_id, task_id, body.title,
-            client_op_id=op.client_op_id, device_id=device_id,
+            uow,
+            owner_id,
+            task_id,
+            body.title,
+            client_op_id=op.client_op_id,
+            device_id=device_id,
         )
         # 新行 sort_order 最大（API 键空间在桥键之上），回带 id 供客户端回填
         newest = max(task["subtasks"], key=lambda s: s["sort_order"], default=None)
         return {
-            "entity_id": task["id"], "version": task["version"],
+            "entity_id": task["id"],
+            "version": task["version"],
             "details": {"subtask_id": newest["id"]} if newest else None,
         }
 
@@ -282,14 +291,23 @@ def _dispatch(uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: O
         if op.op == "subtask_update":
             body = SubtaskPatch(**payload)
             task = task_service.update_subtask(
-                uow, owner_id, task_id, int(subtask_id),
-                title=body.title, done=body.done,
-                client_op_id=op.client_op_id, device_id=device_id,
+                uow,
+                owner_id,
+                task_id,
+                int(subtask_id),
+                title=body.title,
+                done=body.done,
+                client_op_id=op.client_op_id,
+                device_id=device_id,
             )
         else:
             task = task_service.delete_subtask(
-                uow, owner_id, task_id, int(subtask_id),
-                client_op_id=op.client_op_id, device_id=device_id,
+                uow,
+                owner_id,
+                task_id,
+                int(subtask_id),
+                client_op_id=op.client_op_id,
+                device_id=device_id,
             )
         return {"entity_id": task["id"], "version": task["version"]}
 

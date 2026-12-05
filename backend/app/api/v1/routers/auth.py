@@ -9,6 +9,7 @@
   自证身份，access 过期后也必须退得出去）；
 - 响应统一 ApiResponse 包裹（ADR-012）；错误走 AppError → 结构化 error{}。
 """
+
 from fastapi import APIRouter, Depends
 
 from app.core.config import get_settings
@@ -90,9 +91,7 @@ def change_password(payload: ChangePasswordRequest):
     """
     user = get_current_user()
     return {
-        "data": auth_service.change_password(
-            int(user.id), payload.old_password, payload.new_password
-        ),
+        "data": auth_service.change_password(int(user.id), payload.old_password, payload.new_password),
         "meta": None,
     }
 

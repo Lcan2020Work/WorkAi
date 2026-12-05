@@ -2,6 +2,7 @@
 
 用法：python scripts/check_db.py
 """
+
 import sys
 from pathlib import Path
 
@@ -36,10 +37,7 @@ def main() -> int:
     conn = sqlite3.connect(path)
     try:
         print("journal_mode =", conn.execute("PRAGMA journal_mode").fetchone()[0])
-        existing = {
-            row[0]
-            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
-        }
+        existing = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         print(f"\n表数量：{len(existing)}")
         for label, table in COUNTERS:
             if table not in existing:

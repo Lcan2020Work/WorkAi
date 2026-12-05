@@ -4,6 +4,7 @@
 并写入 workflow_events 供前端「自动化」页展示运行历史。
 create_log 动作直接走 repository，不会再触发引擎，天然避免递归。
 """
+
 from typing import Any, Optional
 
 from app.db import repository as repo

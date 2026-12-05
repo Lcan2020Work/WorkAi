@@ -1,4 +1,5 @@
 """AI 服务：OpenAI 兼容协议 provider 抽象，无 key 时回退本地规则分析。"""
+
 import json
 import re
 from datetime import date
@@ -72,7 +73,9 @@ def _mock_briefing(open_logs: list[dict[str, Any]]) -> str:
     blocked = [l for l in open_logs if l["type"] == "blocked"]
     doing = [l for l in open_logs if l["type"] == "doing"]
     todo = [l for l in open_logs if l["type"] == "todo"]
-    overdue = [l for l in open_logs if l.get("due_date") and l["due_date"] < date.today().strftime("%Y-%m-%d")]
+    overdue = [
+        l for l in open_logs if l.get("due_date") and l["due_date"] < date.today().strftime("%Y-%m-%d")
+    ]
 
     lines = ["早上好！基于未完结事项，今日重点建议："]
     idx = 1

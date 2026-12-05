@@ -9,6 +9,7 @@
 - 响应统一 ApiResponse 包裹（ADR-012）：创建成功返回与 /auth/login 同形的
   TokenPayload（创建即登录），接管询问走既有的幂等端点 /admin/adopt-local-data。
 """
+
 from fastapi import APIRouter, Depends
 
 from app.api.v1.routers.auth import require_auth_enabled

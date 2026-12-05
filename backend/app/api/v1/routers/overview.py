@@ -7,6 +7,7 @@
 并发请求，而且各请求跨越的写入时点不同，卡片之间**天然对不上账**——「今日完成 3 条」
 和「本周完成率 40%」来自两个不同的世界。一致性由「同一事务的同一份数据」保证。
 """
+
 from fastapi import APIRouter, Depends, Query
 
 from app.core.deps import get_current_user_id, get_uow

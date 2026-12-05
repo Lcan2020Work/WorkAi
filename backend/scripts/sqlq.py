@@ -2,6 +2,7 @@
 
 用法：python scripts/sqlq.py "SELECT id, title, status FROM tasks"
 """
+
 import re
 import sqlite3
 import sys
@@ -33,8 +34,10 @@ def main() -> int:
         cur = conn.execute(sql)
         cols = [d[0] for d in cur.description]
         rows = cur.fetchall()
-        widths = [max(len(str(c)), *(len(str(r[i])) for r in rows)) if rows else len(str(c))
-                  for i, c in enumerate(cols)]
+        widths = [
+            max(len(str(c)), *(len(str(r[i])) for r in rows)) if rows else len(str(c))
+            for i, c in enumerate(cols)
+        ]
         print(" | ".join(str(c).ljust(w) for c, w in zip(cols, widths)))
         print("-+-".join("-" * w for w in widths))
         for row in rows:

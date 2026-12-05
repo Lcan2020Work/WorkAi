@@ -11,6 +11,7 @@
 - 不能停用 / 修改自己的角色（避免管理员把自己锁在门外或自降权限）；
 - 停用 / 重置密码会撤销目标用户全部未撤销 refresh 会话（与改密同口径）。
 """
+
 from typing import Dict, Optional
 
 from sqlalchemy import select, update
@@ -104,9 +105,7 @@ def create_user(
 
     initial_password = generate_password()
     with session_scope() as session:
-        exists = session.execute(
-            select(User.id).where(User.username == username)
-        ).scalar_one_or_none()
+        exists = session.execute(select(User.id).where(User.username == username)).scalar_one_or_none()
         if exists is not None:
             raise ConflictError(f"用户名已存在：{username}")
         user = User(
@@ -249,9 +248,7 @@ def adopt_local_data(actor: User) -> dict:
                     if "owner_id" not in table.columns:
                         continue
                     moved = session.execute(
-                        update(table)
-                        .where(table.c.owner_id == local_id)
-                        .values(owner_id=int(actor.id))
+                        update(table).where(table.c.owner_id == local_id).values(owner_id=int(actor.id))
                     ).rowcount
                     if moved:
                         moved_tables[table.name] = moved

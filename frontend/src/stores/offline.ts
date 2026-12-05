@@ -269,7 +269,9 @@ export const useOfflineStore = defineStore('offline', () => {
         try {
           await resolveConflict(sc.id, 'local')
           conflicts.value = conflicts.value.filter((c) => c.id !== sc.id)
-        } catch { /* 非关键路径 */ }
+        } catch {
+          /* 非关键路径 */
+        }
       }
       syncPending()
       return true
@@ -452,7 +454,9 @@ export const useOfflineStore = defineStore('offline', () => {
       try {
         await resolveConflict(sc.id, 'remote')
         conflicts.value = conflicts.value.filter((c) => c.id !== sc.id)
-      } catch { /* 销账失败不影响队列清理 */ }
+      } catch {
+        /* 销账失败不影响队列清理 */
+      }
     }
     useToastStore().push('已按服务端版本处理该条冲突', 'info')
   }
@@ -466,7 +470,9 @@ export const useOfflineStore = defineStore('offline', () => {
   /** 从 outbox 派生 pending 集推到 entityCache，视图打「待同步」徽章。 */
   function syncPending() {
     const active = ops.value.filter((o) => o.state === 'pending' || o.state === 'inflight')
-    const ids = [...new Set(active.filter((o) => o.entity_id && o.entity_id > 0).map((o) => o.entity_id!))]
+    const ids = [
+      ...new Set(active.filter((o) => o.entity_id && o.entity_id > 0).map((o) => o.entity_id!)),
+    ]
     const refs = [...new Set(active.filter((o) => o.ref_uuid).map((o) => o.ref_uuid!))]
     useEntityCacheStore().markPending(ids, refs)
   }
@@ -493,7 +499,10 @@ export const useOfflineStore = defineStore('offline', () => {
    */
   async function mergeIntoCreateOp(ref: string, patch: Record<string, unknown>): Promise<void> {
     const op = ops.value.find(
-      (o) => o.op === 'create' && o.ref_uuid === ref && (o.state === 'pending' || o.state === 'inflight'),
+      (o) =>
+        o.op === 'create' &&
+        o.ref_uuid === ref &&
+        (o.state === 'pending' || o.state === 'inflight'),
     )
     if (!op) return
     const merged = { ...(op.payload ?? {}), ...patch }

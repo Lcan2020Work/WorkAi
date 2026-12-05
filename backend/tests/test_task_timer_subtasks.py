@@ -6,6 +6,7 @@
   - sync 五新 op 逐条独立事务 + 幂等（D-9：坏 op 不连累整批）；
   - 桥共存守卫（TD-32：legacy 写不得清掉新 API 子任务）。
 """
+
 import json
 import uuid
 
@@ -42,8 +43,12 @@ def push(client, ops, device="pytest-b5"):
 
 
 def new_op(**over):
-    op = {"client_op_id": str(uuid.uuid4()), "entity": "task", "op": "create",
-          "payload": {"title": "b5-push"}}
+    op = {
+        "client_op_id": str(uuid.uuid4()),
+        "entity": "task",
+        "op": "create",
+        "payload": {"title": "b5-push"},
+    }
     op.update(over)
     return op
 
@@ -116,9 +121,9 @@ def test_timer_negative_duration_clamps_to_one(client):
 
 def test_timer_aware_at_normalized_to_naive_utc(client):
     task = mk_task(client)
-    resp = client.post(
-        f"{TASKS}/{task['id']}/timer/start", json={"at": "2026-12-04T18:00:00+08:00"}
-    ).json()["data"]
+    resp = client.post(f"{TASKS}/{task['id']}/timer/start", json={"at": "2026-12-04T18:00:00+08:00"}).json()[
+        "data"
+    ]
     assert resp["started_at"] == T0, "aware 串没归一成 naive UTC（ADR-011）"
 
 
@@ -181,8 +186,12 @@ def test_subtask_idempotency_key_replay(client):
     task = mk_task(client)
     tid = task["id"]
     headers = {"Idempotency-Key": str(uuid.uuid4())}
-    first = client.post(f"{TASKS}/{tid}/subtasks", json={"title": "只应有一条"}, headers=headers).json()["data"]
-    replay = client.post(f"{TASKS}/{tid}/subtasks", json={"title": "只应有一条"}, headers=headers).json()["data"]
+    first = client.post(f"{TASKS}/{tid}/subtasks", json={"title": "只应有一条"}, headers=headers).json()[
+        "data"
+    ]
+    replay = client.post(f"{TASKS}/{tid}/subtasks", json={"title": "只应有一条"}, headers=headers).json()[
+        "data"
+    ]
     assert len(replay["subtasks"]) == 1, "同键重放建出了第二条子任务"
     assert replay["version"] == first["version"]
 
@@ -202,10 +211,13 @@ def test_push_new_ops_roundtrip_and_replay(client):
     sid = result["results"][2]["details"]["subtask_id"]
     assert sid, "subtask_add 没回带 subtask_id，客户端无法回填"
 
-    follow = push(client, [
-        new_op(op="subtask_update", entity_id=tid, payload={"subtask_id": sid, "done": True}),
-        new_op(op="subtask_delete", entity_id=tid, payload={"subtask_id": sid}),
-    ])
+    follow = push(
+        client,
+        [
+            new_op(op="subtask_update", entity_id=tid, payload={"subtask_id": sid, "done": True}),
+            new_op(op="subtask_delete", entity_id=tid, payload={"subtask_id": sid}),
+        ],
+    )
     assert follow["applied"] == 2
 
     got = get_task(client, tid)
@@ -219,10 +231,13 @@ def test_push_new_ops_roundtrip_and_replay(client):
 
 def test_push_timer_stop_not_running_fails_only_that_op(client):
     task = mk_task(client)
-    result = push(client, [
-        new_op(op="timer_stop", entity_id=task["id"], payload={"at": T0}),
-        new_op(payload={"title": "b5-别被我连累"}),
-    ])
+    result = push(
+        client,
+        [
+            new_op(op="timer_stop", entity_id=task["id"], payload={"at": T0}),
+            new_op(payload={"title": "b5-别被我连累"}),
+        ],
+    )
     assert (result["failures"], result["applied"]) == (1, 1)
     assert result["results"][0]["error"]["code"] == "TASK_TIMER_NOT_RUNNING"
 

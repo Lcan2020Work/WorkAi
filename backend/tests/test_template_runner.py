@@ -16,6 +16,7 @@
 库文件来自 conftest 的 `db` fixture（每用例一个全新临时 SQLite，含旧表 + 新表），
 不碰 `backend/data/worklog_data.db`；需要跑 lifespan 的用例再叠 `client`。
 """
+
 import asyncio
 import sqlite3
 from contextlib import suppress
@@ -49,9 +50,7 @@ def _fingerprint() -> dict:
 
 
 def _instances(template_id: int) -> list[int]:
-    return [r[0] for r in _query(
-        "SELECT id FROM log_entries WHERE source_template_id = ?", (template_id,)
-    )]
+    return [r[0] for r in _query("SELECT id FROM log_entries WHERE source_template_id = ?", (template_id,))]
 
 
 def _bridged_tasks(template_id: int) -> list[int]:
@@ -165,6 +164,7 @@ def test_materialize_failure_never_breaks_service(db, daily_template, monkeypatc
     旧实现里这两个断言都是假的——写挂在 `GET /stats/today` 上，`ensure_template_instances()`
     一抛异常就直接把首屏打成 500（退回旧写法时本用例就是这么红的）。
     """
+
     def boom() -> int:
         raise RuntimeError("模拟模板物化炸库")
 

@@ -9,6 +9,7 @@
 为什么单独一个脚本：运行期挂钩只覆盖「通过接口发生的写」。直接改库、还原旧备份、
 或桥接自身异常留下的缺口，需要一条可重复执行、幂等的对账入口。
 """
+
 import argparse
 import sys
 from pathlib import Path
@@ -26,9 +27,7 @@ def _counts() -> tuple[int, int, int]:
     try:
         logs = conn.execute("SELECT COUNT(*) FROM log_entries").fetchone()[0]
         tasks = conn.execute("SELECT COUNT(*) FROM tasks WHERE deleted_at IS NULL").fetchone()[0]
-        bridged = conn.execute(
-            "SELECT COUNT(*) FROM tasks WHERE client_uuid LIKE 'legacy:%'"
-        ).fetchone()[0]
+        bridged = conn.execute("SELECT COUNT(*) FROM tasks WHERE client_uuid LIKE 'legacy:%'").fetchone()[0]
         return logs, tasks, bridged
     finally:
         conn.close()
@@ -50,8 +49,10 @@ def main() -> int:
         return 0
 
     gaps = log_bridge.drift()
-    print(f"漂移：待补桥 {len(gaps['missing'])} 条，孤儿 {len(gaps['orphan'])} 条"
-          f"（另有 {len(gaps['tombstoned'])} 条已是墓碑，不算漂移）")
+    print(
+        f"漂移：待补桥 {len(gaps['missing'])} 条，孤儿 {len(gaps['orphan'])} 条"
+        f"（另有 {len(gaps['tombstoned'])} 条已是墓碑，不算漂移）"
+    )
     if gaps["missing"]:
         print("  missing =", gaps["missing"][:20], "..." if len(gaps["missing"]) > 20 else "")
     if gaps["orphan"]:

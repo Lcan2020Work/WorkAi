@@ -1,4 +1,5 @@
 """变更流写入：所有实体写入都必须与业务写处于同一事务（UoW 保证）。"""
+
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, select

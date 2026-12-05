@@ -249,12 +249,22 @@ usePageKeys({
               <span class="project-pct">{{ progressText(p) }}</span>
             </div>
             <div class="project-meta">
-              <span>任务 <b>{{ p.stats ? `${p.stats.done}/${p.stats.total}` : '—' }}</b></span>
-              <span>进行中 <b>{{ p.stats?.doing ?? '—' }}</b></span>
-              <span>阻塞 <b>{{ p.stats?.blocked ?? '—' }}</b></span>
+              <span
+                >任务 <b>{{ p.stats ? `${p.stats.done}/${p.stats.total}` : '—' }}</b></span
+              >
+              <span
+                >进行中 <b>{{ p.stats?.doing ?? '—' }}</b></span
+              >
+              <span
+                >阻塞 <b>{{ p.stats?.blocked ?? '—' }}</b></span
+              >
               <!-- spent_min 含 note/archived（TD-27 取舍），与进度分母口径不同属设计 -->
-              <span>投入 <b>{{ p.stats ? formatDuration(p.stats.spent_min) || '0m' : '—' }}</b></span>
-              <span>超期未交付 <b>{{ p.stats?.overdue_count ?? '—' }}</b></span>
+              <span
+                >投入 <b>{{ p.stats ? formatDuration(p.stats.spent_min) || '0m' : '—' }}</b></span
+              >
+              <span
+                >超期未交付 <b>{{ p.stats?.overdue_count ?? '—' }}</b></span
+              >
               <span v-if="p.target_date">目标 {{ prettyDate(p.target_date) }}</span>
               <span v-if="p.updated_at">更新 {{ prettyDateTime(p.updated_at) }}</span>
             </div>

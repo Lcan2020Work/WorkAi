@@ -4,6 +4,7 @@
 读取一律经 `scope_owner_ids()` 注入的数据范围（M4a 第 3 步）：None=全员（all），
 列表=限定集合；范围外单条直访 → 403 + denied 审计（权限矩阵 §2.3），不用 404 掩盖越权。
 """
+
 import logging
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -61,8 +62,7 @@ def serialize(task: Task) -> dict:
         "outcome_flags": task.outcome_flags,
         "tags": task.tags,
         "subtasks": [
-            {"id": s.id, "title": s.title, "done": s.done, "sort_order": s.sort_order}
-            for s in task.subtasks
+            {"id": s.id, "title": s.title, "done": s.done, "sort_order": s.sort_order} for s in task.subtasks
         ],
         "started_at": task.started_at.isoformat() if task.started_at else None,
         "ended_at": task.ended_at.isoformat() if task.ended_at else None,
@@ -132,11 +132,15 @@ def create_task(
         uow.tasks.sync_tags(task, tags)
 
     uow.changes.record(
-        "task", task.id, "create",
-        owner_id=owner_id, actor_id=actor_id if actor_id is not None else owner_id,
+        "task",
+        task.id,
+        "create",
+        owner_id=owner_id,
+        actor_id=actor_id if actor_id is not None else owner_id,
         patch=serialize(task),
         version_after=task.version,
-        device_id=device_id, client_op_id=client_op_id,
+        device_id=device_id,
+        client_op_id=client_op_id,
     )
     return serialize(task)
 
@@ -182,10 +186,15 @@ def update_task(
         changed = {**changed, "tags": tags}
     if changed:
         uow.changes.record(
-            "task", task.id, "update",
-            owner_id=owner_id, actor_id=owner_id,
-            patch=changed, version_after=task.version,
-            device_id=device_id, client_op_id=client_op_id,
+            "task",
+            task.id,
+            "update",
+            owner_id=owner_id,
+            actor_id=owner_id,
+            patch=changed,
+            version_after=task.version,
+            device_id=device_id,
+            client_op_id=client_op_id,
         )
     return serialize(task)
 
@@ -262,12 +271,16 @@ def delete_task(
         return
     uow.tasks.soft_delete(task)  # 软删除：可撤销、同步墓碑
     uow.changes.record(
-        "task", task.id, "delete",
-        owner_id=owner_id, actor_id=owner_id,
+        "task",
+        task.id,
+        "delete",
+        owner_id=owner_id,
+        actor_id=owner_id,
         # 墓碑只带摘要，正文不随变更流扩散到其它设备
         patch={"title": task.title, "summary_only": True},
         version_after=task.version,
-        device_id=device_id, client_op_id=client_op_id,
+        device_id=device_id,
+        client_op_id=client_op_id,
     )
 
 
@@ -287,10 +300,15 @@ def restore_task(
             raise NotFoundError("任务不存在", code="TASK_NOT_FOUND")
     uow.tasks.restore(task)
     uow.changes.record(
-        "task", task.id, "restore",
-        owner_id=owner_id, actor_id=owner_id,
-        patch={"title": task.title}, version_after=task.version,
-        device_id=device_id, client_op_id=client_op_id,
+        "task",
+        task.id,
+        "restore",
+        owner_id=owner_id,
+        actor_id=owner_id,
+        patch={"title": task.title},
+        version_after=task.version,
+        device_id=device_id,
+        client_op_id=client_op_id,
     )
     return serialize(task)
 
@@ -322,10 +340,15 @@ def add_focus(
         )
     )
     uow.changes.record(
-        "task", task.id, "update",
-        owner_id=owner_id, actor_id=owner_id,
-        patch={"spent_min": task.spent_min}, version_after=task.version,
-        device_id=device_id, client_op_id=client_op_id,
+        "task",
+        task.id,
+        "update",
+        owner_id=owner_id,
+        actor_id=owner_id,
+        patch={"spent_min": task.spent_min},
+        version_after=task.version,
+        device_id=device_id,
+        client_op_id=client_op_id,
     )
     return serialize(task)
 
@@ -357,12 +380,19 @@ def _record_subtasks(
     device_id: Optional[str],
 ) -> None:
     uow.changes.record(
-        "task", task.id, "update",
-        owner_id=owner_id, actor_id=owner_id,
-        patch={"subtasks": [{"title": s.title, "done": s.done, "sort_order": s.sort_order}
-                            for s in task.subtasks]},
+        "task",
+        task.id,
+        "update",
+        owner_id=owner_id,
+        actor_id=owner_id,
+        patch={
+            "subtasks": [
+                {"title": s.title, "done": s.done, "sort_order": s.sort_order} for s in task.subtasks
+            ]
+        },
         version_after=task.version,
-        device_id=device_id, client_op_id=client_op_id,
+        device_id=device_id,
+        client_op_id=client_op_id,
     )
 
 
@@ -384,10 +414,15 @@ def start_timer(
     moment = _utc_naive(at) if at is not None else now_utc()
     changed = uow.tasks.patch(task, {"started_at": moment, "ended_at": None})
     uow.changes.record(
-        "task", task.id, "update",
-        owner_id=owner_id, actor_id=owner_id,
-        patch=changed, version_after=task.version,
-        device_id=device_id, client_op_id=client_op_id,
+        "task",
+        task.id,
+        "update",
+        owner_id=owner_id,
+        actor_id=owner_id,
+        patch=changed,
+        version_after=task.version,
+        device_id=device_id,
+        client_op_id=client_op_id,
     )
     return serialize(task)
 
@@ -410,9 +445,7 @@ def stop_timer(
     # 与 legacy TD-29 同式：负值（客户端时钟回拨）兜底 1 分钟，不吞掉这次计时
     minutes = max(1, round((moment - task.started_at).total_seconds() / 60))
     started = task.started_at
-    changed = uow.tasks.patch(
-        task, {"ended_at": moment, "spent_min": int((task.spent_min or 0) + minutes)}
-    )
+    changed = uow.tasks.patch(task, {"ended_at": moment, "spent_min": int((task.spent_min or 0) + minutes)})
     # started_at 保留（与桥 sticky 同构）：running = started_at && !ended_at
     uow.session.add(
         TimeEntry(
@@ -426,10 +459,15 @@ def stop_timer(
         )
     )
     uow.changes.record(
-        "task", task.id, "update",
-        owner_id=owner_id, actor_id=owner_id,
-        patch=changed, version_after=task.version,
-        device_id=device_id, client_op_id=client_op_id,
+        "task",
+        task.id,
+        "update",
+        owner_id=owner_id,
+        actor_id=owner_id,
+        patch=changed,
+        version_after=task.version,
+        device_id=device_id,
+        client_op_id=client_op_id,
     )
     return serialize(task)
 
@@ -451,10 +489,13 @@ def add_subtask(
         raise ValidationError("子任务标题不能为空", code="SUBTASK_TITLE_REQUIRED")
     # 键空间隔离（TD-32）：新 API 行从 API_SUBTASK_ORDER_BASE 起递增，
     # 桥的全量对账（sort_order=legacy id 作键）碰不到它们
-    next_order = max(
-        (s.sort_order for s in task.subtasks if s.sort_order >= API_SUBTASK_ORDER_BASE),
-        default=API_SUBTASK_ORDER_BASE,
-    ) + 1
+    next_order = (
+        max(
+            (s.sort_order for s in task.subtasks if s.sort_order >= API_SUBTASK_ORDER_BASE),
+            default=API_SUBTASK_ORDER_BASE,
+        )
+        + 1
+    )
     task.subtasks.append(Subtask(title=clean, sort_order=next_order, owner_id=owner_id))
     task.version += 1
     uow.session.flush()

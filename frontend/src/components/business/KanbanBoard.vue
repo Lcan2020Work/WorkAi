@@ -71,7 +71,9 @@ function onDrop(type: LogType) {
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-1.5">
             <span v-for="tag in log.tags.slice(0, 2)" :key="tag" class="tag-chip"># {{ tag }}</span>
-            <span v-if="log.duration_min" class="chip dur-chip">⏱ {{ formatDuration(log.duration_min) }}</span>
+            <span v-if="log.duration_min" class="chip dur-chip"
+              >⏱ {{ formatDuration(log.duration_min) }}</span
+            >
             <span v-if="isOverdue(log)" class="chip due-overdue">已过截止</span>
           </div>
         </div>

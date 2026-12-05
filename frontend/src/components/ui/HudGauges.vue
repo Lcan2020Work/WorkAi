@@ -22,9 +22,7 @@ const FOCUS_TARGET = 120
 const focusPct = computed(() => `${Math.min(100, ((props.focusMin ?? 0) / FOCUS_TARGET) * 100)}%`)
 
 const weekMax = computed(() => Math.max(1, ...props.week))
-const weekBars = computed(() =>
-  props.week.map((v) => `${Math.max(8, (v / weekMax.value) * 100)}%`),
-)
+const weekBars = computed(() => props.week.map((v) => `${Math.max(8, (v / weekMax.value) * 100)}%`))
 const weekTotal = computed(() => props.week.reduce((s, v) => s + v, 0))
 const queueHot = computed(() => props.pending + props.failed + props.conflicts > 0)
 
@@ -51,7 +49,9 @@ onBeforeUnmount(() => window.clearInterval(timer))
       <span class="gauge-head">
         <i class="gauge-dot" style="background: var(--accent)"></i>FOCUS·TODAY
       </span>
-      <span class="gauge-value">{{ focusMin == null ? '—' : focusMin }}<i v-if="focusMin != null">m</i></span>
+      <span class="gauge-value"
+        >{{ focusMin == null ? '—' : focusMin }}<i v-if="focusMin != null">m</i></span
+      >
       <span class="gauge-meter"><i :style="{ width: focusPct }"></i></span>
       <span class="gauge-sub">TARGET·{{ FOCUS_TARGET }}m</span>
     </div>

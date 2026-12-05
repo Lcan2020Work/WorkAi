@@ -36,16 +36,37 @@ const fieldSelections = ref<Record<string, 'local' | 'server'>>({})
 
 /** 不出现在 diff 里的元数据/时间戳字段，用户不需要关心。 */
 const META_FIELDS = new Set([
-  'id', 'version', 'base_version', 'client_uuid',
-  'created_at', 'updated_at', 'started_at', 'ended_at', 'completed_at', 'deleted_at',
+  'id',
+  'version',
+  'base_version',
+  'client_uuid',
+  'created_at',
+  'updated_at',
+  'started_at',
+  'ended_at',
+  'completed_at',
+  'deleted_at',
 ])
 
 const FIELD_LABELS: Record<string, string> = {
-  title: '标题', detail: '详情', status: '状态', priority: '优先级',
-  work_date: '工作日期', due_date: '截止日期', project_id: '项目', project: '项目名',
-  link: '链接', external_ref: '外部引用', source: '来源',
-  plan_min: '计划分钟', spent_min: '专注分钟', is_key: '重点', sort_order: '排序',
-  outcome_flags: '成果标记', tags: '标签', subtasks: '子任务',
+  title: '标题',
+  detail: '详情',
+  status: '状态',
+  priority: '优先级',
+  work_date: '工作日期',
+  due_date: '截止日期',
+  project_id: '项目',
+  project: '项目名',
+  link: '链接',
+  external_ref: '外部引用',
+  source: '来源',
+  plan_min: '计划分钟',
+  spent_min: '专注分钟',
+  is_key: '重点',
+  sort_order: '排序',
+  outcome_flags: '成果标记',
+  tags: '标签',
+  subtasks: '子任务',
 }
 
 function fieldLabel(field: string): string {
@@ -57,7 +78,11 @@ function formatFieldValue(_field: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (Array.isArray(value)) return value.length ? value.map(String).join('、') : '（空）'
   if (typeof value === 'object') {
-    try { return JSON.stringify(value) } catch { return String(value) }
+    try {
+      return JSON.stringify(value)
+    } catch {
+      return String(value)
+    }
   }
   return String(value)
 }
@@ -320,7 +345,8 @@ defineExpose({ show })
         <div v-if="offline.lastError" class="sync-alert">{{ offline.lastError }}</div>
 
         <div v-if="offline.behind" class="sync-note">
-          服务端有 {{ offline.behind }} 条变更本机尚未收敛：B6 起增量应用逐条生效，游标只在应用成功后推进，不会跳号。
+          服务端有 {{ offline.behind }} 条变更本机尚未收敛：B6
+          起增量应用逐条生效，游标只在应用成功后推进，不会跳号。
         </div>
 
         <div class="segmented sync-tabs">
@@ -381,7 +407,11 @@ defineExpose({ show })
                   >
                     重试
                   </button>
-                  <button class="btn-glow btn-danger btn-sm" type="button" @click="offline.drop(op)">
+                  <button
+                    class="btn-glow btn-danger btn-sm"
+                    type="button"
+                    @click="offline.drop(op)"
+                  >
                     丢弃
                   </button>
                 </template>
@@ -393,10 +423,7 @@ defineExpose({ show })
               </div>
             </li>
             <!-- B6 / TD-15: 内联字段级合并面板 -->
-            <li
-              v-if="tab === 'conflict' && expandingOpId === op.client_op_id"
-              class="merge-panel"
-            >
+            <li v-if="tab === 'conflict' && expandingOpId === op.client_op_id" class="merge-panel">
               <div v-if="mergeLoading" class="merge-loading">加冲突详情…</div>
               <template v-else-if="mergeDetail">
                 <div class="merge-header">
@@ -420,8 +447,12 @@ defineExpose({ show })
                   <tbody>
                     <tr v-for="d in currentDiff" :key="d.field">
                       <td class="merge-field">{{ fieldLabel(d.field) }}</td>
-                      <td class="merge-val merge-local">{{ formatFieldValue(d.field, d.localVal) }}</td>
-                      <td class="merge-val merge-server">{{ formatFieldValue(d.field, d.serverVal) }}</td>
+                      <td class="merge-val merge-local">
+                        {{ formatFieldValue(d.field, d.localVal) }}
+                      </td>
+                      <td class="merge-val merge-server">
+                        {{ formatFieldValue(d.field, d.serverVal) }}
+                      </td>
                       <td class="merge-choice">
                         <label class="merge-radio">
                           <input
@@ -474,7 +505,8 @@ defineExpose({ show })
 
         <div v-if="offline.conflicts.length && !offline.conflictOps.length" class="sync-note">
           服务端另有
-          {{ offline.conflicts.length }} 条历史冲突记录（含其它设备写入），可切到本面板「冲突」标签逐字段处理。
+          {{ offline.conflicts.length }}
+          条历史冲突记录（含其它设备写入），可切到本面板「冲突」标签逐字段处理。
         </div>
 
         <div class="sync-foot">

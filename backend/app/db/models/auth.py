@@ -1,4 +1,5 @@
 """身份与组织：表先就位，真实登录在 M4 启用（ADR-007）。"""
+
 import enum
 from datetime import datetime
 from typing import Optional
@@ -65,9 +66,7 @@ class User(Base, TimestampMixin):
     is_virtual: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     # 登录安全（M4a，0006）：首登强制改密 / 连续失败计数 / 锁定截止（UTC naive）
-    must_change_password: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false()
-    )
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     failed_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime)
 
@@ -104,9 +103,7 @@ class RefreshToken(Base, TimestampMixin):
     __tablename__ = "refresh_tokens"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True
-    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     token_hash: Mapped[str] = mapped_column(String(128), unique=True)
     issued_at: Mapped[datetime] = mapped_column(DateTime)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
@@ -120,9 +117,7 @@ class AuditLog(Base, TimestampMixin):
     __tablename__ = "audit_logs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    actor_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), index=True
-    )
+    actor_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     actor_name: Mapped[Optional[str]] = mapped_column(String(64))
     action: Mapped[str] = mapped_column(String(64), index=True)
     target_type: Mapped[Optional[str]] = mapped_column(String(32))

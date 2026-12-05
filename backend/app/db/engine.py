@@ -5,6 +5,7 @@
 - SQLite 强制 WAL / foreign_keys / busy_timeout：崩溃后数据完整、并发可读
 - SQLite ↔ PostgreSQL 双兼容：模型不使用任一数据库的私有语法
 """
+
 from contextlib import contextmanager
 from typing import Iterator
 
