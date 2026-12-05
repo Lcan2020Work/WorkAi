@@ -347,7 +347,7 @@ watch(mode, () => {
             · {{ offline.needsAttention }} 条待处理
           </template>
         </button>
-        <div v-else>v0.6.0 · 变更集同步已就位（outbox 已对齐 /sync/push）</div>
+        <div v-else>v0.7.0 · 变更集同步已就位（outbox 已对齐 /sync/push）</div>
       </div>
     </aside>
 
