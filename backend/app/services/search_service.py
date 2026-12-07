@@ -20,16 +20,25 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from sqlalchemy import text
 
 from app.core.errors import ValidationError
-from app.db.models import Capture, FileNode, Material, Task
+from app.db.models import Capture, Document, Experience, FileNode, Material, Review, Task
 from app.db.uow import UnitOfWork
 
 logger = logging.getLogger(__name__)
 
-ENTITIES = ("task", "capture", "material", "file")
+# M3-A 扩 review / document / experience（知识库与度量 §九）
+ENTITIES = ("task", "capture", "material", "file", "review", "document", "experience")
 _PER_GROUP = 10
 _MAX_INDEX_CHARS = 4000
 _CJK = re.compile(r"([\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff])")
-_MODELS = {"task": Task, "capture": Capture, "material": Material, "file": FileNode}
+_MODELS = {
+    "task": Task,
+    "capture": Capture,
+    "material": Material,
+    "file": FileNode,
+    "review": Review,
+    "document": Document,
+    "experience": Experience,
+}
 
 
 def _segment(value: Any) -> str:
@@ -62,6 +71,16 @@ def _row_fields(entity: str, row: Any) -> tuple:
         return first_line[:300], content
     if entity == "material":
         return row.title or "", row.body or row.url or row.rel_path or ""
+    if entity == "review":
+        # 复盘：标题用「档位 + 周期」，正文用四栏 + 成稿（private 语义由查询侧 owner 过滤保障）
+        sections = row.sections or {}
+        body = " ".join(str(v or "") for v in sections.values())
+        body = (body + " " + (row.content or "")).strip()
+        return f"{row.kind} {row.period_start}", body
+    if entity == "document":
+        return row.title or "", row.body or ""
+    if entity == "experience":
+        return row.title or "", f"{row.body or ''} {row.tags or ''}".strip()
     return row.name or "", row.rel_path or ""  # file node：文件名 + 相对路径
 
 

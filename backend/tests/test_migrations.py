@@ -494,3 +494,89 @@ def test_0007_downgrade_removes_tables_fts_and_column(alembic_cfg, db_file):
     assert "search_index" not in _tables(db_file), "FTS5 虚表不在 metadata，downgrade 必须显式删"
     assert "client_uuid" not in _project_columns(db_file)
     assert "ix_projects_client_uuid" not in _indexes(db_file, "projects")
+
+
+# ══ M3-A：0008 复盘与知识域七表 ══════════════════════════════════════
+BEFORE_0008 = "0007_info_domain"
+GROWTH_TABLES = {
+    "reviews",
+    "documents",
+    "document_versions",
+    "document_stats",
+    "experience",
+    "ranking_snapshot",
+    "app_settings",
+}
+
+_TS = "'2026-12-07 00:00:00'"
+
+
+def _insert_review(conn, kind="monthly", period_start="2026-12-01"):
+    return conn.execute(
+        "INSERT INTO reviews (kind, period_start, period_end, owner_id, created_at, updated_at, version)"
+        f" VALUES ('{kind}', '{period_start}', '2026-12-31', 1, {_TS}, {_TS}, 1)"
+    ).lastrowid
+
+
+def test_0008_creates_growth_tables(alembic_cfg, db_file):
+    """空库直升 head：七表就位，reviews 周期唯一 + documents 分享 token 唯一在 DB 层生效。"""
+    command.upgrade(alembic_cfg, HEAD)
+
+    assert GROWTH_TABLES <= _tables(db_file), f"缺表：{sorted(GROWTH_TABLES - _tables(db_file))}"
+    assert "uq_review_owner_kind_period" in _indexes(db_file, "reviews")
+    assert "uq_document_share_token" in _indexes(db_file, "documents")
+
+    with sqlite3.connect(db_file) as conn:
+        _insert_review(conn)
+        with pytest.raises(sqlite3.IntegrityError):
+            _insert_review(conn)  # 同周期第二篇 → 部分唯一索引拦下（D-23 幂等底座）
+        # 软删后可重写同周期（部分索引口径）
+        conn.execute("UPDATE reviews SET deleted_at = '2026-12-07 01:00:00'")
+        _insert_review(conn)
+        # 分享 token：活跃行唯一，软删后可复用
+        conn.execute(
+            "INSERT INTO documents (title, share_token, owner_id, created_at, updated_at, version)"
+            f" VALUES ('文档A', 'tok-abc', 1, {_TS}, {_TS}, 1)"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO documents (title, share_token, owner_id, created_at, updated_at, version)"
+                f" VALUES ('文档B', 'tok-abc', 1, {_TS}, {_TS}, 1)"
+            )
+        conn.execute("UPDATE documents SET deleted_at = '2026-12-07 01:00:00' WHERE share_token = 'tok-abc'")
+        conn.execute(
+            "INSERT INTO documents (title, share_token, owner_id, created_at, updated_at, version)"
+            f" VALUES ('文档C', 'tok-abc', 1, {_TS}, {_TS}, 1)"
+        )
+        conn.commit()
+
+
+def test_0008_upgrades_old_db_without_tables(alembic_cfg, db_file):
+    """旧库路径：0007 时代的库没有七表 → 0008 必须补出来（create_all 提前建表会掩盖本支逻辑）。"""
+    command.upgrade(alembic_cfg, BEFORE_0008)
+    with sqlite3.connect(db_file) as conn:
+        # 子表先删（document_versions/document_stats 引用 documents）
+        for table in (
+            "document_stats",
+            "document_versions",
+            "documents",
+            "experience",
+            "ranking_snapshot",
+            "app_settings",
+            "reviews",
+        ):
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        conn.commit()
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    assert GROWTH_TABLES <= _tables(db_file), f"旧库升级后缺表：{sorted(GROWTH_TABLES - _tables(db_file))}"
+
+
+def test_0008_downgrade_removes_growth_tables(alembic_cfg, db_file):
+    """降级：七表全部消失（含 documents 自引用 FK 的子表）。"""
+    command.upgrade(alembic_cfg, HEAD)
+    command.downgrade(alembic_cfg, BEFORE_0008)
+
+    left = GROWTH_TABLES & _tables(db_file)
+    assert not left, f"复盘与知识域表没删干净：{sorted(left)}"

@@ -1,0 +1,173 @@
+"""复盘与知识域 schema（M3-A）。
+
+PATCH 一律 `exclude_unset`：`{}` 不改任何字段，`{"content": null}` 显式清空。
+`kind` 在 patch 中声明只为让服务层显式回 *_KIND_IMMUTABLE（pydantic 默认忽略未声明字段，
+不声明的话「改类型」会被静默吞掉且返回 200——信息管理 §三.1 同款教训）。
+"""
+
+from datetime import date, datetime
+from typing import Dict, List, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+from app.schemas.common import ApiResponse
+
+ReviewKind = Literal["daily", "weekly", "monthly"]
+ReviewStatus = Literal["draft", "final"]
+ReviewVisibility = Literal["private", "team"]
+ExperienceKind = Literal["pitfall", "trick", "script", "template", "case"]
+ExperienceStatus = Literal["active", "archived"]
+
+
+# ── reviews ─────────────────────────────────────────────────────────────
+class ReviewCreate(BaseModel):
+    kind: ReviewKind = "daily"
+    period_start: date
+    period_end: date
+    sections: Optional[Dict[str, str]] = None
+    content: Optional[str] = None
+    visibility: ReviewVisibility = "private"
+    status: ReviewStatus = "draft"
+    source: Optional[str] = Field(default=None, max_length=16)
+    client_uuid: Optional[str] = Field(default=None, max_length=36)
+
+
+class ReviewPatch(BaseModel):
+    # 声明 kind 只为让服务层回 REVIEW_KIND_IMMUTABLE（见模块 docstring）
+    kind: Optional[str] = None
+    sections: Optional[Dict[str, str]] = None
+    content: Optional[str] = None
+    visibility: Optional[ReviewVisibility] = None
+    status: Optional[ReviewStatus] = None
+    base_version: Optional[int] = None
+
+
+class ReviewGenerate(BaseModel):
+    kind: ReviewKind = "daily"
+    period_start: Optional[date] = None  # 缺省 = 本地今天（按 kind 展开周期）
+
+
+class ReviewOut(BaseModel):
+    id: int
+    owner_id: Optional[int] = None
+    kind: str
+    period_start: date
+    period_end: date
+    sections: Optional[Dict[str, str]] = None
+    content: Optional[str] = None
+    visibility: str
+    status: str
+    source: str = "manual"
+    body_visible: bool = True
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    version: int = 1
+
+
+ReviewItem = ApiResponse[ReviewOut]
+ReviewListOut = ApiResponse[List[ReviewOut]]
+
+
+# ── documents（知识库）──────────────────────────────────────────────────
+class DocumentCreate(BaseModel):
+    title: str = Field(default="", max_length=300)
+    body: str = ""
+    parent_id: Optional[int] = None
+    tags: Optional[str] = Field(default=None, max_length=200, description="逗号分隔（TD-36）")
+
+
+class DocumentPatch(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=300)
+    body: Optional[str] = None
+    parent_id: Optional[int] = None
+    tags: Optional[str] = Field(default=None, max_length=200)
+    base_version: Optional[int] = None
+
+
+class DocumentOut(BaseModel):
+    id: int
+    owner_id: Optional[int] = None
+    title: str
+    body: str
+    parent_id: Optional[int] = None
+    status: str
+    tags: Optional[str] = None
+    share_token: Optional[str] = None
+    published_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    version: int = 1
+
+
+class DocumentMeta(BaseModel):
+    id: int
+    title: str
+    parent_id: Optional[int] = None
+    status: str
+    updated_at: Optional[datetime] = None
+
+
+class DocumentVersionOut(BaseModel):
+    version_no: int
+    title: str
+    body: str
+    created_at: Optional[datetime] = None
+
+
+class DocumentRollback(BaseModel):
+    version_no: int
+
+
+DocumentItem = ApiResponse[DocumentOut]
+DocumentListOut = ApiResponse[List[DocumentOut]]
+DocumentMetaListOut = ApiResponse[List[DocumentMeta]]
+DocumentVersionListOut = ApiResponse[List[DocumentVersionOut]]
+
+
+# ── 公开分享（匿名，无信封内部字段；§六）──────────────────────────────
+class PublicDocumentOut(BaseModel):
+    title: str
+    body: str
+    published_at: Optional[datetime] = None
+    author: Optional[str] = None
+
+
+# ── experience（经验素材）──────────────────────────────────────────────
+class ExperienceCreate(BaseModel):
+    kind: ExperienceKind = "pitfall"
+    title: str = Field(default="", max_length=300)
+    body: str = ""
+    tags: Optional[str] = Field(default=None, max_length=200)
+    source: Optional[str] = Field(default=None, max_length=16)
+    source_ref: Optional[str] = Field(default=None, max_length=64)
+    status: ExperienceStatus = "active"
+    client_uuid: Optional[str] = Field(default=None, max_length=36)
+
+
+class ExperiencePatch(BaseModel):
+    # 声明 kind 只为显式回 EXPERIENCE_KIND_IMMUTABLE（见模块 docstring）
+    kind: Optional[str] = None
+    title: Optional[str] = Field(default=None, max_length=300)
+    body: Optional[str] = None
+    tags: Optional[str] = Field(default=None, max_length=200)
+    status: Optional[ExperienceStatus] = None
+    base_version: Optional[int] = None
+
+
+class ExperienceOut(BaseModel):
+    id: int
+    owner_id: Optional[int] = None
+    kind: str
+    title: str
+    body: str
+    tags: Optional[str] = None
+    source: str = "manual"
+    source_ref: Optional[str] = None
+    status: str
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    version: int = 1
+
+
+ExperienceItem = ApiResponse[ExperienceOut]
+ExperienceListOut = ApiResponse[List[ExperienceOut]]

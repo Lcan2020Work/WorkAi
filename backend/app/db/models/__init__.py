@@ -4,8 +4,34 @@ from app.db.models.base import Base, Baseline, apply_patch, now_utc
 from app.db.models.auth import AuditLog, DATA_SCOPE, Group, GroupMember, RefreshToken, Role, User, Visibility
 from app.db.models.sync import ChangeLog, Notification, SyncConflict, SyncDevice
 from app.db.models.capture import CAPTURE_FILED_AS, CAPTURE_KINDS, CAPTURE_STATUSES, Capture
-from app.db.models.knowledge import MATERIAL_KINDS, MATERIAL_STATUSES, FileNode, FileRoot, Material
+from app.db.models.knowledge import (
+    DOCUMENT_STAT_KINDS,
+    DOCUMENT_STATUSES,
+    EXPERIENCE_KINDS,
+    EXPERIENCE_SOURCES,
+    EXPERIENCE_STATUSES,
+    MATERIAL_KINDS,
+    MATERIAL_STATUSES,
+    Document,
+    DocumentStat,
+    DocumentVersion,
+    Experience,
+    FileNode,
+    FileRoot,
+    Material,
+)
+from app.db.models.review import (
+    RANKING_PERIODS,
+    REVIEW_KINDS,
+    REVIEW_SECTION_KEYS,
+    REVIEW_SOURCES,
+    REVIEW_STATUSES,
+    REVIEW_VISIBILITIES,
+    RankingSnapshot,
+    Review,
+)
 from app.db.models.schedule import EVENT_STATUSES, Event
+from app.db.models.setting import AppSetting
 from app.db.models.work import (
     API_SUBTASK_ORDER_BASE,
     OPEN_STATUSES,
@@ -57,6 +83,24 @@ __all__ = [
     "FileNode",
     "MATERIAL_KINDS",
     "MATERIAL_STATUSES",
+    "Document",
+    "DocumentVersion",
+    "DocumentStat",
+    "Experience",
+    "DOCUMENT_STATUSES",
+    "DOCUMENT_STAT_KINDS",
+    "EXPERIENCE_KINDS",
+    "EXPERIENCE_SOURCES",
+    "EXPERIENCE_STATUSES",
+    "Review",
+    "RankingSnapshot",
+    "REVIEW_KINDS",
+    "REVIEW_STATUSES",
+    "REVIEW_VISIBILITIES",
+    "REVIEW_SOURCES",
+    "REVIEW_SECTION_KEYS",
+    "RANKING_PERIODS",
+    "AppSetting",
     "Event",
     "EVENT_STATUSES",
     "ChangeLog",

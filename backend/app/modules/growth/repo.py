@@ -1,0 +1,252 @@
+"""复盘与知识域仓储（M3-A）。
+
+三张实体表（reviews / documents / experience）与 info.repo 同构（Baseline + 白名单
+patch，分页统一 id 倒序 keyset）；documents 额外承载**版本快照**与**计数事件**的
+最小操作——两者都是派生/历史数据，不进 change_log（D-20 同纪律）。
+
+契约见 docs/30-PRODUCT/知识库与度量.md §三。
+"""
+
+from datetime import date, datetime
+from typing import Any, List, Optional, Sequence, Tuple
+
+from sqlalchemy import func, select
+
+from app.db.models import Document, DocumentStat, DocumentVersion, Experience, Review
+from app.db.models.base import now_utc
+from app.modules.info.repo import InfoRepository
+
+# 查询范围哨兵：区分「没传 parent_id」与「明确传 None=只看根节点」
+_UNSET: Any = object()
+
+
+class ReviewRepository(InfoRepository):
+    model = Review
+    creatable = {
+        "kind",
+        "period_start",
+        "period_end",
+        "sections",
+        "content",
+        "visibility",
+        "status",
+        "source",
+        "ext",
+        "client_uuid",
+    }
+    # kind 创建后不可改（不在白名单，服务层显式报错）
+    patchable = {"sections", "content", "visibility", "status", "ext"}
+    searchable = ("content",)
+
+    def get_by_period(self, owner_id: Optional[int], kind: str, period_start: date) -> Optional[Review]:
+        """一周期一篇的读取入口（D-23 惰性预生成的幂等前提）。"""
+        stmt = select(Review).where(
+            Review.owner_id == owner_id,
+            Review.kind == kind,
+            Review.period_start == period_start,
+            Review.deleted_at.is_(None),
+        )
+        return self._session.execute(stmt).scalars().first()
+
+    def list_page_in_range(
+        self,
+        owner_ids: Optional[Sequence[int]],
+        *,
+        kind: Optional[str] = None,
+        date_from: Optional[date] = None,
+        date_to: Optional[date] = None,
+        cursor: Optional[int] = None,
+        size: int = 50,
+    ) -> Tuple[List[Review], Optional[int], int]:
+        """周期过滤分页：`period_start` 落在 [date_from, date_to] 内（含端点）。"""
+        where: List[Any] = [Review.deleted_at.is_(None)]
+        where.extend(self._owner_predicates(owner_ids=owner_ids))
+        if kind:
+            where.append(Review.kind == kind)
+        if date_from is not None:
+            where.append(Review.period_start >= date_from)
+        if date_to is not None:
+            where.append(Review.period_start <= date_to)
+        total = int(
+            self._session.execute(select(func.count()).select_from(Review).where(*where)).scalar_one()
+            or 0
+        )
+        stmt = select(Review).where(*where)
+        if cursor:
+            stmt = stmt.where(Review.id < cursor)
+        stmt = stmt.order_by(Review.id.desc()).limit(size)
+        rows = list(self._session.execute(stmt).scalars().all())
+        next_cursor = rows[-1].id if len(rows) == size else None
+        return rows, next_cursor, total
+
+
+class DocumentRepository(InfoRepository):
+    model = Document
+    # share_token / published_at / status 不走客户端白名单：发布/撤销是领域动作（服务层直写），
+    # 避免 PATCH status='draft' 留下仍可枚举的 share_token 半状态
+    creatable = {"title", "body", "parent_id", "tags", "ext"}
+    patchable = {"title", "body", "parent_id", "tags", "ext"}
+    searchable = ("title", "body", "tags")
+
+    # ---------- 树与普通分页 ----------
+    def list_page_docs(
+        self,
+        owner_ids: Optional[Sequence[int]],
+        *,
+        status: Optional[str] = None,
+        parent_id: Any = _UNSET,
+        keyword: Optional[str] = None,
+        cursor: Optional[int] = None,
+        size: int = 50,
+    ) -> Tuple[List[Document], Optional[int], int]:
+        where: List[Any] = [Document.deleted_at.is_(None)]
+        where.extend(self._owner_predicates(owner_ids=owner_ids))
+        if status:
+            where.append(Document.status == status)
+        if parent_id is not _UNSET:
+            where.append(
+                Document.parent_id.is_(None) if parent_id is None else Document.parent_id == parent_id
+            )
+        if keyword:
+            where.append(self._keyword_clause(keyword.strip()))
+        total = int(
+            self._session.execute(select(func.count()).select_from(Document).where(*where)).scalar_one()
+            or 0
+        )
+        stmt = select(Document).where(*where)
+        if cursor:
+            stmt = stmt.where(Document.id < cursor)
+        stmt = stmt.order_by(Document.id.desc()).limit(size)
+        rows = list(self._session.execute(stmt).scalars().all())
+        next_cursor = rows[-1].id if len(rows) == size else None
+        return rows, next_cursor, total
+
+    def list_meta(self, owner_ids: Optional[Sequence[int]], *, limit: int = 500) -> List[Any]:
+        """分类树元信息（只取 id/title/parent_id/status/updated_at，正文不随树下发）。"""
+        where: List[Any] = [Document.deleted_at.is_(None)]
+        where.extend(self._owner_predicates(owner_ids=owner_ids))
+        stmt = (
+            select(Document.id, Document.title, Document.parent_id, Document.status, Document.updated_at)
+            .where(*where)
+            .order_by(Document.updated_at.desc(), Document.id.desc())
+            .limit(limit)
+        )
+        return [row for row in self._session.execute(stmt).all()]
+
+    def get_by_share_token(self, token: str) -> Optional[Document]:
+        stmt = select(Document).where(
+            Document.share_token == token, Document.deleted_at.is_(None)
+        )
+        return self._session.execute(stmt).scalars().first()
+
+    def set_share(self, row: Document, token: Optional[str], published_at: Optional[datetime]) -> None:
+        """发布/撤销共用：只写分享列 + version+1（status 由调用方先赋值，一次 flush 落盘）。"""
+        row.share_token = token
+        row.published_at = published_at
+        row.version += 1
+        self._session.flush()
+
+    # ---------- 版本快照 ----------
+    def next_version_no(self, document_id: int) -> int:
+        current = self._session.execute(
+            select(func.max(DocumentVersion.version_no)).where(
+                DocumentVersion.document_id == document_id
+            )
+        ).scalar_one()
+        return int(current or 0) + 1
+
+    def add_version(
+        self, document_id: int, owner_id: Optional[int], title: str, body: str, version_no: int
+    ) -> DocumentVersion:
+        row = DocumentVersion(
+            document_id=document_id,
+            owner_id=owner_id,
+            title=title,
+            body=body,
+            version_no=version_no,
+        )
+        self._session.add(row)
+        self._session.flush()
+        return row
+
+    def list_versions(self, document_id: int) -> List[DocumentVersion]:
+        stmt = (
+            select(DocumentVersion)
+            .where(DocumentVersion.document_id == document_id)
+            .order_by(DocumentVersion.version_no.desc())
+        )
+        return list(self._session.execute(stmt).scalars().all())
+
+    def get_version(self, document_id: int, version_no: int) -> Optional[DocumentVersion]:
+        stmt = select(DocumentVersion).where(
+            DocumentVersion.document_id == document_id,
+            DocumentVersion.version_no == version_no,
+        )
+        return self._session.execute(stmt).scalars().first()
+
+    # ---------- 计数事件（派生数据） ----------
+    def add_stat(
+        self,
+        document_id: int,
+        owner_id: Optional[int],
+        kind: str,
+        *,
+        visitor_hash: Optional[str] = None,
+        occurred_at: Optional[datetime] = None,
+    ) -> DocumentStat:
+        row = DocumentStat(
+            document_id=document_id,
+            owner_id=owner_id,
+            kind=kind,
+            visitor_hash=visitor_hash,
+            occurred_at=occurred_at or now_utc(),
+        )
+        self._session.add(row)
+        self._session.flush()
+        return row
+
+    def count_views_between(
+        self, document_id: int, visitor_hash: str, start_utc: datetime, end_utc: datetime
+    ) -> int:
+        """同 IP + 同文档 + 同日的 view 去重查询（§3.3）。"""
+        return int(
+            self._session.execute(
+                select(func.count())
+                .select_from(DocumentStat)
+                .where(
+                    DocumentStat.document_id == document_id,
+                    DocumentStat.kind == "view",
+                    DocumentStat.visitor_hash == visitor_hash,
+                    DocumentStat.occurred_at >= start_utc,
+                    DocumentStat.occurred_at < end_utc,
+                )
+            ).scalar_one()
+            or 0
+        )
+
+    def counts_by_kind(self, owner_ids: Optional[Sequence[int]]) -> dict:
+        """按 kind 聚合计数（个人卡 / 排名用；M3-F 消费，先建查询口径）。"""
+        stmt = select(DocumentStat.kind, func.count()).group_by(DocumentStat.kind)
+        if owner_ids is not None:
+            ids = [int(i) for i in owner_ids]
+            if not ids:
+                return {}
+            stmt = stmt.where(DocumentStat.owner_id.in_(ids))
+        return {kind: int(n or 0) for kind, n in self._session.execute(stmt).all()}
+
+
+class ExperienceRepository(InfoRepository):
+    model = Experience
+    creatable = {
+        "kind",
+        "title",
+        "body",
+        "tags",
+        "source",
+        "source_ref",
+        "status",
+        "ext",
+        "client_uuid",
+    }
+    patchable = {"title", "body", "tags", "status", "ext"}
+    searchable = ("title", "body", "tags")

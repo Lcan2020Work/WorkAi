@@ -22,7 +22,7 @@ router = APIRouter(prefix="/search", tags=["search"])
 @router.get("", response_model=ApiResponse[SearchResultOut])
 def search_all(
     q: str = Query(default="", description="关键词；空白/全符号 → 422 SEARCH_QUERY_REQUIRED"),
-    types: Optional[str] = Query(default=None, description="逗号分隔：task,capture,material,file"),
+    types: Optional[str] = Query(default=None, description="逗号分隔：task,capture,material,file,review,document,experience"),
     user: User = Depends(require("task:read")),
     uow: UnitOfWork = Depends(get_uow),
 ):

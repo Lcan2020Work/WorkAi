@@ -4,6 +4,7 @@ pull：增量变更流 + 冲突可见性。
 push：把客户端 outbox 的批量操作逐条应用（**逐条独立事务**，幂等可重发）。
 
 M2-A 起 `_apply_one` 按 `entity` 分发（task / capture / material / event / project）；
+M3-A 扩 review / experience（知识库与度量 §八：轻量日记类进协议；documents 在线写不进，D-24）。
 未知实体仍明确回 `SYNC_ENTITY_UNSUPPORTED`，不假装成功。
 跨实体领域动作（capture 转任务/转资料）**不进协议**（D-19）——它们创建的是另一张表的行，
 离线模拟会与 outbox 合并语义冲突，前端离线置灰。
@@ -19,6 +20,13 @@ from app.core.errors import AppError, ConflictError, NotFoundError, ValidationEr
 from app.db.models import SyncConflict
 from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
+from app.modules.growth import service as growth_service
+from app.modules.growth.schemas import (
+    ExperienceCreate,
+    ExperiencePatch,
+    ReviewCreate,
+    ReviewPatch,
+)
 from app.modules.info import service as info_service
 from app.modules.info.schemas import (
     CaptureCreate,
@@ -454,12 +462,74 @@ def _dispatch_project(
     raise ValidationError(f"不支持的操作：{op.op}", code="SYNC_OP_UNSUPPORTED")
 
 
+def _dispatch_review(
+    uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: Optional[str]
+) -> dict:
+    """复盘（知识库与度量 §八）：create / update / delete；kind 创建后不可改（服务层拦）。"""
+    payload = dict(op.payload or {})
+    if op.op == "create":
+        payload.setdefault("client_uuid", op.client_uuid or op.ref_uuid)
+        raw = ReviewCreate(**payload).model_dump(exclude_unset=True)
+        review = growth_service.create_review(
+            uow, owner_id, raw, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": review["id"], "version": review["version"]}
+    if op.op == "update":
+        review_id = _require_target(op)
+        patch = ReviewPatch(**payload).model_dump(exclude_unset=True)
+        if op.base_version is not None:
+            patch["base_version"] = op.base_version
+        review = growth_service.update_review(
+            uow, owner_id, review_id, patch, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": review["id"], "version": review["version"]}
+    if op.op == "delete":
+        review_id = _require_target(op)
+        growth_service.delete_review(
+            uow, owner_id, review_id, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": review_id}
+    raise ValidationError(f"不支持的操作：{op.op}", code="SYNC_OP_UNSUPPORTED")
+
+
+def _dispatch_experience(
+    uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: Optional[str]
+) -> dict:
+    """经验素材（§八）：create / update / delete；kind 创建后不可改（D-22 同口径）。"""
+    payload = dict(op.payload or {})
+    if op.op == "create":
+        payload.setdefault("client_uuid", op.client_uuid or op.ref_uuid)
+        raw = ExperienceCreate(**payload).model_dump(exclude_unset=True)
+        item = growth_service.create_experience(
+            uow, owner_id, raw, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": item["id"], "version": item["version"]}
+    if op.op == "update":
+        item_id = _require_target(op)
+        patch = ExperiencePatch(**payload).model_dump(exclude_unset=True)
+        if op.base_version is not None:
+            patch["base_version"] = op.base_version
+        item = growth_service.update_experience(
+            uow, owner_id, item_id, patch, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": item["id"], "version": item["version"]}
+    if op.op == "delete":
+        item_id = _require_target(op)
+        growth_service.delete_experience(
+            uow, owner_id, item_id, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": item_id}
+    raise ValidationError(f"不支持的操作：{op.op}", code="SYNC_OP_UNSUPPORTED")
+
+
 _HANDLERS: Dict[str, Callable[[UnitOfWork, PushOp, Optional[int], Optional[str]], dict]] = {
     "task": _dispatch_task,
     "capture": _dispatch_capture,
     "material": _dispatch_material,
     "event": _dispatch_event,
     "project": _dispatch_project,
+    "review": _dispatch_review,
+    "experience": _dispatch_experience,
 }
 
 
@@ -495,4 +565,6 @@ _LOCATE_REPOS: Dict[str, str] = {
     "material": "materials",
     "event": "events",
     "project": "projects",
+    "review": "reviews",
+    "experience": "experience",
 }
