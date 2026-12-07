@@ -198,6 +198,9 @@ export const useEntityCacheStore = defineStore('entityCache', () => {
     if (op.entity === 'capture' || op.entity === 'material' || op.entity === 'event') {
       return useInfoCacheStore().applyOp(op)
     }
+    // M3-B：复盘无本地乐观行（编辑器自管编辑态 + localStorage 暂存），
+    // 绝不把它造进任务缓存——settle 时的 migrateKey 对无行 ref 是 no-op，都是安全的。
+    if (op.entity === 'review' || op.entity === 'experience') return
     if (op.entity === 'unknown' || op.legacy) return
     const payload = { ...(op.payload ?? {}) }
     delete payload.base_version

@@ -134,12 +134,13 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/reviews/daily',
         label: '每日复盘',
+        ready: true,
         milestone: 'M3',
         icon: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h5',
         planned: [
-          '自动拉取当天任务 / 成果 / 专注时长生成草稿',
-          '做对了 / 待改进 / 明日计划 / 一句话',
-          '隐私分级：private 复盘组长不可见（SECURITY §三）',
+          '自动拉取当天任务 / 成果 / 专注时长生成草稿（M3-B 已交付）',
+          '做对了 / 待改进 / 明日计划 / 一句话 + 成稿定稿（定稿单向 D-27）',
+          '隐私分级：private 复盘组长不可见（SECURITY §三，M-06 已锁定）',
         ],
       },
       {

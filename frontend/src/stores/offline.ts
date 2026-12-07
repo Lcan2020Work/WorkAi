@@ -69,6 +69,16 @@ function parseInfoPath(url: string): InfoPathMatch | null {
   }
 }
 
+/** 复盘 REST 路径（M3-B）：`/reviews` 与 `/reviews/{id}` 可协议化；
+ * `/reviews/generate`（命令型：依赖服务端聚合）**故意不匹配**——离线不可排队，
+ * 视图层置灰；排队了服务端也没有对应 op，会在网络恢复后白白产出一条 failed。 */
+function parseReviewPath(url: string): { id?: number } | null {
+  const path = url.split('?')[0]
+  const m = /^\/reviews(?:\/(\d+))?\/?$/.exec(path)
+  if (!m) return null
+  return { id: m[1] ? Number(m[1]) : undefined }
+}
+
 /** D-9：计时 op 入队时捕获客户端当前时刻（naive UTC，ADR-011），重放不用服务器时间——
  * 否则离线计时的起始/结束时间系统性错。在线请求不带 at，由服务端取当前时刻。 */
 function nowUtcNaive(): string {
@@ -91,6 +101,8 @@ const ENTITY_NOUN: Record<SyncEntity, string> = {
   material: '资料',
   event: '日程',
   project: '项目',
+  review: '复盘',
+  experience: '经验',
   unknown: '',
 }
 
@@ -212,6 +224,29 @@ function opFromRequest(method: string, url: string, data: unknown): OutboxOp {
       minutes: null,
       kind: (body.kind as string | undefined) ?? null,
       summary: summarize(info.entity, kind, data ?? payload, info.id ?? null),
+    }
+    if (op.base_version !== null && op.payload) delete op.payload.base_version
+    return op
+  }
+
+  // M3-B：复盘（后端 _dispatch_review 只收 create/update/delete；generate 不匹配、离线置灰）
+  const review = parseReviewPath(url)
+  if (review) {
+    const kind: SyncOpKind =
+      m === 'delete' ? 'delete' : m === 'post' && !review.id ? 'create' : 'update'
+    const payload: Record<string, unknown> = { ...body }
+    const op: OutboxOp = {
+      ...base,
+      client_op_id: idb.newId(),
+      entity: 'review',
+      op: kind,
+      entity_id: review.id ?? null,
+      ref_uuid: kind === 'create' ? idb.newId() : null,
+      base_version: typeof payload.base_version === 'number' ? payload.base_version : null,
+      payload,
+      minutes: null,
+      kind: null,
+      summary: summarize('review', kind, data ?? payload, review.id ?? null),
     }
     if (op.base_version !== null && op.payload) delete op.payload.base_version
     return op
@@ -604,6 +639,22 @@ export const useOfflineStore = defineStore('offline', () => {
     return true
   }
 
+  /**
+   * 把新改动 merge 进指定条目的 payload（M3-B）：离线连续保存同一实体时，
+   * 第二条 update 若带着旧 base_version 重放会吃 409 冲突——就地合并到待发那条，
+   * 只留一次更新，比事后处理假冲突干净。create 走 mergeIntoCreateOp（按 ref 找）。
+   */
+  async function mergeOpPayload(clientOpId: string, patch: Record<string, unknown>): Promise<void> {
+    const op = ops.value.find((o) => o.client_op_id === clientOpId)
+    if (!op) return
+    const merged = { ...(op.payload ?? {}), ...patch }
+    delete merged.base_version
+    await idb.opsPut({ ...op, payload: merged })
+    ops.value = ops.value.map((o) =>
+      o.client_op_id === clientOpId ? { ...o, payload: merged } : o,
+    )
+  }
+
   function onBackend(e: Event) {
     backendUp.value = Boolean((e as CustomEvent<{ up: boolean }>).detail?.up)
   }
@@ -659,6 +710,7 @@ export const useOfflineStore = defineStore('offline', () => {
     acceptRemote,
     drop,
     mergeIntoCreateOp,
+    mergeOpPayload,
     dropPendingCreate,
     init,
     destroy,
