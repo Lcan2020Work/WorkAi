@@ -8,7 +8,8 @@
 const path = require('node:path')
 const fs = require('node:fs')
 const http = require('node:http')
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen } = require('electron')
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, globalShortcut } = require('electron')
+const { registerBridge } = require('./lib/bridge.cjs')
 
 const DEV = process.argv.includes('--dev') || process.env.WORKAI_DEV === '1'
 const SMOKE = process.env.WORKAI_SMOKE === '1'
@@ -175,6 +176,20 @@ app.whenReady().then(async () => {
     APP_BASE = `http://127.0.0.1:${port}`
     console.log(`[workai] 生产模式静态服务：${APP_BASE}（仅回环地址）`)
   }
+  // Local Bridge（M2-C，LOCAL-BRIDGE §五）：八通道 + 可信来源名单。
+  // sender 校验只认我们自己的页面：dev URL / 生产自托管 origin / file://（历史兼容）。
+  registerBridge(ipcMain, { allowedOrigins: [DEV ? DEV_URL : APP_BASE, 'file://'] })
+  // Electron 全局快捷键（信息管理 §七）：与页面内 QuickCapture 同键位——
+  // 桌面端 OS 级拦截后页面收不到 keydown，故由主进程唤起主窗并发 'capture:focus'。
+  const hotkeyOk = globalShortcut.register('CommandOrControl+Shift+Space', () => {
+    const win = createMainWindow()
+    win.show()
+    win.focus()
+    win.webContents.send('capture:focus')
+  })
+  if (!hotkeyOk) {
+    console.warn('[workai] 全局快捷键 Ctrl+Shift+Space 注册失败（可能被其它应用占用）')
+  }
   createMainWindow()
   createPetWindow()
   createTray()
@@ -182,6 +197,10 @@ app.whenReady().then(async () => {
     // 冒烟模式：6 秒后自动退出（CI / 验证用）
     setTimeout(() => app.exit(0), 6000)
   }
+})
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
 })
 
 app.on('window-all-closed', () => {

@@ -10,10 +10,12 @@
 3. **怎么做、为什么这么做** → [10-ARCHITECTURE/ADR.md](10-ARCHITECTURE/ADR.md)（决策）+ [SYSTEM.md](10-ARCHITECTURE/SYSTEM.md)（架构与技术债台账）
 4. **数据长什么样** → [10-ARCHITECTURE/DOMAIN-MODEL.md](10-ARCHITECTURE/DOMAIN-MODEL.md)
 5. **谁能看什么** → [10-ARCHITECTURE/SECURITY.md](10-ARCHITECTURE/SECURITY.md)
-6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）/ [iterations/M0-B.md](iterations/M0-B.md)（M0-B 质量体系，**已收工**）；**M1 已收工（2026-12-05，v0.7.0：工作中心闭环 + 总览 v2，B1～B8 全部落地，纪要 [iterations/M1.md](iterations/M1.md)），下一个开工单元 M2（信息管理 + Local Bridge）** → [30-PRODUCT/工作中心.md](30-PRODUCT/工作中心.md)（总览 v2 卡片数据契约）。M0 已于 2026-12-02 重启后端补跑 `--release` **10/10 全绿**；tag `v0.6.0` 指向 M0 收工点 `ceec159`（2026-12-05 B8 复核发现仓库无任何 tag，当日补打；未 push）
+6. **现在走到哪、下一步** → [20-PLANNING/MILESTONES.md](20-PLANNING/MILESTONES.md) + 纪要 [iterations/M0.md](iterations/M0.md)（M0-A 后端）/ [iterations/M0-C.md](iterations/M0-C.md)（M0-C 前端与 outbox）/ [iterations/M0-B.md](iterations/M0-B.md)（M0-B 质量体系，**已收工**）；**M1 已收工（2026-12-05，v0.7.0：工作中心闭环 + 总览 v2，B1～B8 全部落地，纪要 [iterations/M1.md](iterations/M1.md)），下一个开工单元 M2（信息管理 + Local Bridge，**2026-12-07 已开工**：开工文档 [10-ARCHITECTURE/LOCAL-BRIDGE.md](10-ARCHITECTURE/LOCAL-BRIDGE.md) + [30-PRODUCT/信息管理.md](30-PRODUCT/信息管理.md)，批次 M2-A～M2-D 见 [MILESTONES §四](20-PLANNING/MILESTONES.md)）** → [30-PRODUCT/工作中心.md](30-PRODUCT/工作中心.md)（总览 v2 卡片数据契约）。M0 已于 2026-12-02 重启后端补跑 `--release` **10/10 全绿**；tag `v0.6.0` 指向 M0 收工点 `ceec159`（2026-12-05 B8 复核发现仓库无任何 tag，当日补打；未 push）
 7. **功能有没有漏** → [20-PLANNING/FEATURE-MATRIX.md](20-PLANNING/FEATURE-MATRIX.md)
 
 > **2026-12-05 状态**：M1 **已收工（v0.7.0，tag 已打未 push）**——P0 回归修复（`c1ff50e`）→ B7 结构收敛 α+β（`73a02d0`/`cf67c5f`：`api/v1/routers/` 迁移 + `modules/work`、`shared/sync` 样板域 + ADR-018）→ B8 收工（格式化 `d55677a` 单独提交 + 版本 bump 0.7.0 + REQUIREMENTS 两处回写 + `iterations/M1.md`），`quality_gate --release` **10/10 退出码 0**；详见 [MILESTONES.md §三](20-PLANNING/MILESTONES.md)、[B7-STRUCTURE.md](20-PLANNING/B7-STRUCTURE.md) 与 [iterations/M1.md](iterations/M1.md)。
+>
+> **2026-12-07 状态**：M2 **已开工**——开工文档两件已建：`LOCAL-BRIDGE.md`（IPC 八通道 + PathGuard 八条规则 + D-13～D-17）与 `信息管理.md`（captures/materials/events 三表契约 + 首屏三卡接真 + sync 扩三 entity + FTS5 设计 + D-18～D-22）；SECURITY §五 与 FEATURE-MATRIX 已回写；新登记 TD-33～TD-37。开工前基线重跑：**pytest 243 passed + 6 skipped = 249**（本机环境补装 `pyjwt`/`argon2-cffi` 后才可收集——M4a 依赖曾缺失）。
 
 产品一句话：**把「工作计划 + 项目管控 + 资料收集 + 复盘成长」集中到一个人可长期使用的 AI 工作台**，减少翻盘与反复打开项目目录（需求 2 是灵魂，M2 兑现）。
 
@@ -29,6 +31,7 @@ docs/
 │   ├── SYSTEM.md                选型、分层、上下文、目录、NFR、技术债台账
 │   ├── ADR.md                   架构决策记录（编号只增不改）
 │   ├── DOMAIN-MODEL.md          数据字典、同步协议不变式、旧数据映射
+│   ├── LOCAL-BRIDGE.md          M2 开工文档：Electron 文件桥、PathGuard、file_roots/file_nodes、fs.open 审计（D-13～D-17）
 │   └── SECURITY.md              角色×数据范围×权限点、本地文件桥、网络姿态
 ├── 20-PLANNING/               ← 计划层
 │   ├── MILESTONES.md            M0–M7 排期、验收口径、风险登记册
@@ -36,6 +39,7 @@ docs/
 │   └── FEATURE-MATRIX.md        六大板块 × P0/P1/P2 完备性矩阵
 ├── 30-PRODUCT/                ← 板块级 PRD（M1 起按需创建，一个板块一份）
 │   ├── 工作中心.md              M1 开工文档：总览 v2 的 9 张 P0 卡片数据契约与验收口径
+│   ├── 信息管理.md              M2 开工文档：captures/materials/events 契约、首屏三卡接真、FTS5、D-18～D-22
 │   └── 权限矩阵.md              M4 开工文档：五角色权限点×数据范围、验收矩阵、组长走查脚本、M4a 第 0 步技术债方案
 ├── iterations/                ← 迭代纪要（需求 16）
 │   ├── TEMPLATE.md              模板
@@ -72,7 +76,7 @@ docs/
 | 断言 | 命令 |
 | --- | --- |
 | **一次跑完全部验证**（M0-B） | `python backend/scripts/quality_gate.py --release`（= `--smoke --load --crash --frontend`，**10 项**（前端三项各算一行）：ruff / pytest / 漂移对账 / 库体检 / 冒烟 / 1000 条重放压测 / 崩溃强杀演练 / 前端三项；退出码 `0` = 可发布。日常提交用 `--quick`） |
-| 后端单测（临时库，不碰生产数据） | `cd backend; python -m pytest -q`（**131 例**：配置单源 24 + 任务分页 23 + 双写桥 17 + 同步协议 12 + 项目仓储 19 + 模板物化 10 + 迁移链 10 + 时间基准 11 + 计时器 UTC 5） |
+| 后端单测（临时库，不碰生产数据） | `cd backend; python -m pytest -q`（**249 例 = 243 passed + 6 skipped**，2026-12-07 实测；构成见 [SYSTEM.md §七 TD-08](10-ARCHITECTURE/SYSTEM.md)） |
 | 只读接口不写库（TD-28） | `cd backend; python -m pytest tests/test_template_runner.py -q`（断言 `GET /stats/today` 连打三次，`log_entries`/`tasks`/`change_log` 行数与游标全不变；模板物化改由启动钩子 + 跨日兜底 + `POST /templates/run` 触发） |
 | 迁移可回滚可重跑 | `cd backend; python -m pytest tests/test_migrations.py -q`（临时库自动跑整条链，**首选**）；手跑生产库见 `DEPLOYMENT.md` 的重建流程，`downgrade base` 需 `ALLOW_DROP_ALL=1` |
 | 库健康 | `python scripts/check_db.py`（journal_mode / quick_check / 行数） |

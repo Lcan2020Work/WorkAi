@@ -107,12 +107,12 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/files',
         label: '文件管理',
-        milestone: 'M2',
+        ready: true,
         icon: 'M6 3h7l4 4v14H6zM13 3v4h4',
         planned: [
-          '目录白名单授权（PathGuard）',
-          '目录树浏览 + 打开目录 / 定位文件',
-          'Pin 常用目录、最近打开',
+          '目录白名单授权 + 懒加载树 + 扫描索引（M2-C 已交付，桌面端）',
+          'Web / APP 形态只读展示后端副本（D-17）',
+          'Pin 常用目录、最近打开（P1）',
         ],
       },
       {

@@ -8,6 +8,7 @@ import SigScope from '@/components/ui/SigScope.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { listProjects } from '@/api/projects'
 import { usePageKeys } from '@/composables/useCockpitKeys'
+import { bridgeMessage, useDesktopBridge } from '@/composables/useDesktopBridge'
 import { useReveal } from '@/composables/useReveal'
 import { useViewMode } from '@/composables/useViewMode'
 import { useOfflineStore } from '@/stores/offline'
@@ -26,9 +27,9 @@ import { fadeEnter, fadeLeave } from '@/utils/motion'
  * 项目卡完全同口径，所以本页条数与卡片 count 应当相等（§八.2 锚点 2）。
  * 不分页：`meta.total` 恒等于条数（§四.4），「共 N 条」直接用 total。
  *
- * **零写入口**（写接口留 M2，三条理由见 backend projects.py 文件头）：
- * 不放建/改/归档按钮，建项目仍靠任务挂靠时服务端隐式创建。「打开目录」
- * 置灰标 M2——`openable` 恒 false，字段有值 ≠ 功能可用（§四.4 硬约束）。
+ * **零写入口**（写接口留 M2）：不放建/改/归档按钮，建项目仍靠任务挂靠时服务端隐式
+ * 创建。**「打开目录」M2-C 已解禁**：`available && root_path` 双条件才可点（LOCAL-BRIDGE
+ * §九）——桥不可用（Web/APP）或项目未绑定目录时置灰，并在 title 里写明原因。
  *
  * 两条展示口径（已定案，不得自行改）：
  * - `progress=null`（无分母）显「—」绝不显 0%（TD-27）；
@@ -38,6 +39,7 @@ import { fadeEnter, fadeLeave } from '@/utils/motion'
 const toast = useToastStore()
 const offline = useOfflineStore()
 const { mode: viewMode } = useViewMode()
+const { bridge, available, audit } = useDesktopBridge()
 const isCockpit = computed(() => viewMode.value === 'cockpit')
 
 const pageEl = ref<HTMLElement | null>(null)
@@ -87,6 +89,27 @@ const PROJECT_STATUS_META: Record<string, { label: string; tone: string }> = {
 }
 function statusMeta(s: string): { label: string; tone: string } {
   return PROJECT_STATUS_META[s] ?? { label: s, tone: 'slate' }
+}
+
+/** 打开目录（M2-C）：桥不可用或未绑定目录时按钮置灰，原因写进 title。 */
+function openDirTitle(p: Project): string {
+  if (!available) return '桌面端可用（文件桥属桌面端能力，D-17）'
+  if (!p.root_path) return '该项目未绑定目录（root_path 为空）'
+  return `在系统文件管理器中打开：${p.root_path}`
+}
+
+async function openProjectDir(p: Project) {
+  const b = bridge
+  if (!b || !p.root_path) return
+  const res = await b.fs.openPath(p.root_path)
+  audit({
+    op: 'open-path',
+    result: res.ok ? 'ok' : 'denied',
+    code: res.ok ? null : res.code,
+    root_label: p.name,
+    rel_path: '',
+  })
+  if (!res.ok) toast.push(bridgeMessage(res.code), 'danger')
 }
 
 /** null（无分母）与 0（有分母没做完）必须分开：前者「—」，后者 0%（TD-27）。 */
@@ -175,7 +198,8 @@ usePageKeys({
           刷新
         </button>
         <p class="m-0 ml-auto text-xs text-[var(--text-muted)]">
-          只读 · 写接口属 M2：建项目仍靠任务挂靠时隐式创建；默认口径与首屏项目卡一致（active）
+          只读 · 写接口属 M2：建项目仍靠任务挂靠时隐式创建；默认口径与首屏项目卡一致（active）；
+          打开目录需桌面端
         </p>
       </div>
     </GlassCard>
@@ -235,10 +259,11 @@ usePageKeys({
               <button
                 class="btn-glow btn-ghost btn-sm ml-auto"
                 type="button"
-                disabled
-                title="Local Bridge 属 M2：root_path/open_command 字段已就位，但功能未接（§四.4 字段有值 ≠ 可用）"
+                :disabled="!available || !p.root_path"
+                :title="openDirTitle(p)"
+                @click="openProjectDir(p)"
               >
-                打开目录 · M2
+                打开目录
               </button>
             </div>
             <p v-if="p.description" class="project-desc">{{ p.description }}</p>
