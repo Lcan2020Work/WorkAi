@@ -5,9 +5,11 @@
 create_log 动作直接走 repository，不会再触发引擎，天然避免递归。
 """
 
+from datetime import datetime
 from typing import Any, Optional
 
 from app.db import repository as repo
+from app.db.session import get_connection
 
 # 触发器 / 动作的中文描述，供事件消息与前端展示
 TRIGGER_LABELS = {
@@ -75,7 +77,27 @@ def describe_action(action: dict[str, Any]) -> str:
     return f"{label} → {action.get('value', '')}".rstrip(" →")
 
 
-def apply_action(action: dict[str, Any], log: dict[str, Any]) -> Optional[str]:
+def _push_notification(action: dict[str, Any], log: dict[str, Any], rule: Optional[dict]) -> None:
+    """TD-07：notify 不再空转——写入 notifications（提醒中心的数据源）。
+
+    引擎跑在 legacy sqlite3 连接上（与 repo 同一套 get_connection），
+    这里沿用同一风格：直插 + commit，不走 SQLAlchemy 会话。
+    """
+    log_title = str(log.get("title") or "")
+    rule_name = str((rule or {}).get("name") or "")
+    title = str(action.get("value") or f"提醒：{log_title}")[:200]
+    body = f"记录「{log_title}」命中规则「{rule_name}」"
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO notifications(level, title, body, source_type, source_id, created_at, updated_at) "
+        "VALUES ('info', ?, ?, 'workflow', ?, ?, ?)",
+        (title, body, str((rule or {}).get("id") or ""), now, now),
+    )
+    conn.commit()
+
+
+def apply_action(action: dict[str, Any], log: dict[str, Any], rule: Optional[dict] = None) -> Optional[str]:
     """执行单个动作，返回事件描述；无法执行时返回 None。"""
     kind = action.get("kind", "")
     log_id = log.get("id")
@@ -101,7 +123,7 @@ def apply_action(action: dict[str, Any], log: dict[str, Any]) -> Optional[str]:
             project=action.get("project") or "",
         )
     elif kind == "notify":
-        pass  # 仅记录事件，前端自动化页与轮询可见
+        _push_notification(action, log, rule)  # TD-07：落 notifications，不再空转
     else:
         return None
     return f"记录「{log.get('title')}」：{describe_action(action)}"
@@ -142,7 +164,7 @@ def evaluate(event: str, log: Optional[dict[str, Any]]) -> list[str]:
             continue
         fired: list[str] = []
         for action in rule["actions"]:
-            message = apply_action(action, log)
+            message = apply_action(action, log, rule)
             if message:
                 fired.append(message)
         if not fired:

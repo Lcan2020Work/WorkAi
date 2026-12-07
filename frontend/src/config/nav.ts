@@ -118,11 +118,11 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/search',
         label: '全局搜索',
-        action: 'palette',
+        ready: true,
         icon: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2',
         planned: [
-          '跨任务 / 资料 / 知识库 / 复盘 / 文件名统一搜索（FTS5）',
-          '当前已可用：Ctrl+K 命令面板',
+          '跨任务 / 灵感 / 资料 / 文件名统一搜索（FTS5，M2-D 已交付）',
+          '命令面板输入 ≥2 字同步出跨实体结果',
         ],
       },
     ],

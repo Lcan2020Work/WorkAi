@@ -24,6 +24,7 @@ from app.db.models import FileRoot
 from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
 from app.services import audit as audit_service
+from app.services import search_service
 
 logger = logging.getLogger("workai.info.files")
 
@@ -125,6 +126,8 @@ def delete_root(
             )
     # 3) 软删根（执行层副本由渲染进程经 roots:remove 同步移除，会话内即完成两段写）
     uow.file_roots.soft_delete(row)
+    # 4) 文件索引整根重建（file_nodes 已物理删，search_index 不能留幽灵行）
+    search_service.reindex_files(uow)
 
 
 # ── 索引提交（增量覆盖，§七.2）──────────────────────────────────────────
@@ -192,6 +195,8 @@ def submit_index(uow: UnitOfWork, scope: Optional[Sequence[int]], body: Dict[str
     if body.get("final"):
         deleted = uow.file_nodes.delete_before(root.id, scanned_at)
         uow.file_roots.touch_scan(root, scanned_at)
+        # final 批后整根重建文件索引（5 万行上限，扫描完成时一次性成本可接受）
+        search_service.reindex_files(uow)
     return {
         "root_id": root.id,
         "upserted": len(to_insert) + updated,

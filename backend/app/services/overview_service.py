@@ -213,6 +213,8 @@ def _card_quote(today) -> QuoteCard:
         # 前端「手动换一条」是本地 (index+1) % count 轮换且不写库，所以必须把 count
         # 一起给出去；文档 §四.7 的样例漏了这个字段，已回写修订。
         count=len(texts),
+        # TD-31：全量下发供本地轮换（离线可用；不新增按需接口）。
+        items=list(texts),
     )
 
 

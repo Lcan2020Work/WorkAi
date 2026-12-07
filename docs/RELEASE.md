@@ -1,6 +1,6 @@
 # 版本与发布流程（RELEASE）
 
-WorkAi 采用 `v0.X.Y` 语义化版本：X 随路线图周迭代（W1→v0.2，W2/增强→v0.3，W3→v0.4，W4→v0.5…），Y 用于周内修补。当前版本 **v0.7.0**（M1 工作中心闭环，2026-12-05），历史条目见 [../CHANGELOG.md](../CHANGELOG.md)，部署方式见 [DEPLOYMENT.md](DEPLOYMENT.md)。
+WorkAi 采用 `v0.X.Y` 语义化版本：X 随路线图周迭代（W1→v0.2，W2/增强→v0.3，W3→v0.4，W4→v0.5…），Y 用于周内修补。当前版本 **v0.8.0**（M2 信息管理 + 本地工作区桥，2026-12-07），历史条目见 [../CHANGELOG.md](../CHANGELOG.md)，部署方式见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
 ## 迭代流程（每个版本必须走完）
 

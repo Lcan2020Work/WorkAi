@@ -85,6 +85,28 @@ def init_models() -> None:
         from app.db.models import Base
 
         Base.metadata.create_all(bind=get_engine(), checkfirst=True)
+        _ensure_search_index()
+
+
+SEARCH_INDEX_DDL = (
+    "CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5("
+    " entity UNINDEXED, entity_id UNINDEXED, owner_id UNINDEXED,"
+    " title, body, tokenize = 'unicode61'"
+    ")"
+)
+
+
+def _ensure_search_index() -> None:
+    """FTS5 派生表不在 SQLAlchemy metadata（0007 以 raw SQL 建），此处补建兜底。
+
+    测试库与开发库走 `init_models()` 而非 alembic——不补这一句，索引钩子
+    会在「no such table: search_index」上炸掉所有写用例。
+    """
+    engine = get_engine()
+    if engine.dialect.name != "sqlite":
+        return
+    with engine.begin() as conn:
+        conn.execute(text(SEARCH_INDEX_DDL))
 
 
 def db_ready() -> dict:

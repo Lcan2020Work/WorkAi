@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 
 import CommandPalette from '@/components/business/CommandPalette.vue'
+import NotificationBell from '@/components/business/NotificationBell.vue'
 import QuickCapture from '@/components/business/QuickCapture.vue'
 import ReportModal from '@/components/business/ReportModal.vue'
 import SyncPanel from '@/components/business/SyncPanel.vue'
@@ -348,7 +349,7 @@ watch(mode, () => {
             · {{ offline.needsAttention }} 条待处理
           </template>
         </button>
-        <div v-else>v0.7.0 · 变更集同步已就位（outbox 已对齐 /sync/push）</div>
+        <div v-else>v0.8.0 · 变更集同步已就位（outbox 已对齐 /sync/push）</div>
       </div>
     </aside>
 
@@ -377,6 +378,7 @@ watch(mode, () => {
               {{ offline.pending + offline.needsAttention }}
             </span>
           </button>
+          <NotificationBell />
           <button class="kbd-chip" type="button" title="命令面板" @click="openPalette">
             Ctrl K
           </button>

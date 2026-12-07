@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { runTemplates } from '@/api/logs'
+import { search } from '@/api/search'
 import { useTheme } from '@/composables/useTheme'
 import { NAV_SECTIONS, type NavItem } from '@/config/nav'
 import { useOverviewStore } from '@/stores/overview'
 import { useTaskStore } from '@/stores/task'
 import { useToastStore } from '@/stores/toast'
+import { SEARCH_ENTITIES, SEARCH_ENTITY_LABELS, type SearchHit } from '@/types/search'
 import { openReport, openSyncPanel, PALETTE_OPEN_EVENT } from '@/utils/fx'
 import { modalEnter, modalLeave } from '@/utils/motion'
 
@@ -83,8 +85,8 @@ function runNav(item: NavItem) {
       go('/logout')
       return
     case 'palette':
-      // 面板本身就是当前唯一的检索入口，不能再“打开自己”
-      toast.push('跳任务 / 资料 / 知识库的全文搜索 M2 接入；当前面板只索引命令与导航', 'info')
+      // M2-D 起 /search 有真页面；旧入口（action）统一跳到搜索页
+      go('/search')
       return
     default:
       go(item.to)
@@ -148,6 +150,60 @@ const filtered = computed(() => {
   return commands.value.filter((c) => c.label.includes(q) || c.hint.includes(q))
 })
 
+/* ── 跨实体搜索（M2-D，信息管理 §六.2）：输入 ≥2 字并行查 /search，
+     结果以独立分组插在动作下方；命令与命中共享一套键盘导航。 ── */
+const HIT_ROUTES: Record<string, string> = {
+  task: '/tasks/today',
+  capture: '/inbox',
+  material: '/materials',
+  file: '/files',
+}
+
+const hits = ref<SearchHit[]>([])
+/** 命中对应的关键词（与当前输入不同时说明是旧结果，不渲染）。 */
+const hitQuery = ref('')
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+let searchSeq = 0
+
+watch(query, (value) => {
+  clearTimeout(searchTimer)
+  const kw = value.trim()
+  if (kw.length < 2) {
+    hits.value = []
+    hitQuery.value = ''
+    return
+  }
+  searchTimer = setTimeout(() => void runSearch(kw), 300)
+})
+
+async function runSearch(kw: string) {
+  const seq = ++searchSeq
+  try {
+    const data = await search(kw)
+    // 乱序响应丢弃：只采纳最后一次查询的结果，避免旧词覆盖新词
+    if (seq !== searchSeq || !data) return
+    const flat: SearchHit[] = []
+    for (const entity of SEARCH_ENTITIES) flat.push(...(data.groups[entity]?.items ?? []))
+    hits.value = flat.slice(0, 12)
+    hitQuery.value = kw
+  } catch {
+    // 面板搜索是增强而非依赖：失败静默，命令列表照常可用
+    hits.value = []
+  }
+}
+
+/** 键盘导航行集：命令在前、命中在后，active 索引跨两者。 */
+type Row = { kind: 'cmd'; cmd: Command } | { kind: 'hit'; hit: SearchHit }
+
+const rows = computed<Row[]>(() => [
+  ...filtered.value.map((cmd): Row => ({ kind: 'cmd', cmd })),
+  ...hits.value.map((hit): Row => ({ kind: 'hit', hit })),
+])
+
+function runHit(hit: SearchHit) {
+  go(HIT_ROUTES[hit.entity] ?? '/search')
+}
+
 function go(path: string) {
   void router.push(path)
   close()
@@ -157,6 +213,9 @@ function close() {
   open.value = false
   query.value = ''
   active.value = 0
+  hits.value = []
+  hitQuery.value = ''
+  clearTimeout(searchTimer)
 }
 
 function show() {
@@ -169,6 +228,16 @@ function show() {
 function runCommand(cmd: Command) {
   close()
   cmd.run()
+}
+
+function runRow(row: Row | undefined) {
+  if (!row) return
+  if (row.kind === 'cmd') {
+    close()
+    row.cmd.run()
+  } else {
+    runHit(row.hit)
+  }
 }
 
 function onGlobalKeydown(e: KeyboardEvent) {
@@ -188,14 +257,13 @@ function onPaletteOpen() {
 function onInputKeydown(e: KeyboardEvent) {
   if (e.key === 'ArrowDown') {
     e.preventDefault()
-    active.value = Math.min(filtered.value.length - 1, active.value + 1)
+    active.value = Math.min(rows.value.length - 1, active.value + 1)
   } else if (e.key === 'ArrowUp') {
     e.preventDefault()
     active.value = Math.max(0, active.value - 1)
   } else if (e.key === 'Enter') {
     e.preventDefault()
-    const cmd = filtered.value[active.value]
-    if (cmd) runCommand(cmd)
+    runRow(rows.value[active.value])
   }
 }
 
@@ -207,6 +275,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener(PALETTE_OPEN_EVENT, onPaletteOpen)
+  clearTimeout(searchTimer)
 })
 </script>
 
@@ -233,9 +302,23 @@ onBeforeUnmount(() => {
             <span class="flex-1 truncate">{{ cmd.label }}</span>
             <span class="palette-hint">{{ cmd.hint }}</span>
           </li>
-          <li v-if="!filtered.length" class="palette-empty">没有匹配的命令</li>
+          <template v-if="hits.length && hitQuery === query.trim()">
+            <li class="palette-section">搜索结果 · {{ hitQuery }}</li>
+            <li
+              v-for="(hit, j) in hits"
+              :key="`hit-${hit.entity}-${hit.id}`"
+              :class="['palette-item', filtered.length + j === active ? 'active' : '']"
+              @click="runHit(hit)"
+              @mouseenter="active = filtered.length + j"
+            >
+              <span class="palette-icon" aria-hidden="true">◎</span>
+              <span class="flex-1 truncate">{{ hit.title }}</span>
+              <span class="palette-hint">{{ SEARCH_ENTITY_LABELS[hit.entity] }}</span>
+            </li>
+          </template>
+          <li v-if="!rows.length" class="palette-empty">没有匹配的命令</li>
         </ul>
-        <div class="palette-foot">Ctrl + K 开关 · ↑ ↓ 选择 · Enter 执行 · Esc 关闭</div>
+        <div class="palette-foot">Ctrl + K 开关 · ↑ ↓ 选择 · Enter 执行 · Esc 关闭 · 输入 ≥2 字搜全局</div>
       </div>
     </div>
   </Transition>

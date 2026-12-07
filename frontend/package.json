@@ -1,7 +1,7 @@
 {
   "name": "workai-frontend",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "engines": {
     "node": ">=22.12.0"
@@ -15,6 +15,7 @@
     "format": "prettier --write src/",
     "preview": "vite preview",
     "icons": "node scripts/gen-icons.mjs",
+    "api-types": "node scripts/gen-api-types.mjs && prettier --write src/types/generated/api-contract.ts",
     "cap:add:android": "cap add android",
     "cap:sync": "npm run build && cap sync",
     "cap:open": "cap open android"

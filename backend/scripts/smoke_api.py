@@ -1103,7 +1103,93 @@ def main() -> int:
     )
     call("DELETE", f"{api}/files/roots/{stale_root_id}", None, dev)
 
-    print("\n== 15. 旧接口回归 ==")
+    print("\n== 15. 全局搜索与提醒中心（M2-D）==")
+    st, sr = call("POST", f"{api}/tasks", {"title": "冒烟任务 检索锚点", "priority": "important"}, dev)
+    smoke_search_id = (sr.get("data") or {}).get("id")
+    check("搜索靶子任务创建 201", st == 201 and bool(smoke_search_id), f"{st}")
+
+    st, res = call("GET", f"{api}/search?q={urllib.parse.quote('检索')}")
+    groups = (res.get("data") or {}).get("groups") or {}
+    check(
+        "GET /search 命中任务组（钩子在建单时就已写索引）",
+        st == 200 and int((groups.get("task") or {}).get("total") or 0) >= 1,
+        f"{st} task={(groups.get('task') or {}).get('total')}",
+    )
+
+    st, res_sub = call("GET", f"{api}/search?q={urllib.parse.quote('锚点')}")
+    sub_groups = (res_sub.get("data") or {}).get("groups") or {}
+    check(
+        "CJK 子词命中（搜「锚点」命中「检索锚点」）",
+        st == 200 and int((sub_groups.get("task") or {}).get("total") or 0) >= 1,
+        f"{st}",
+    )
+
+    st, res_types = call("GET", f"{api}/search?q={urllib.parse.quote('锚点')}&types=capture")
+    type_groups = (res_types.get("data") or {}).get("groups") or {}
+    check(
+        "types=capture 只回 capture 组",
+        st == 200 and set(type_groups) == {"capture"},
+        f"{st} groups={sorted(type_groups)}",
+    )
+
+    st, _ = call("GET", f"{api}/search?q=A%2AB")
+    check("FTS5 语法字符按字面量（A*B 不 500）", st == 200, f"{st}")
+
+    st, _ = call("GET", f"{api}/search?q=%20%20")
+    check("空白 q → 422 SEARCH_QUERY_REQUIRED", st == 422, f"{st}")
+
+    st, ri = call("POST", f"{api}/search/reindex")
+    counts = (ri.get("data") or {}).get("counts") or {}
+    check(
+        "POST /search/reindex 全量重建并回计数",
+        st == 200 and isinstance(counts, dict) and int(counts.get("task") or 0) >= 1,
+        f"{st} {counts}",
+    )
+
+    # 提醒中心（TD-07）：规则 notify → /logs 创建触发 → 落库 + 已读流转
+    st, rule = call(
+        "POST",
+        f"{api}/workflow/rules",
+        {
+            "name": "冒烟通知规则",
+            "trigger": "log_created",
+            "conditions": {},
+            "actions": [{"kind": "notify", "value": "冒烟提醒锚点"}],
+        },
+        dev,
+    )
+    rule_id = (rule.get("data") or rule or {}).get("id")
+    check("创建 notify 规则 201", st == 201 and bool(rule_id), f"{st} rule={str(rule)[:80]}")
+
+    st, _ = call("POST", f"{api}/logs", {"title": "冒烟桥接-通知靶子"}, dev)
+    check("POST /logs 触发 log_created 规则", st in (200, 201), f"{st}")
+
+    st, nl = call("GET", f"{api}/notifications?limit=10")
+    n_items = (nl.get("data") or {}).get("items") or []
+    n_hit = next((n for n in n_items if n.get("source_id") == str(rule_id)), None)
+    check(
+        "notify 落库且可读（TD-07 不再空转）",
+        st == 200 and n_hit is not None and "冒烟提醒锚点" in (n_hit.get("title") or ""),
+        f"{st} items={len(n_items)}",
+    )
+    if n_hit is not None:
+        st, marked = call("POST", f"{api}/notifications/{n_hit['id']}/read")
+        check("单条已读落 read_at", st == 200 and (marked.get("data") or {}).get("read_at"), f"{st}")
+    st, _ = call("POST", f"{api}/notifications/read-all")
+    check("全部已读 200", st == 200, f"{st}")
+    st, unread_after = call("GET", f"{api}/notifications?unread_only=true")
+    check(
+        "unread_only 清零（items 为空）",
+        st == 200
+        and int((unread_after.get("data") or {}).get("unread") or 0) == 0
+        and not ((unread_after.get("data") or {}).get("items") or []),
+        f"{st}",
+    )
+    st, _ = call("POST", f"{api}/notifications/999999/read")
+    check("未知提醒 → 404 NOTIFICATION_NOT_FOUND", st == 404, f"{st}")
+    call("DELETE", f"{api}/workflow/rules/{rule_id}", None, dev)
+
+    print("\n== 16. 旧接口回归 ==")
     st, legacy = call("GET", f"{api}/logs?limit=5")
     legacy_ok = st == 200 and (isinstance(legacy, list) or "data" in legacy or "items" in legacy)
     check("GET /logs 仍可用（旧表未受影响）", legacy_ok, f"{st} {str(legacy)[:80]}")
@@ -1111,7 +1197,7 @@ def main() -> int:
     check("OpenAPI 可生成", call("GET", f"{args.base}/openapi.json")[0] == 200)
 
     if not args.keep:
-        print("\n== 16. 清理冒烟数据 ==")
+        print("\n== 17. 清理冒烟数据 ==")
         cleanup()
         # 已经清过了，摘掉 atexit 钩子，避免退出时再扫一遍（幂等但多一次写库）
         atexit.unregister(cleanup)
@@ -1198,6 +1284,10 @@ def cleanup() -> None:
             "DELETE FROM audit_logs WHERE action = 'fs.open' AND created_at >= ? AND detail LIKE '%冒烟%'",
             (RUN_STARTED_AT,),
         )
+        # M2-D：提醒中心（规则 + 落库提醒）与 FTS 索引（标题已逐字分调，用「冒 烟」匹配）
+        conn.execute("DELETE FROM notifications WHERE title LIKE '冒烟%' OR body LIKE '%冒烟%'")
+        conn.execute("DELETE FROM workflow_rules WHERE name LIKE '冒烟%'")
+        conn.execute("DELETE FROM search_index WHERE title LIKE '%冒 烟%'")
         conn.commit()
         left = conn.execute(
             "SELECT COUNT(*) FROM tasks WHERE title LIKE '冒烟任务 %' OR title LIKE '冒烟桥接-%'"

@@ -392,6 +392,20 @@ def test_quote_is_stable_within_a_day(seeded):
     assert first["day"] == "2026-12-03"
 
 
+def test_quote_items_carry_full_list_for_local_rotation(seeded):
+    """TD-31 收口：「换一条」靠 `items` 本地轮换，只给 count 算得出序号、取不到文本。
+
+    `items` 必须与文案库全量一致、与 `text/index` 自洽，前端才好直接
+    `(index+1) % items.length`——离线也换得动，不新增按需接口。
+    """
+    _, _, owner_id = seeded
+    data = _data(_build(owner_id), "quote")
+    texts = overview_service._quotes()
+    assert data["items"] == list(texts), "全量下发必须与文案库一致（含顺序）"
+    assert data["items"][data["index"]] == data["text"], "index 指向的必须是当前展示句"
+    assert len(data["items"]) == data["count"]
+
+
 def test_quotes_file_has_no_duplicates():
     """文案库重复会让「手动换一条」在某几天看起来没反应（不同 index 撞同一句）。"""
     texts = overview_service._quotes()
