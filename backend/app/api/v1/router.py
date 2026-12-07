@@ -6,7 +6,10 @@ from app.api.v1.routers import (
     admin,
     ai,
     auth,
+    captures,
+    events,
     logs,
+    materials,
     overview,
     projects,
     setup,
@@ -32,7 +35,10 @@ api_router.include_router(setup.router)
 protected = APIRouter(dependencies=[Depends(authenticate)])
 protected.include_router(logs.router)
 protected.include_router(tasks.router)  # 新规范样板：M1 起 tasks 逐步取代 logs
-protected.include_router(projects.router)  # M1 只读（写接口推迟，见 projects.py 模块注释）
+protected.include_router(projects.router)  # M2-A 起可写（写接口见 projects.py 末尾）
+protected.include_router(captures.router)  # M2-A 信息域：灵感/收件箱
+protected.include_router(materials.router)  # M2-A 信息域：资料库
+protected.include_router(events.router)  # M2-A 信息域：日程
 protected.include_router(overview.router)  # M1 首屏唯一数据源
 protected.include_router(stats.router)
 protected.include_router(ai.router)

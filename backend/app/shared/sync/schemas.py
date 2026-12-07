@@ -11,12 +11,14 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 # 已接入同步的实体 / 操作类型，供客户端探测能力边界。
+# M2-A 起接入五个实体：task + capture / material / event / project（各 create/update/delete，
+# task 另有 restore/focus/计时/子任务 op）。
 # 这里刻意**不用 Literal 约束入参**：一条未接入的 entity/op 如果让 pydantic 直接 422，
 # 就会把整批卡死——客户端不敢丢（丢了就是丢数据）、重发又永远 422，构成死循环，
 # 直接违反 DOMAIN-MODEL §五 不变式 6「整批永远 200、逐条给结果」。
 # 正确入口在 service._apply_one：未接入的返回 status=failed + SYNC_ENTITY_UNSUPPORTED，
 # 未支持的动作返回 SYNC_OP_UNSUPPORTED，其余条照常应用。（M0-B 首批用例锁住）
-SUPPORTED_ENTITIES = ("task",)
+SUPPORTED_ENTITIES = ("task", "capture", "material", "event", "project")
 SyncEntity = str
 SyncOpKind = str
 OpStatus = Literal["applied", "duplicate", "conflict", "failed"]

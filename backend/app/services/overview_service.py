@@ -4,8 +4,8 @@
 = 首屏 10+ 个并发请求，且各请求跨越的写入时点不同，卡片之间**天然对不上账**。
 一致性由构造保证（同一事务的同一份数据），不靠前端对齐。
 
-本模块只装配、不写 SQL：所有数字都来自 `TaskRepository` / `ProjectRepository`
-（§八.1 要求 /overview 只打 tasks / projects，log_entries 一条都不许碰）。
+本模块只装配、不写 SQL：所有数字都来自各域仓储（§八.1 要求 /overview 只打
+的任务/项目/信息域表，log_entries 一条都不许碰）。
 """
 
 import json
@@ -20,10 +20,13 @@ from app.core.config import get_settings
 from app.db.models import OUTCOME_KINDS
 from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
+from app.modules.info import service as info_service
 from app.schemas.overview import (
-    M2_CARDS,
+    CaptureCard,
     DoneCard,
     DoneItem,
+    InboxCard,
+    InboxItem,
     OutcomeItem,
     OutcomesCard,
     OverviewMeta,
@@ -31,6 +34,8 @@ from app.schemas.overview import (
     ProjectItem,
     ProjectsCard,
     QuoteCard,
+    ScheduleCard,
+    ScheduleItem,
     StatusBucket,
     StatusCountsCard,
     TodoCard,
@@ -39,7 +44,6 @@ from app.schemas.overview import (
     WeekRateCard,
     available,
     degraded,
-    pending,
 )
 
 logger = logging.getLogger("workai.overview")
@@ -234,6 +238,57 @@ def _card_status_counts(uow: UnitOfWork, owner_id: Optional[int], today) -> Stat
     return StatusCountsCard(today=bucket(today, today), week=bucket(week_start, today))
 
 
+# ── 信息管理三卡（M2-A 接真，信息管理.md §四）───────────────────────
+def _ensure_z(value: Optional[str]) -> Optional[str]:
+    """字符串时刻统一补 `Z`（本载荷的时区约定，见 schemas/overview.py 头部）。"""
+    if not value:
+        return None
+    return value if value.endswith("Z") else f"{value}Z"
+
+
+def _card_inbox(uow: UnitOfWork, owner_id: Optional[int], top_n: int) -> InboxCard:
+    """收件箱卡（§四.9）：pending 计数 + 最近 top_n，与 `/captures?status=pending` 同谓词。"""
+    data = info_service.inbox_summary(uow, owner_id, top_n=top_n)
+    return InboxCard(
+        count=data["count"],
+        items=[
+            InboxItem(
+                id=item["id"],
+                kind=item["kind"],
+                content_short=item["content_short"],
+                created_at=_ensure_z(item.get("created_at")),
+            )
+            for item in data["items"]
+        ],
+    )
+
+
+def _card_schedule(uow: UnitOfWork, owner_id: Optional[int], today, top_n: int) -> ScheduleCard:
+    """今日日程卡（§四.10）：谓词同 `/events?date=<today>`（跨天事件两头都在）。"""
+    data = info_service.schedule_summary(uow, owner_id, today, top_n=top_n)
+    return ScheduleCard(
+        count=data["count"],
+        items=[
+            ScheduleItem(
+                id=item["id"],
+                title=item["title"],
+                start_at=_ensure_z(item.get("start_at")),
+                end_at=_ensure_z(item.get("end_at")),
+                all_day=item["all_day"],
+            )
+            for item in data["items"]
+        ],
+    )
+
+
+def _card_capture() -> CaptureCard:
+    """快速收集入口卡（§四.11）：只回入口元信息，**不返回列表**。
+
+    `desktop_only` 基准真（全局快捷键属桌面形态）；M2-C 起前端按桥状态覆盖标注（D-17）。
+    """
+    return CaptureCard()
+
+
 # ── 降级隔离 ────────────────────────────────────────────────────────────
 def _build_safely(uow: UnitOfWork, card: str, build: Callable[[], Any]) -> dict:
     """单卡失败只降级这一张（§三.2），且**必须包在 SAVEPOINT 里**。
@@ -281,13 +336,14 @@ def build_overview(
         "week_rate": lambda: _card_week(uow, owner_id, today),
         "outcomes": lambda: _card_outcomes(uow, owner_id, today),
         "quote": lambda: _card_quote(today),
+        # M2-A 起信息域三卡接真（原先为 pending("M2") 占位）；
+        # 空库时它们回真实的 0（captures/events 表已建），不再是「没做」
+        "inbox": lambda: _card_inbox(uow, owner_id, top_n),
+        "schedule": lambda: _card_schedule(uow, owner_id, today, top_n),
+        "capture": lambda: _card_capture(),
     }
 
     cards: Dict[str, Any] = {name: _build_safely(uow, name, builder) for name, builder in builders.items()}
-    # 后三张依赖 captures / events 表（M2），刻意不走 try：它们不是「坏了」，
-    # 是「还没做」，两者在契约上必须能被前端区分开。
-    for name in M2_CARDS:
-        cards[name] = pending("M2")
 
     # status_counts 是顶层字段（§四.8 / D-7），不进 cards：九卡键集不变。
     # 同样走 _build_safely 的 SAVEPOINT——它坏了只降级这一个字段，九卡不受影响。

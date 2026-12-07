@@ -31,8 +31,8 @@ OVERVIEW_CARDS = (
     "schedule",
     "capture",
 )
-# M1 只落前六张，后三张的表（captures / events）还不存在 → 必须返回 available:false，
-# 渲染成 0 是虚假陈述（用户会以为今天没有待整理资料）。
+# 信息管理三卡（M2-A 起接真，available 恒 true）。常量保留给测试与文档对账用：
+# 它们是九卡里的「信息域缺口」，M1 曾以 pending("M2") 占位，现在是真实数据卡。
 M2_CARDS = ("inbox", "schedule", "capture")
 
 
@@ -141,6 +141,46 @@ class QuoteCard(BaseModel):
     # `(index+1) % len` 轮换且不写库——没有 len 就无法轮换。count 是这条契约的必要
     # 组成，已回写修订到 工作中心.md §四.7。
     count: int
+
+
+# ── §四.9 收件箱 / §四.10 今日日程 / §四.11 快速收集（信息管理三卡）────
+class InboxItem(BaseModel):
+    id: int
+    kind: str
+    content_short: str  # content 首行截断，与明细页列表同口径（§四.9）
+    created_at: Optional[str] = None  # 带 Z 的 UTC，与本载荷全局约定一致
+
+
+class InboxCard(BaseModel):
+    # 谓词 status='pending'，与 `GET /captures?status=pending` 的 meta.total 同口径
+    count: int
+    items: List[InboxItem] = Field(default_factory=list)
+
+
+class ScheduleItem(BaseModel):
+    id: int
+    title: str
+    start_at: Optional[str] = None  # 带 Z 的 UTC
+    end_at: Optional[str] = None
+    all_day: bool = False
+
+
+class ScheduleCard(BaseModel):
+    # 谓词同 `GET /events?date=<today>`：跨天事件在相邻两天都出现（§三.3）
+    count: int
+    items: List[ScheduleItem] = Field(default_factory=list)
+
+
+class CaptureCard(BaseModel):
+    """快速收集入口卡：**不返回列表**，只回入口元信息（§四.11）。
+
+    `desktop_only` 是基准值（全局快捷键本就是桌面形态专属）；M2-C 接入
+    Local Bridge 后，前端按本机桥状态覆盖渲染标注（D-17）——服务端不探测
+    客户端形态，也不自称知道得更多。
+    """
+
+    hotkey: str = "Ctrl+Shift+Space"
+    desktop_only: bool = True
 
 
 # ── §四.8 状态分布（顶层字段，不是第十张卡，D-7）──────────────────────
