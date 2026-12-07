@@ -36,3 +36,23 @@ export function prettyDateTime(value: string): string {
   const dd = String(d.getDate()).padStart(2, '0')
   return `${mm}-${dd} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
+
+/**
+ * `<input type="datetime-local">` 的值（无时区的本地时刻）→ 后端 naive UTC 串（ADR-011）。
+ * 日程创建/编辑走这条：用户填的是本地时间，库口径是 UTC。
+ */
+export function localInputToUtcNaive(value: string): string {
+  if (!value) return ''
+  const d = new Date(value) // datetime-local 无时区标记，被当浏览器本地解析
+  if (Number.isNaN(d.getTime())) return value
+  return d.toISOString().slice(0, 19)
+}
+
+/** 后端 naive UTC 串 → `<input type="datetime-local">` 的值（转回本地时刻）。 */
+export function utcNaiveToLocalInput(value: string | null | undefined): string {
+  if (!value) return ''
+  const d = asUtcDate(value)
+  if (Number.isNaN(d.getTime())) return ''
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}

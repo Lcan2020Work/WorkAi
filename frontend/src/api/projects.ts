@@ -1,10 +1,10 @@
 /**
- * 项目接口客户端（对齐 `app/api/v1/projects.py`，M1 切读路径新建）。
+ * 项目接口客户端（对齐 `app/api/v1/routers/projects.py`）。
  *
- * ⚠️ **只有读**。刻意不提供 `createProject()` / `updateProject()`：后端 M1 只接了 GET，
- * 理由写在 `projects.py` 文件头（同步协议只认 `entity:'task'`，项目能写就会往
- * `change_log` 塞没人能应用的记录）。要建项目仍然靠任务挂靠时服务端
- * `get_or_create_by_name()` 隐式创建——入口没变，别在这里加个会 405 的函数占位。
+ * M1 只读；**M2-A 起写接口已解锁**（`POST/PATCH/DELETE`，sync 协议认
+ * `entity:'project'` 后才允许——否则项目写会往 change_log 塞没人能应用的记录）。
+ * 重名 409 `PROJECT_NAME_DUPLICATED`，空名 `PROJECT_NAME_REQUIRED`（服务层判，不静默复用）。
+ * 「打开目录」不在此处：`openable` 仍恒 false，Local Bridge 属 M2-C（字段有值 ≠ 按钮可用）。
  *
  * 两处与「首屏一致性」直接相关的行为：
  * 1. **不分页**：`meta.total` 恒等于返回条数。所以项目卡的 `count == 明细页条数`
@@ -18,7 +18,17 @@
  */
 import client from './client'
 import { unwrapList, type ApiEnvelope, type Paged } from '@/types/api'
-import type { Project, ProjectStatus } from '@/types/project'
+import type {
+  Project,
+  ProjectCreatePayload,
+  ProjectPatchPayload,
+  ProjectStatus,
+} from '@/types/project'
+
+/** 写请求的幂等键（与 /tasks 同款）。 */
+function idem(key?: string) {
+  return key ? { headers: { 'Idempotency-Key': key } } : undefined
+}
 
 export interface ProjectQuery {
   /** 精确等于：active / paused / archived。给了它，`include_archived` 就被取代。 */
@@ -44,4 +54,31 @@ export function getProject(id: number, withStats = true): Promise<Project | null
   return client
     .get<ApiEnvelope<Project>>(`/projects/${id}`, { params: { with_stats: withStats } })
     .then((r) => r.data.data)
+}
+
+// ── 写接口（M2-A）──────────────────────────────────────────────────────
+/** 新建项目：重名 409 `PROJECT_NAME_DUPLICATED`（不静默复用已存在的项目）。 */
+export function createProject(
+  payload: ProjectCreatePayload,
+  idemKey?: string,
+): Promise<Project | null> {
+  return client
+    .post<ApiEnvelope<Project>>('/projects', payload, idem(idemKey))
+    .then((r) => r.data.data)
+}
+
+/** 部分更新；`base_version` 不符 → 409。 */
+export function updateProject(
+  id: number,
+  patch: ProjectPatchPayload,
+  idemKey?: string,
+): Promise<Project | null> {
+  return client
+    .patch<ApiEnvelope<Project>>(`/projects/${id}`, patch, idem(idemKey))
+    .then((r) => r.data.data)
+}
+
+/** 软删（status → archived，墓碑进 change_log）；任务归属由 FK SET NULL 解除。 */
+export function deleteProject(id: number, idemKey?: string): Promise<ApiEnvelope<null>> {
+  return client.delete<ApiEnvelope<null>>(`/projects/${id}`, idem(idemKey)).then((r) => r.data)
 }

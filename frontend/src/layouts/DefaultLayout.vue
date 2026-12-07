@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 
 import CommandPalette from '@/components/business/CommandPalette.vue'
+import QuickCapture from '@/components/business/QuickCapture.vue'
 import ReportModal from '@/components/business/ReportModal.vue'
 import SyncPanel from '@/components/business/SyncPanel.vue'
 import ConfettiHost from '@/components/ui/ConfettiHost.vue'
@@ -414,6 +415,7 @@ watch(mode, () => {
     </Transition>
     <ToastHost />
     <CommandPalette />
+    <QuickCapture />
     <ReportModal />
     <SyncPanel />
     <ConfettiHost />

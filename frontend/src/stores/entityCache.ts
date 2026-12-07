@@ -12,13 +12,16 @@
  *    适配层/子组件零改动；负数永远不会被拼进 URL（写路径按 `isLocalRow` 分支走队列）。
  * 3. **逐条应用成功才推进游标**（TD-14）：半批失败就停在原地，下次重拉，绝不跳号。
  *
- * 不做的事（§四.12 实施约束 ④）：非 task 实体缓存、subtasks 数组内字段级合并、多设备冲突中心。
+ * 不做的事（§四.12 实施约束 ④）：subtasks 数组内字段级合并、多设备冲突中心。
+ * M2-B：captures/materials/events 三类走 `stores/infoCache.ts`（同款双键），
+ * 本 store 的 `applyOp` / `applyChange` 只做转发，不在此处混入三套字段语义。
  */
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
 import { fetchChanges } from '@/api/sync'
 import { getTask, listTasks } from '@/api/tasks'
+import { useInfoCacheStore } from '@/stores/infoCache'
 import type { ChangeItem, OutboxOp } from '@/types/sync'
 import type { OutcomeFlags, Task, TaskSubtask } from '@/types/task'
 import { todayStr } from '@/utils/date'
@@ -191,6 +194,10 @@ export const useEntityCacheStore = defineStore('entityCache', () => {
    * 未同步的子任务在同步面板里看得见，父行带「待同步」徽章——不装、也不丢。
    */
   async function applyOp(op: OutboxOp): Promise<void> {
+    // M2-B：非 task 实体转 infoCache（双键 / 负 id / 落定迁移同款，见该文件头注释）
+    if (op.entity === 'capture' || op.entity === 'material' || op.entity === 'event') {
+      return useInfoCacheStore().applyOp(op)
+    }
     if (op.entity === 'unknown' || op.legacy) return
     const payload = { ...(op.payload ?? {}) }
     delete payload.base_version
@@ -265,7 +272,17 @@ export const useEntityCacheStore = defineStore('entityCache', () => {
 
   /** 单条变更应用；返回 false = 这条没落地，游标不许越过它（TD-14）。 */
   async function applyChange(change: ChangeItem): Promise<boolean> {
-    if (change.entity_type !== 'task') return true // 本缓存只存 task：非 task 实体 no-op 但推进
+    if (change.entity_type !== 'task') {
+      // M2-B：信息域三类由 infoCache 应用；project 等其余实体 no-op 但推进游标
+      if (
+        change.entity_type === 'capture' ||
+        change.entity_type === 'material' ||
+        change.entity_type === 'event'
+      ) {
+        return useInfoCacheStore().applyChange(change)
+      }
+      return true
+    }
     const id = Number(change.entity_id)
     if (!Number.isFinite(id)) return true
     const patch = (change.patch ?? {}) as Record<string, unknown>

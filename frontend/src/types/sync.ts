@@ -5,8 +5,9 @@
  * 好处是断网/崩溃后可以整批重发，服务端用 client_op_id 幂等去重，永远不会静默丢数据。
  */
 
-/** 已接入同步协议的实体；'unknown' = 旧接口（/templates 等）尚未协议化，走原样重放。 */
-export type SyncEntity = 'task' | 'unknown'
+/** 已接入同步协议的实体（后端 `_HANDLERS`：task/capture/material/event/project，M2-A 起五实体）；
+ * 'unknown' = 旧接口（/templates、capture 跨表动作等）尚未协议化，走原样重放。 */
+export type SyncEntity = 'task' | 'capture' | 'material' | 'event' | 'project' | 'unknown'
 /** 五新 op 自 B5（D-9 / §四.11）：计时 payload 携带入队时捕获的客户端 at。 */
 export type SyncOpKind =
   | 'create'
@@ -52,7 +53,7 @@ export interface OutboxOp {
 /** 发给 POST /sync/push 的单条（不带本地状态字段）。 */
 export interface PushOp {
   client_op_id: string
-  entity: 'task'
+  entity: SyncEntity
   op: SyncOpKind
   entity_id?: number | null
   ref_uuid?: string | null

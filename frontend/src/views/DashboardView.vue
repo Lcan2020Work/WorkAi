@@ -36,7 +36,7 @@ import { useToastStore } from '@/stores/toast'
 import { cardData, type CardState, type OverviewCardKey, type Unavailable } from '@/types/overview'
 import type { LogCreatePayload, LogEntry } from '@/types/log'
 import type { HudSegment, ScopeItem } from '@/types/hud'
-import { prettyDate, todayStr } from '@/utils/date'
+import { prettyDate, prettyTime, todayStr } from '@/utils/date'
 import { fireConfetti, openKeymap, SYNC_OPEN_EVENT } from '@/utils/fx'
 import { formatDuration, LOG_TYPE_META } from '@/utils/logMeta'
 import { OUTCOME_LABELS } from '@/utils/taskMeta'
@@ -343,6 +343,8 @@ interface Readout {
   state: 'ok' | 'pending' | 'failed' | 'idle'
   /** 有值时整格渲染为 RouterLink（B1：成果卡→/outcomes，引导文案不再是断头路）。 */
   to?: string
+  /** 非数字读数（如 hotkey）：键帽字号而非 26px 大数字，防撑破格子。 */
+  keycap?: boolean
 }
 
 /**
@@ -363,6 +365,7 @@ const readouts = computed<Readout[]>(() => {
     tone: string,
     fmt: (data: T) => [string, string],
     to?: string,
+    keycap = false,
   ): void {
     if (!card) {
       out.push({
@@ -389,7 +392,7 @@ const readouts = computed<Readout[]>(() => {
       return
     }
     const [value, note] = fmt(card.data)
-    out.push({ key, label, value, note, tone, state: 'ok', to })
+    out.push({ key, label, value, note, tone, state: 'ok', to, keycap })
   }
 
   // D-5 已拍板：该数按 `work_date` 算、与 due_date 无关 → 文案写「欠账」，不写「逾期」
@@ -435,9 +438,26 @@ const readouts = computed<Readout[]>(() => {
     },
     '/outcomes',
   )
-  push('inbox', '待处理资料', cards?.inbox, 'neutral', () => ['—', ''])
-  push('schedule', '今日日程', cards?.schedule, 'neutral', () => ['—', ''])
-  push('capture', '快速收集', cards?.capture, 'neutral', () => ['—', ''])
+  push('inbox', '待处理资料', cards?.inbox, 'warning', (d) => [
+    String(d.count),
+    d.items.length ? `最早：${d.items[0].content_short}` : '收件箱是空的',
+  ], '/inbox')
+  push('schedule', '今日日程', cards?.schedule, 'primary', (d) => {
+    const next = [...d.items].sort((a, b) =>
+      (a.start_at ?? '') < (b.start_at ?? '') ? -1 : (a.start_at ?? '') > (b.start_at ?? '') ? 1 : 0,
+    )[0]
+    return [
+      String(d.count),
+      next
+        ? `${next.all_day ? '全天' : prettyTime(next.start_at ?? '')} ${next.title}`
+        : '今天没有安排',
+    ]
+  }, '/schedule')
+  // capture 卡只回 {hotkey, desktop_only}（信息管理 §四）：读数格展示快捷键入口本身
+  push('capture', '快速收集', cards?.capture, 'neutral', (d) => [
+    d.hotkey,
+    d.desktop_only ? '桌面端全局 · 页面内可用' : '页面内快捷键',
+  ], '/inbox', true)
   return out
 })
 
@@ -874,7 +894,7 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
             <i class="ov-dot" :style="{ background: `var(--${r.tone})` }" aria-hidden="true"></i>
             {{ r.label }}
           </span>
-          <span class="ov-value">{{ r.value }}</span>
+          <span :class="['ov-value', { 'is-keycap': r.keycap }]">{{ r.value }}</span>
           <span class="ov-note">{{ r.note || '—' }}</span>
         </component>
       </div>

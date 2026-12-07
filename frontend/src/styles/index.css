@@ -2038,7 +2038,7 @@ select.field-input {
   opacity: 0.7;
 }
 
-/* ---------- 首屏读数：/overview 九卡（四格 M1 读数 + 三格 M2 占位） ---------- */
+/* ---------- 首屏读数：/overview 九卡（M1 六卡 + M2-A 起三卡全部接真） ---------- */
 .ov-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
@@ -2077,6 +2077,14 @@ select.field-input {
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+.ov-value.is-keycap {
+  /* 非数字读数（如 capture 卡的 hotkey）：键帽字号，避免 26px 大数字撑破格子 */
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  padding-top: 4px;
 }
 
 .ov-note {
