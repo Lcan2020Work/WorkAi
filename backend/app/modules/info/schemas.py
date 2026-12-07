@@ -169,3 +169,59 @@ class EventOut(BaseModel):
 
 EventItem = ApiResponse[EventOut]
 EventListOut = ApiResponse[List[EventOut]]
+
+
+# ── files（M2-C，LOCAL-BRIDGE §四/§七/§八）─────────────────────────────
+class FileRootRegister(BaseModel):
+    """登记同步：path/realpath 由主进程系统对话框产生后回传（D-14）。"""
+
+    path: str = Field(max_length=500)
+    realpath: Optional[str] = Field(default=None, max_length=500)
+    label: Optional[str] = Field(default=None, max_length=120)
+
+
+class FileNodeEntry(BaseModel):
+    """扫描单条元数据（只索引名字与大小，不读内容，D-16）。"""
+
+    rel_path: str = Field(max_length=1000)
+    name: str = Field(max_length=255)
+    is_dir: bool = False
+    size: Optional[int] = Field(default=None, ge=0)
+    mtime: Optional[datetime] = None
+
+
+class FileIndexSubmit(BaseModel):
+    """分页提交一批扫描结果；final=True 时执行本轮未出现行的 diff 删除。"""
+
+    root_id: int
+    scan_started_at: Optional[datetime] = None
+    final: bool = False
+    entries: List[FileNodeEntry] = Field(default_factory=list)
+
+
+class FileAuditReport(BaseModel):
+    """桥操作审计上报（§八）：detail 不含完整路径，op/result 服务层再校验一次。"""
+
+    op: Literal["open-path", "show-item", "list", "scan", "remove-root"]
+    result: Literal["ok", "denied"]
+    code: Optional[str] = Field(default=None, max_length=64)
+    root_label: Optional[str] = Field(default=None, max_length=120)
+    rel_path: Optional[str] = Field(default=None, max_length=1000)
+
+
+class FileRootOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    owner_id: Optional[int] = None
+    label: str
+    path: str
+    realpath: str
+    status: str
+    stale: bool = False
+    last_scan_at: Optional[datetime] = None
+    node_count: int = 0
+
+
+FileRootItem = ApiResponse[FileRootOut]
+FileRootListOut = ApiResponse[List[FileRootOut]]

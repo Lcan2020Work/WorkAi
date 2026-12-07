@@ -4,7 +4,8 @@
 
 覆盖：统一包裹 / 游标分页 / 幂等重放 / 乐观锁 409 与冲突留存 / patch 显式 null /
 软删与恢复 / focus 工时 / change_log 增量流 / 批量 push 逐条事务与幂等 /
-计时与子任务切 /tasks（B5，含 sync 五新 op）/ 旧 /logs 未受影响。
+计时与子任务切 /tasks（B5，含 sync 五新 op）/ 首屏锚点 1~7（M2-B：信息域三卡接真）/
+信息域三实体 captures/materials/events 与跨表动作（D-19）/ 文件域根副本与索引 diff（M2-C）/ 旧 /logs 未受影响。
 默认测完清理冒烟数据（含 change_log，避免把测试垃圾同步到其它设备）；
 清理挂在 atexit 上，中途报错也不会把垃圾留在真实库里。
 """
@@ -12,13 +13,15 @@
 import argparse
 import atexit
 import json
+import shutil
 import sqlite3
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -32,6 +35,8 @@ RESULTS: list[tuple[str, bool, str]] = []
 # 库里那些值是 `now_utc()` 写的带微秒字符串，这里只到秒；字典序比较仍然成立——
 # "2026-12-01 08:20:20.737709" >= "2026-12-01 08:20:20" 为真，早一秒的为假。
 RUN_STARTED_AT = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+# 文件域冒烟建的临时目录（atexit cleanup 里一并删除，避免在系统 temp 留垃圾）
+SMOKE_DIRS: list[str] = []
 
 
 def call(method: str, url: str, body: dict | None = None, headers: dict | None = None):
@@ -591,15 +596,157 @@ def main() -> int:
         f"sc={sc_today.get('focus_min')} done_today={dt_focus}",
     )
 
+    # ── M2 锚点 6/7（M2-B）：信息域三卡已接真，先验形状再验数值 ──
+    # 旧断言曾是「available:false 占位」——那是 M1 的事实；M2-A 起三卡回真实数据，
+    # 留着它只会把「卡坏了」和「断言过期」搅成同一盏红灯。
     for name in ("inbox", "schedule", "capture"):
         c = cards.get(name) or {}
         check(
-            f"M2 卡 {name} 占位：available:false 且不含 data 键",
-            c.get("available") is False and "data" not in c,
+            f"M2 卡 {name} 接真：available:true 且带 data",
+            c.get("available") is True and isinstance(c.get("data"), dict),
             f"keys={list(c.keys())}",
         )
+    inbox_now = card("inbox")
+    _, pend_page = q("/captures", status="pending", size=1)
+    pending_before = (pend_page.get("meta") or {}).get("total")
+    check(
+        "锚点 6 收件箱卡 count == /captures?status=pending meta.total",
+        inbox_now.get("count") == pending_before,
+        f"card={inbox_now.get('count')} page={pending_before}",
+    )
+    if inbox_now.get("items"):
+        top_row = inbox_now["items"][0]
+        page_rows = pend_page.get("data") or []
+        check(
+            "锚点 6b 卡内首项 == 列表首条（同 id DESC 排序）",
+            bool(page_rows) and page_rows[0].get("id") == top_row.get("id"),
+            f"card={top_row.get('id')} list={page_rows[0].get('id') if page_rows else None}",
+        )
+    sched_now = card("schedule")
+    _, ev_page = q("/events", date=today, limit=1)
+    schedule_before = (ev_page.get("meta") or {}).get("total")
+    check(
+        "锚点 7 日程卡 count == /events?date=today meta.total",
+        sched_now.get("count") == schedule_before,
+        f"card={sched_now.get('count')} page={schedule_before}",
+    )
+    cap_entry = card("capture")
+    check(
+        "capture 卡入口元信息：hotkey 非空 + desktop_only 是布尔",
+        bool(cap_entry.get("hotkey")) and isinstance(cap_entry.get("desktop_only"), bool),
+        json.dumps(cap_entry, ensure_ascii=False)[:120],
+    )
 
-    print("\n== 11. 计时/子任务切 /tasks（B5，§四.11 / D-9 / TD-30 / TD-32） ==")
+    print("\n== 11. 信息域三实体（M2：captures / materials / events + 跨表动作 D-19） ==")
+    # 与单测分工同上：打运行中的服务进程 + 用户真库。临时行统一「冒烟」前缀：
+    # capture 看 content、material/event 看 title，均由 cleanup() 连带 change_log
+    # 按时间下界清掉；file-to-task 生成的任务标题也带「冒烟任务」，落在既有清理规则里。
+    def info_post(path: str, body: dict):
+        return call("POST", f"{api}{path}", body, {**dev, "Idempotency-Key": str(uuid.uuid4())})
+
+    st, ca = info_post("/captures", {"content": f"冒烟灵感-a-{uuid.uuid4().hex[:6]}"})
+    cap_a = (ca.get("data") or {}).get("id")
+    check(
+        "POST /captures 201 status=pending（D-18 起点）",
+        st == 201 and (ca.get("data") or {}).get("status") == "pending",
+        f"{st} id={cap_a}",
+    )
+    st, cdisc = call("POST", f"{api}/captures/{cap_a}/discard", {}, dev)
+    check(
+        "discard = 单表 update → status=discarded（M2-B 离线协议化即此形状）",
+        st == 200 and (cdisc.get("data") or {}).get("status") == "discarded",
+        f"{st}",
+    )
+    st, cdisc2 = call("POST", f"{api}/captures/{cap_a}/discard", {}, dev)
+    check(
+        "同态重复 discard 幂等（200 且仍 discarded，不 409）",
+        st == 200 and (cdisc2.get("data") or {}).get("status") == "discarded",
+        f"{st}",
+    )
+
+    st, cb = info_post("/captures", {"content": f"冒烟灵感-b-{uuid.uuid4().hex[:6]}"})
+    cap_b = (cb.get("data") or {}).get("id")
+    st, ft = call(
+        "POST",
+        f"{api}/captures/{cap_b}/file-to-task",
+        {"title": f"冒烟任务 capfile-{uuid.uuid4().hex[:6]}"},
+        dev,
+    )
+    fd = ft.get("data") or {}
+    check(
+        "file-to-task 返回 {capture: filed/task, task}（跨表同事务）",
+        st == 200
+        and (fd.get("capture") or {}).get("status") == "filed"
+        and (fd.get("capture") or {}).get("filed_as") == "task"
+        and bool((fd.get("task") or {}).get("id")),
+        f"{st}",
+    )
+    st, again = call("POST", f"{api}/captures/{cap_b}/file-to-material", {}, dev)
+    check(
+        "已 filed 再转 → 409 CAPTURE_ALREADY_FILED（单向，D-18）",
+        st == 409 and (again.get("error") or {}).get("code") == "CAPTURE_ALREADY_FILED",
+        f"{st}",
+    )
+
+    st, cc = info_post("/captures", {"content": f"冒烟灵感-c-{uuid.uuid4().hex[:6]}", "kind": "text"})
+    cap_c = (cc.get("data") or {}).get("id")
+    check("POST /captures 再落一条 pending（供增量对账）", st == 201 and bool(cap_c), f"{st} id={cap_c}")
+
+    st, ma = info_post("/materials", {"kind": "note", "title": f"冒烟资料-{uuid.uuid4().hex[:6]}"})
+    mat_id = (ma.get("data") or {}).get("id")
+    check(
+        "POST /materials 201 kind=note status=inbox",
+        st == 201
+        and (ma.get("data") or {}).get("kind") == "note"
+        and (ma.get("data") or {}).get("status") == "inbox",
+        f"{st} id={mat_id}",
+    )
+    st, imm = call("PATCH", f"{api}/materials/{mat_id}", {"kind": "link"}, dev)
+    check(
+        "PATCH kind → 422 MATERIAL_KIND_IMMUTABLE（D-22）",
+        st == 422 and (imm.get("error") or {}).get("code") == "MATERIAL_KIND_IMMUTABLE",
+        f"{st}",
+    )
+    st, mt = call("PATCH", f"{api}/materials/{mat_id}", {"status": "active"}, dev)
+    check("PATCH status=active 生效", st == 200 and (mt.get("data") or {}).get("status") == "active", f"{st}")
+
+    ev_title = f"冒烟日程-{uuid.uuid4().hex[:6]}"
+    st, ev = info_post(
+        "/events",
+        {"title": ev_title, "start_at": f"{today}T10:00:00", "end_at": f"{today}T11:00:00"},
+    )
+    ev_id = (ev.get("data") or {}).get("id")
+    check("POST /events 201", st == 201 and bool(ev_id), f"{st} id={ev_id}")
+    st, evp = q("/events", date=today)
+    ev_rows = evp.get("data") or []
+    check(
+        "GET /events?date=today 含新事件（本地日 → UTC 半开区间）",
+        st == 200 and any(r.get("id") == ev_id for r in ev_rows),
+        f"{st} n={len(ev_rows)}",
+    )
+
+    # 增量对账（M2 锚点 6/7 的动态面）：造完数据后卡片与小节 10 的基线差必须恰好成立。
+    # 静态 0==0 没有信息量，相对 +1 才能同时证伪「卡与小节各算一套」。
+    st, ov3 = call("GET", f"{api}/overview")
+    c3 = (ov3.get("data") or {}).get("cards") or {}
+    inbox3 = (c3.get("inbox") or {}).get("data") or {}
+    _, pend3 = q("/captures", status="pending", size=1)
+    pending_after = (pend3.get("meta") or {}).get("total")
+    check(
+        "锚点 6c 增量：inbox.count == pending total，且较基线 +1（cap_c 留 pending）",
+        inbox3.get("count") == pending_after and pending_after == (pending_before or 0) + 1,
+        f"before={pending_before} after={pending_after} card={inbox3.get('count')}",
+    )
+    sched3 = (c3.get("schedule") or {}).get("data") or {}
+    _, ev3 = q("/events", date=today, limit=1)
+    schedule_after = (ev3.get("meta") or {}).get("total")
+    check(
+        "锚点 7b 增量：schedule.count == 今日 events total，且较基线 +1",
+        sched3.get("count") == schedule_after and schedule_after == (schedule_before or 0) + 1,
+        f"before={schedule_before} after={schedule_after} card={sched3.get('count')}",
+    )
+
+    print("\n== 12. 计时/子任务切 /tasks（B5，§四.11 / D-9 / TD-30 / TD-32） ==")
     # 与单测的分工：这里打的是运行中的服务进程 + 用户真库（B1/B2 同款理由）。
     # 临时行标题落在 cleanup 的 LIKE '冒烟任务 %' 里；TimeEntry/子任务随 task id 清。
     t0, t10 = "2026-12-04T10:00:00", "2026-12-04T10:10:00"
@@ -761,7 +908,7 @@ def main() -> int:
         )
         call("DELETE", f"{api}/tasks/{tm2_id}", None, dev)
 
-    print("\n== 12. 冲突详情 + 销账环（B6 / TD-15）==")
+    print("\n== 13. 冲突详情 + 销账环（B6 / TD-15）==")
     st, conf_b6 = call("GET", f"{api}/sync/conflicts")
     open_items_b6 = (conf_b6.get("data") or {}).get("items") or []
     # 选本次运行创建的冲突（§4/§8 的 op_update 或 §4 的 PATCH 409）
@@ -807,7 +954,156 @@ def main() -> int:
         call("GET", f"{api}/sync/conflicts/9999999")[0] == 404,
     )
 
-    print("\n== 13. 旧接口回归 ==")
+    print("\n== 14. 文件域（M2-C：根副本 / 索引 diff / 审计） ==")
+    # 索引提交要求根目录真实存在（os.path.isdir）；用系统 temp 建真实目录，
+    # cleanup 里 rmtree（SMOKE_DIRS）。
+    smoke_root_dir = tempfile.mkdtemp(prefix="workai-smoke-files-")
+    SMOKE_DIRS.append(smoke_root_dir)
+    root_label = "冒烟目录 " + Path(smoke_root_dir).name
+    st, root_body = call("POST", f"{api}/files/roots", {"path": smoke_root_dir, "label": root_label}, dev)
+    root_data = root_body.get("data") or {}
+    file_root_id = root_data.get("id")
+    check(
+        "POST /files/roots 201 + 副本结构（stale=false）",
+        st == 201 and bool(file_root_id) and root_data.get("stale") is False,
+        f"{st} id={file_root_id}",
+    )
+    st, again = call("POST", f"{api}/files/roots", {"path": smoke_root_dir, "label": root_label}, dev)
+    check(
+        "重复登记幂等（同路径返回同 id）",
+        st == 201 and (again.get("data") or {}).get("id") == file_root_id,
+        f"{st}",
+    )
+    st, roots_page = call("GET", f"{api}/files/roots")
+    hit = next((r for r in (roots_page.get("data") or []) if r.get("id") == file_root_id), None)
+    check(
+        "GET /files/roots 含该根且 node_count=0",
+        st == 200 and hit is not None and hit.get("node_count") == 0,
+        f"{st}",
+    )
+
+    # 一轮扫描 = 一个 scan_started_at 下多个批；final 批做全量 diff（indexed_at < 本轮开始）
+    scan_ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    entries_a = [
+        {"rel_path": "a.txt", "name": "a.txt", "is_dir": False, "size": 12, "mtime": scan_ts},
+        {"rel_path": "sub", "name": "sub", "is_dir": True},
+    ]
+    st, idx1 = call(
+        "POST",
+        f"{api}/files/index",
+        {"root_id": file_root_id, "scan_started_at": scan_ts, "final": False, "entries": entries_a},
+        dev,
+    )
+    d1 = idx1.get("data") or {}
+    check(
+        "index 首批 upsert=2 / total=2 / final=false",
+        st == 200 and d1.get("upserted") == 2 and d1.get("total") == 2 and d1.get("final") is False,
+        f"{st} {d1}",
+    )
+    entries_b = entries_a + [
+        {"rel_path": "sub/b.txt", "name": "b.txt", "is_dir": False, "size": 3, "mtime": scan_ts}
+    ]
+    st, idx2 = call(
+        "POST",
+        f"{api}/files/index",
+        {"root_id": file_root_id, "scan_started_at": scan_ts, "final": True, "entries": entries_b},
+        dev,
+    )
+    d2 = idx2.get("data") or {}
+    check(
+        "final 批增量覆盖：deleted=0 / total=3",
+        st == 200 and d2.get("deleted") == 0 and d2.get("total") == 3 and d2.get("final") is True,
+        f"{st} {d2}",
+    )
+    # 新一轮扫描开始时刻必须严格大于上轮 indexed_at；+1s 消除同毫秒竞态
+    scan_ts2 = (datetime.now(timezone.utc) + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    st, idx3 = call(
+        "POST",
+        f"{api}/files/index",
+        {
+            "root_id": file_root_id,
+            "scan_started_at": scan_ts2,
+            "final": True,
+            "entries": entries_a[:1],
+        },
+        dev,
+    )
+    d3 = idx3.get("data") or {}
+    check(
+        "final 全量 diff：本轮未出现行被删（deleted=2 / total=1）",
+        st == 200 and d3.get("deleted") == 2 and d3.get("total") == 1,
+        f"{st} {d3}",
+    )
+    st, bad_entry = call(
+        "POST",
+        f"{api}/files/index",
+        {
+            "root_id": file_root_id,
+            "final": False,
+            "entries": [{"rel_path": "../escape.txt", "name": "escape.txt"}],
+        },
+        dev,
+    )
+    check(
+        "rel_path 含 .. → 422 FILE_INDEX_ENTRY_INVALID",
+        st == 422 and (bad_entry.get("error") or {}).get("code") == "FILE_INDEX_ENTRY_INVALID",
+        f"{st}",
+    )
+
+    st, _ = call(
+        "POST",
+        f"{api}/files/audit",
+        {"op": "open-path", "result": "ok", "root_label": root_label, "rel_path": "a.txt"},
+        dev,
+    )
+    check("POST /files/audit 200（best-effort 上报）", st == 200, f"{st}")
+    conn = sqlite3.connect(get_settings().sqlite_abspath)
+    try:
+        row = conn.execute(
+            "SELECT detail FROM audit_logs WHERE action = 'fs.open' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    finally:
+        conn.close()
+    detail = (row[0] if row else "") or ""
+    check(
+        "审计落库 fs.open 且 detail 不含绝对路径（§八）",
+        "a.txt" in detail and smoke_root_dir not in detail,
+        detail[:120],
+    )
+
+    st, _ = call("DELETE", f"{api}/files/roots/{file_root_id}", None, dev)
+    check("DELETE /files/roots 200", st == 200, f"{st}")
+    st, roots_page2 = call("GET", f"{api}/files/roots")
+    check(
+        "删除后列表不含该根",
+        all(r.get("id") != file_root_id for r in (roots_page2.get("data") or [])),
+        f"{st}",
+    )
+    conn = sqlite3.connect(get_settings().sqlite_abspath)
+    try:
+        left_nodes = conn.execute(
+            "SELECT COUNT(*) FROM file_nodes WHERE root_id = ?", (file_root_id,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    check("删根级联物理清理索引（file_nodes=0）", left_nodes == 0, f"left={left_nodes}")
+
+    # 读时 stale：目录被删后副本列表即时反映（不改库存档）
+    stale_dir = tempfile.mkdtemp(prefix="workai-smoke-stale-")
+    SMOKE_DIRS.append(stale_dir)
+    st, stale_body = call("POST", f"{api}/files/roots", {"path": stale_dir, "label": "冒烟失效根"}, dev)
+    stale_root_id = (stale_body.get("data") or {}).get("id")
+    shutil.rmtree(stale_dir, ignore_errors=True)
+    st, roots_page3 = call("GET", f"{api}/files/roots")
+    srow = next((r for r in (roots_page3.get("data") or []) if r.get("id") == stale_root_id), None)
+    check(
+        "目录被删后副本读时标记 stale",
+        st == 200 and srow is not None and srow.get("stale") is True,
+        f"{st}",
+    )
+    call("DELETE", f"{api}/files/roots/{stale_root_id}", None, dev)
+
+    print("\n== 15. 旧接口回归 ==")
     st, legacy = call("GET", f"{api}/logs?limit=5")
     legacy_ok = st == 200 and (isinstance(legacy, list) or "data" in legacy or "items" in legacy)
     check("GET /logs 仍可用（旧表未受影响）", legacy_ok, f"{st} {str(legacy)[:80]}")
@@ -815,7 +1111,7 @@ def main() -> int:
     check("OpenAPI 可生成", call("GET", f"{args.base}/openapi.json")[0] == 200)
 
     if not args.keep:
-        print("\n== 14. 清理冒烟数据 ==")
+        print("\n== 16. 清理冒烟数据 ==")
         cleanup()
         # 已经清过了，摘掉 atexit 钩子，避免退出时再扫一遍（幂等但多一次写库）
         atexit.unregister(cleanup)
@@ -869,28 +1165,63 @@ def cleanup() -> None:
         conn.execute(f"DELETE FROM tasks WHERE id IN ({ph})", ids)
         conn.execute("DELETE FROM projects WHERE name = '冒烟项目'")
         conn.execute("DELETE FROM tags WHERE name IN ('smoke', 'm0', 'bridge')")
+        # 信息域三实体（M2 冒烟）：行标题/内容统一「冒烟」前缀。change_log 同样按
+        # 时间下界清——entity_id 只是数字串，id 被重用时会误删别人的变更史。
+        for etype, table, col in (
+            ("capture", "captures", "content"),
+            ("material", "materials", "title"),
+            ("event", "events", "title"),
+        ):
+            eids = [str(r[0]) for r in conn.execute(f"SELECT id FROM {table} WHERE {col} LIKE '冒烟%'")]
+            if not eids:
+                continue
+            eph = ",".join("?" * len(eids))
+            conn.execute(
+                f"DELETE FROM change_log WHERE entity_type = ? AND entity_id IN ({eph}) AND ts >= ?",
+                [etype, *eids, RUN_STARTED_AT],
+            )
+            conn.execute(f"DELETE FROM {table} WHERE id IN ({eph})", eids)
         # 旧表侧也得清：留着桥接会把它再搬回 tasks，等于给真库留测试垃圾
         log_ids = [r[0] for r in conn.execute("SELECT id FROM log_entries WHERE title LIKE '冒烟桥接-%'")]
         if log_ids:
             lph = ",".join("?" * len(log_ids))
             conn.execute(f"DELETE FROM subtasks WHERE log_id IN ({lph})", log_ids)
             conn.execute(f"DELETE FROM log_entries WHERE id IN ({lph})", log_ids)
+        # 文件域（M2-C）：根副本 + 派生索引 + fs.open 审计。file_nodes 先删（外键指向根）。
+        file_root_ids = [r[0] for r in conn.execute("SELECT id FROM file_roots WHERE label LIKE '冒烟%'")]
+        if file_root_ids:
+            fph = ",".join("?" * len(file_root_ids))
+            conn.execute(f"DELETE FROM file_nodes WHERE root_id IN ({fph})", file_root_ids)
+            conn.execute(f"DELETE FROM file_roots WHERE id IN ({fph})", file_root_ids)
+        # 审计只清本次冒烟写的 fs.open（detail 带「冒烟」根名），不碰真实操作记录
+        conn.execute(
+            "DELETE FROM audit_logs WHERE action = 'fs.open' AND created_at >= ? AND detail LIKE '%冒烟%'",
+            (RUN_STARTED_AT,),
+        )
         conn.commit()
         left = conn.execute(
             "SELECT COUNT(*) FROM tasks WHERE title LIKE '冒烟任务 %' OR title LIKE '冒烟桥接-%'"
         ).fetchone()[0]
+        info_left = sum(
+            conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {col} LIKE '冒烟%'").fetchone()[0]
+            for _, table, col in (("c", "captures", "content"), ("m", "materials", "title"), ("e", "events", "title"))
+        )
         logs_left = conn.execute(
             "SELECT COUNT(*) FROM change_log WHERE patch LIKE '%冒烟任务%' OR patch LIKE '%冒烟桥接%'"
         ).fetchone()[0]
         legacy_left = conn.execute(
             "SELECT COUNT(*) FROM log_entries WHERE title LIKE '冒烟桥接-%'"
         ).fetchone()[0]
+        files_left = conn.execute("SELECT COUNT(*) FROM file_roots WHERE label LIKE '冒烟%'").fetchone()[0]
         print(
             f"  已清理（冒烟 tasks {len(ids)} / 旧记录 {len(log_ids)}），"
-            f"残留 tasks={left} change_log={logs_left} log_entries={legacy_left}"
+            f"残留 tasks={left} info={info_left} files={files_left} "
+            f"change_log={logs_left} log_entries={legacy_left}"
         )
     finally:
         conn.close()
+        for smoke_dir in SMOKE_DIRS:
+            shutil.rmtree(smoke_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

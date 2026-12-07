@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.engine import new_session
 from app.modules.info.repo import CaptureRepository, EventRepository, MaterialRepository
+from app.modules.info.file_repo import FileNodeRepository, FileRootRepository
 from app.modules.work.task_repo import TaskRepository
 from app.repositories.project_repo import ProjectRepository
 from app.shared.sync.changelog_repo import ChangeLogRepository
@@ -29,6 +30,9 @@ class UnitOfWork:
         self.captures = CaptureRepository(self.session)
         self.materials = MaterialRepository(self.session)
         self.events = EventRepository(self.session)
+        # 文件域（M2-C）：根副本 + 派生索引（不进 change_log，D-20）
+        self.file_roots = FileRootRepository(self.session)
+        self.file_nodes = FileNodeRepository(self.session)
         self.changes = ChangeLogRepository(self.session)
         self.conflicts = ConflictRepository(self.session)
 

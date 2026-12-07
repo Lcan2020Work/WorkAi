@@ -61,10 +61,12 @@ M0 阶段 `get_current_user_id()` 已存在于 `app/core/deps.py`，签名不变
 
 ## 五、本地工作区桥的安全设计（需求 2 + 需求 14 的交叉点）
 
+> **M2 详细设计（2026-12-07）**：[LOCAL-BRIDGE.md](LOCAL-BRIDGE.md)——IPC 通道表、PathGuard 逐条规则（含单测口径）、白名单事务性登记、扫描排除名单、审计字段。它与本节冲突时以 LOCAL-BRIDGE 为准并回写本节。
+
 | 控制 | 做法 |
 | --- | --- |
-| 特权唯一入口 | 只有 Electron 主进程能碰文件系统；Web/APP 通过 IPC 桥调 `openPath` / `showItemInFolder` |
-| 白名单 | 根目录必须由用户显式登记（`file_roots`），未登记路径一律拒绝 |
+| 特权唯一入口 | 只有 Electron 主进程能碰文件系统；Web/APP 通过 IPC 桥调 `openPath` / `showItemInFolder`（D-13：后端只存白名单副本与索引，不直接扫盘） |
+| 白名单 | 根目录必须由用户显式登记（`file_roots`），未登记路径一律拒绝。**登记只能经系统目录对话框**，渲染进程不能提交任意路径字符串作为根（D-14）；执行层以主进程持久副本为真源，表用于跨端展示（D-15） |
 | 路径守卫 `PathGuard` | 拒绝 `..` 穿越、符号链接逃逸（`realpath` 后必须仍在白名单内）、UNC 路径（`\\server\share`）、设备路径（`\\.\`）、非盘符协议 |
 | 数据最小化 | 库里只存**路径引用**（`projects.root_path`、`file_refs`），不复制文件内容 |
 | 索引范围 | 默认只索引文件名；内容索引是显式开关，可一键清除 |

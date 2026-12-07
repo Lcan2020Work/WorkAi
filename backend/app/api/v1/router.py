@@ -8,6 +8,7 @@ from app.api.v1.routers import (
     auth,
     captures,
     events,
+    files,
     logs,
     materials,
     overview,
@@ -39,6 +40,7 @@ protected.include_router(projects.router)  # M2-A 起可写（写接口见 proje
 protected.include_router(captures.router)  # M2-A 信息域：灵感/收件箱
 protected.include_router(materials.router)  # M2-A 信息域：资料库
 protected.include_router(events.router)  # M2-A 信息域：日程
+protected.include_router(files.router)  # M2-C 文件桥后端副本（登记同步/索引/审计）
 protected.include_router(overview.router)  # M1 首屏唯一数据源
 protected.include_router(stats.router)
 protected.include_router(ai.router)

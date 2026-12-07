@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- |
 | **M0** | 1 周 | 地基（冻结新功能） | 1、13、15、17 | ✅ **2026-12-01 收工**（M0-A / M0-B / M0-C 均已交付；六条红线全绿，见 §二） |
 | **M1** | 1.5 周 | 工作中心闭环 + 总览 v2 | 3、4、10、11 | ✅ **2026-12-05 收工**（v0.7.0：`/overview` 九卡 + B1～B8 全部落地，`--release` 10/10 退出码 0，见 [iterations/M1.md](../iterations/M1.md)） |
-| **M2** | 2 周 | 信息管理 + Local Bridge | 2、5 | ⏳ |
+| **M2** | 2 周 | 信息管理 + Local Bridge | 2、5 | 🟡 **进行中（2026-12-07 开工）**：开工文档 [LOCAL-BRIDGE.md](../10-ARCHITECTURE/LOCAL-BRIDGE.md) + [信息管理.md](../30-PRODUCT/信息管理.md) 已建立，M2-A 数据层已交付（269 例闸门全绿），批次拆解见 §四 |
 | **M3** | 2 周 | 复盘成长 + 知识库 + 运营度量 | 6、10（经营数据） | ⏳ |
 | **M4** | 2 周 | AI v2 + 多用户 RBAC（→ v1.0.0） | 7、9 | 🟡 **M4a 后端闭环已交付（2026-12-03，闸门 199 例全绿）**；M4b 待开工 |
 | **M5** | 1 周 | 线上环境 | 12、13 | ⏳ |
@@ -62,12 +62,21 @@
 - **收工文档**：`iterations/M1.md`（含 REQUIREMENTS `resources`→`captures`、今日重点任务补 P1 两处回写）、API 契约变更、验收清单
 - **验收**：一天的工作可以完全在工作台内完成与回顾（**含成果打标入口可用**）；首屏数字与明细页一致（三锚点 + 成果锚点）；type-check/lint/build/冒烟全绿。
 
-## 四、M2 · 信息管理 + 本地工作区桥（兑现「不去翻盘」）
+## 四、M2 · 信息管理 + 本地工作区桥（兑现「不去翻盘」，🟡 2026-12-07 已开工）
 
 - **技术任务**：`captures` 灵感池（语音/剪贴板/全局快捷键）、`materials` 资料库（全文抽取/预览/关联）、**Electron IPC 文件桥 + `file_roots` 白名单 + PathGuard**、目录树浏览与「打开目录/定位/Pin/最近」、FTS5 全局搜索（含增量索引）、`notifications` 接提醒中心（修 TD-07）。**自 M1 移入**：`events` 表 + 日程视图、`projects` **写**接口（先扩 sync 协议认 `entity:'project'`）、OpenAPI→TS 生成（取代 M1 手写契约层）、`quote` 卡「可手动换一条」（TD-31，`items[]` 全量或按需取）。
-- **开工文档**：`docs/10-ARCHITECTURE/LOCAL-BRIDGE.md`、`SECURITY.md` 增补
+- **开工文档**：✅ [docs/10-ARCHITECTURE/LOCAL-BRIDGE.md](../10-ARCHITECTURE/LOCAL-BRIDGE.md)（2026-12-07 建立：IPC 八通道、PathGuard 八条规则、D-13～D-17，含「特权真源在主进程」的口径裁决）、✅ [docs/30-PRODUCT/信息管理.md](../30-PRODUCT/信息管理.md)（2026-12-07 建立：三表契约 + 首屏三卡接真 + sync 扩展 + FTS5 设计 + D-18～D-22）、✅ [SECURITY.md §五](../10-ARCHITECTURE/SECURITY.md) 已增补并反向链接。
+- **批次拆解（2026-12-07 开工定案，A→B→C→D 依赖顺序）**：
+
+  | 批次 | 内容 | 依赖 | 状态 |
+  | --- | --- | --- | --- |
+  | **M2-A 信息域数据层（后端）** | 0007 迁移五表（`captures`/`materials`/`events`/`file_roots`/`file_nodes`）+ 三域仓储/服务/路由（captures 转任务/转资料、materials 收件箱两态、events 日视图谓词）+ **sync 协议扩四 entity**（capture/material/event/project 各 create/update/delete，`_HANDLERS` 分发）+ `projects` 写接口 + 口径测试（三卡锚点、状态机、软删不进 change_log 的派生数据边界） | — | ✅ 完成（12-07：0007 迁移五表 + FTS5 `search_index`（has_table 守卫，升降链可重复，`test_migrations.py` 补 3 例 0007 专属锚点）；三域 repo/service/router + UoW 接入；`_apply_one` 改 entity→handler 分发（未知实体/op 仍逐条 failed）；overview 三卡翻 `available:true`；新增 `test_info_domain.py`(14) + `test_sync_info.py`(9)，全套 **269 passed / 6 skipped**，`quality_gate --quick` 全绿。坑：Patch schema 未声明 `kind` 会被 pydantic 静默吞掉 → 显式声明交服务层报码；repo `creatable` 白名单漏 `client_uuid` → 离线回映射断开；`info/__init__` re-export 造成 uow↔service 循环导入 → 改为纯 docstring） |
+  | **M2-B 信息管理前端** | `/inbox` `/materials` `/schedule` 三真页 + 首屏三卡接真（`inbox`/`schedule`/`capture` 翻 `available:true`）+ 快速收集入口（页面内 `Ctrl+Shift+Space`）+ `entityCache` 扩三类（照 B6 双键）+ 冒烟锚点 6/7 新增 | A | ✅ 完成（12-07：三真页 `InboxView`/`MaterialsView`/`ScheduleView`（nav `ready:true` + router 接真，懒加载分包 7.2/8.4/10.8 kB）+ 首屏三卡接真（inbox 计数+最早待处理、schedule 计数+下一项时刻、capture 快捷键 keycap 格）+ `QuickCapture` 全局组件（挂 `DefaultLayout`，任意页 `Ctrl+Shift+Space`，Enter 入库，链接自动识别，离线入队）+ idb **v4** 新 `info` store（keyPath `key` + `by_id` 索引）+ 新建 `stores/infoCache.ts` 双键缓存（srv/loc、负 id 占位、`migrateKey`、墓碑、captures/materials/events 三查询；`entityCache` 仅按 entity_type 转发变更流，task 职责不混入）+ `offline.ts` 扩三实体（`parseInfoPath`：discard 协议化为 `update{status}`；`file-to-*` **故意不匹配** → 落 legacy 原样重放 D-19）+ 三页行内「待同步」徽章；闸门：后端零改动 pytest **269/6** / vue-tsc **0 错** / eslint 0 错（22 warning 均历史文件）/ build **18.77s OK**；冒烟 **107/107**（§十替换过期占位断言为锚点 6/7 + 增量对账，新增 §11 信息域三实体 13 项，残留 tasks/info/change_log 全 0）。坑：① M2-A 遗留的「三卡 `available:false` 占位」冒烟断言在翻真后**必红**——断言得跟里程碑同步翻面，否则「卡坏了」和「断言过期」搅成同一盏红灯；② 用户真库停 `0005`，冒烟 POST /tasks 直接 500（`users.must_change_password` 缺列）→ 备份 `data/backups/pre-m2b-20261207` 后 `alembic upgrade head`（真库迁移是冒烟前置）；③ 视图顶部残留 `useOfflineStore` 引用触发 TS6133，删 import。未提交） |
+  | **M2-C 本地工作区桥** | `desktop/main.cjs` + `preload.cjs` 八通道（`bridge:ping` / `roots:*` / `fs:list/open-path/show-item/scan`）+ PathGuard 单测（`node:test`，穿越/符号链接/UNC 各一条）+ `/files` 页（根登记/懒加载树/扫描进度）+ 项目卡「打开目录」解禁 + Electron 全局快捷键 + `fs.open` 审计上报 + Web 形态置灰验证 | A（file_roots/file_nodes 表） | ✅ 完成（12-07：**后端** `modules/info/file_repo.py`+`file_service.py`+`routers/files.py` 五路由（roots 幂等登记/软删复活、index 批量 upsert+final 全量 diff、audit 独立事务不挂 UoW），权限沿用 `material:*`，`test_files_bridge.py` 7 例；**桌面桥** `desktop/lib/pathguard.cjs`（八规则纯函数）+ `lib/bridge.cjs`（八通道逐条声明 + sender 前缀校验 + userData `file-roots.json` + 逐目录 `setImmediate` 让出的 async 扫描 + 分页缓存），`preload.cjs` 暴露 `window.workai`，`main.cjs` 注册 `CommandOrControl+Shift+Space`（唤起主窗 + `capture:focus`），`node:test` 6/6（穿越/junction/UNC/相对路径/根内放行/ROOT_STALE）；**前端** `types/bridge.d.ts`+`types/files.ts`+`api/files.ts`（全 `__noQueue`）+`useDesktopBridge.ts`（拒绝码文案 + best-effort audit）+ `FilesView.vue`（根列表两段写回滚/懒加载树/扫描分页循环+进度+取消/截断不 diff）+ nav·router 翻真 + `ProjectsView` 打开目录 `available && root_path` 双条件解禁 + `QuickCapture` 桌面端改订阅 `onCaptureHotkey`；闸门 pytest **276/6** 全绿、vue-tsc **0 错**、eslint **0 error**（22 历史 warning）、build **26.99s**；冒烟 **120/120**（新增 §14 文件域 13 项：登记幂等/stale 读时判定/两批+final diff 删除/`..` 422/审计不含绝对路径/删根级联清理，残留 files=0）。坑：① `file_nodes` 是派生数据不继承 Baseline（无版本/软删），删除走物理 purge，禁止混入用户实体的软删路径；② 全量 diff 用 `indexed_at < scan_started_at`，冒烟同毫秒时需 `+1s` 避免假红；③ ruff format 会重排历史段，只修新增段不整文件重排。未提交） |
+  | **M2-D 搜索与收尾** | FTS5 `search_index`（服务层钩子 + reindex 兜底）+ `/search` 页 + 命令面板接入 + `notifications` 提醒中心（TD-07：规则 notify 落库 + 前端中心）+ OpenAPI→TS 生成（TD-06）+ TD-31「换一条」+ **TD-30 单一出口收敛**（路由以 `TaskOut` 为唯一出口，字段缺失变成建不起来）+ **TD-32 根治评估**（legacy `/logs` 只读后双写桥退役）+ 收工文档 `iterations/M2.md` + tag `v0.8.0` | A/B/C | ⏳ |
+
 - **收工文档**：`iterations/M2.md`、权限与路径守卫说明、索引范围与清除方式
-- **验收**：从「搜某项目某文件」到「打开目录」≤ 2 步；断网仍可搜可录；越界路径 100% 被拒且落审计。
+- **验收**：从「搜某项目某文件」到「打开目录」≤ 2 步；断网仍可搜可录；越界路径 100% 被拒且落审计。（逐条口径见 [信息管理.md §八](../30-PRODUCT/信息管理.md) 与 [LOCAL-BRIDGE.md §十](../10-ARCHITECTURE/LOCAL-BRIDGE.md)）
 
 ## 五、M3 · 复盘成长 + 知识库 + 运营度量
 
@@ -110,9 +119,9 @@
 | M0 重构期旧功能回归 | 高 | 旧表只复制不删 + 冒烟含旧接口回归 + M0 冻结新功能 | ✅ 已按此执行（51/51 含旧接口：M0-A 29 项 + M0-C push 12 项 + 双写桥 10 项） |
 | 同步协议改错导致丢数据 | 高 | 双写过渡一个迭代 + 迁移前先本地导出备份 + 冲突独立事务留存 | ✅ 前后端均已对齐协议（push 逐条事务 + 4xx 不再丢弃）；50 条实跑通过；**双写桥已于 2026-12-01 提前落地**（`services/log_bridge.py` + `scripts/bridge_logs.py`），M1 只需切读路径 |
 | 真实工作库已推到 GitHub | **高** | 移出 Git 跟踪（**用户拍板 1-A：不清历史**） | 🟡 `git rm --cached` + `.gitignore` 已完成（提交待确认）；**历史提交与远端仍含真实库**，`filter-repo` 清洗属破坏操作，**仍需单独授权** |
-| 本地文件索引拖慢 / 隐私顾虑 | 中 | 默认只索引文件名；范围必须显式授权；一键清除索引 | ⏳ M2 |
+| 本地文件索引拖慢 / 隐私顾虑 | 中 | 默认只索引文件名；范围必须显式授权；一键清除索引 | ✅ 已缓解（M2-C：只索引元数据不读内容（D-16）+ 排除名单/深度 8/上限 5 万 + 删根级联清索引） |
 | 排名/阅读量引发内部公平争议 | 中 | 算法公开、权重可配、可关闭；先讲「自我成长」叙事 | ⏳ M3 |
-| Electron 权限层被误用（打开任意路径） | 中 | PathGuard 单测覆盖穿越用例 + 仅 IPC 白名单 + 审计 | ⏳ M2 |
+| Electron 权限层被误用（打开任意路径） | 中 | PathGuard 单测覆盖穿越用例 + 仅 IPC 白名单 + 审计 | ✅ 已缓解（M2-C：八规则 + `node:test` 6/6（穿越/junction/UNC）+ sender 校验 + `fs.open` 审计；真实对话框登记 D-14） |
 | 12 周排期被日常工作打断 | 高 | 每里程碑独立可交付，任一节点可暂停 | 持续 |
 | 多用户上线 owner 回填遗漏 | 中 | M0 就把 `owner_id` 打进所有表并默认当前用户 | ✅ 已落地 |
 | 公司内网部署后的数据合规 | 中 | 进内网阶段前做一次安全评审（访客数据、密钥、备份去向） | ⏳ M5/M6 |

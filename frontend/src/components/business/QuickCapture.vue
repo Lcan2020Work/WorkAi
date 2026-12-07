@@ -11,12 +11,18 @@ import { modalEnter, modalLeave } from '@/utils/motion'
 /**
  * 页面内快速收集（M2-B，`Ctrl+Shift+Space`，工作中心 §二.1 capture 卡的 UI 落点）。
  *
- * - 窗口 keydown 监听（任意页面可用）；`useCockpitKeys` 只响应无修饰单键，组合键照常放行。
+ * - **Web 形态：窗口 keydown**（任意页面可用）；**桌面端：主进程 globalShortcut**（M2-C）——
+ *   OS 级全局键会把按键拦在应用外，页面收不到 keydown，所以改为订阅 `onCaptureHotkey`
+ *   事件；两处都只管开关弹窗，录入链路完全相同。
+ * - Escape 两端共用（仍走页面 keydown）；`useCockpitKeys` 只响应无修饰单键，组合键照常放行。
  * - 离线同样可用：`createCapture` 被拦截器统一入队（D-19 只禁跨表动作，录入不禁）。
  * - 录入后只刷新 `/overview`（inbox 计数卡），列表页自己会在进入时拉取。
  */
 const toast = useToastStore()
 const ov = useOverviewStore()
+
+/** 桌面端能力判定在 setup 时求值：preload 在页面脚本前注入，此刻已就位。 */
+const desktopHotkey = typeof window.workai?.onCaptureHotkey === 'function'
 
 const open = ref(false)
 const draft = ref('')
@@ -33,20 +39,36 @@ function close() {
   draft.value = ''
 }
 
+function toggle() {
+  if (open.value) close()
+  else show()
+}
+
 function onWindowKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && open.value) {
     close()
     return
   }
-  if (e.ctrlKey && e.shiftKey && e.code === 'Space') {
+  // 桌面端组合键已被 globalShortcut 拦截（走 onCaptureHotkey），页面内不再重复监听
+  if (!desktopHotkey && e.ctrlKey && e.shiftKey && e.code === 'Space') {
     e.preventDefault()
-    if (open.value) close()
-    else show()
+    toggle()
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onWindowKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown))
+let unsubscribeHotkey: (() => void) | null = null
+
+onMounted(() => {
+  if (desktopHotkey) unsubscribeHotkey = window.workai?.onCaptureHotkey(toggle) ?? null
+  window.addEventListener('keydown', onWindowKeydown)
+})
+onBeforeUnmount(() => {
+  if (unsubscribeHotkey) {
+    unsubscribeHotkey()
+    unsubscribeHotkey = null
+  }
+  window.removeEventListener('keydown', onWindowKeydown)
+})
 
 async function submit() {
   const content = draft.value.trim()
