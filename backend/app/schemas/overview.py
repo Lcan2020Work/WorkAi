@@ -141,6 +141,9 @@ class QuoteCard(BaseModel):
     # `(index+1) % len` 轮换且不写库——没有 len 就无法轮换。count 是这条契约的必要
     # 组成，已回写修订到 工作中心.md §四.7。
     count: int
+    # TD-31 收口（M2-D）：只给 count 算得出序号、取不到下一条文本；把全量数组一起
+    # 下发（63 条约几 KB），前端本地轮换离线也可用，不新增按需接口。
+    items: List[str] = Field(default_factory=list)
 
 
 # ── §四.9 收件箱 / §四.10 今日日程 / §四.11 快速收集（信息管理三卡）────

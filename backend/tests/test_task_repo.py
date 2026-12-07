@@ -208,3 +208,41 @@ def test_api_rejects_malformed_date(client, db, owner_id):
     """非法日期由 FastAPI 挡成 422，不该落到仓储去抛 ValueError 变 500。"""
     resp = client.get(TASKS, params={"work_date_from": "not-a-date"})
     assert resp.status_code == 422, resp.status_code
+
+
+# ══ TD-30：TaskOut 是任务出口的唯一定义（字段集不允许各写一份）══════════
+def test_serialize_keys_match_taskout_exactly(client, db, owner_id):
+    """TD-30 收口：`serialize()` 改走 `TaskOut.model_validate(...).model_dump()`。
+
+    之前手写 dict 与 response_model 各维护一份字段清单：`outcome_flags` 写了但
+    schema 没有 → 被静默过滤；`started_at` 反之 → 前端只能关计时入口。
+    这条钉的是**键集恒等**：响应字段 == `TaskOut.model_fields`，多一个少一个都红。
+    """
+    from app.modules.work.schemas import TaskOut
+
+    created = client.post(
+        TASKS, json={"title": "键集靶子", "priority": "normal", "work_date": "2026-12-07"}
+    )
+    assert created.status_code == 201, created.text[:300]
+    task_id = created.json()["data"]["id"]
+
+    single = client.get(f"{TASKS}/{task_id}").json()["data"]
+    listed = client.get(TASKS, params={"keyword": "键集靶子"}).json()["data"][0]
+    expected = set(TaskOut.model_fields)
+    assert set(single) == expected, f"单条出口漏字段：{expected - set(single)}"
+    assert set(listed) == expected, f"列表出口漏字段：{expected - set(listed)}"
+
+
+def test_serialize_emits_json_mode_dates(client, db, owner_id):
+    """单一出口后日期由 `mode="json"` 序列化：work_date 是 `YYYY-MM-DD` 字符串。
+
+    服务层 serialize 若把 date 对象直接透给响应，FastAPI 会兜底但 `/sync/push`
+    等非 Pydantic 路径就拿不到一致形态——这里锁 HTTP 面的实际字符串。
+    """
+    created = client.post(
+        TASKS, json={"title": "日期靶子", "priority": "normal", "work_date": "2026-12-07"}
+    )
+    assert created.status_code == 201, created.text[:300]
+    data = created.json()["data"]
+    assert data["work_date"] == "2026-12-07"
+    assert data["tags"] == [], "None 必须在出口被兜成 []，否则前端 map 崩"

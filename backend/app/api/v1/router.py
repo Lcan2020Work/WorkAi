@@ -11,8 +11,10 @@ from app.api.v1.routers import (
     files,
     logs,
     materials,
+    notifications,
     overview,
     projects,
+    search,
     setup,
     stats,
     sync,
@@ -41,6 +43,8 @@ protected.include_router(captures.router)  # M2-A 信息域：灵感/收件箱
 protected.include_router(materials.router)  # M2-A 信息域：资料库
 protected.include_router(events.router)  # M2-A 信息域：日程
 protected.include_router(files.router)  # M2-C 文件桥后端副本（登记同步/索引/审计）
+protected.include_router(search.router)  # M2-D 全局搜索（FTS5 检索 + reindex）
+protected.include_router(notifications.router)  # M2-D 提醒中心（TD-07）
 protected.include_router(overview.router)  # M1 首屏唯一数据源
 protected.include_router(stats.router)
 protected.include_router(ai.router)

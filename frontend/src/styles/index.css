@@ -1055,6 +1055,15 @@ select.field-input {
   color: var(--text-muted);
 }
 
+/* 搜索结果分组标题（M2-D）：命令与命中之间的分隔，不可点击 */
+.palette-section {
+  padding: 10px 12px 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
 .palette-empty {
   padding: 22px;
   color: var(--text-muted);

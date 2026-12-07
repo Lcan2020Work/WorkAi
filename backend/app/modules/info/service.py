@@ -32,6 +32,7 @@ from app.db.models import (
 )
 from app.db.uow import UnitOfWork
 from app.modules.work import service as task_service
+from app.services import search_service
 
 logger = logging.getLogger("workai.info")
 
@@ -197,6 +198,7 @@ def _create(
         device_id=device_id,
         client_op_id=client_op_id,
     )
+    search_service.index_row(uow, entity, row)
     return _SERIALIZERS[entity](row)
 
 
@@ -252,6 +254,7 @@ def _update(
             device_id=device_id,
             client_op_id=client_op_id,
         )
+    search_service.index_row(uow, entity, row)
     return _SERIALIZERS[entity](row)
 
 
@@ -287,6 +290,7 @@ def _delete(
         device_id=device_id,
         client_op_id=client_op_id,
     )
+    search_service.drop_row(uow, entity, row.id)
 
 
 def _read_one(uow: UnitOfWork, entity: str, repo: Any, scope: Optional[Sequence[int]], row_id: int) -> dict:

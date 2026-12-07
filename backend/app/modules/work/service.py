@@ -24,6 +24,8 @@ from app.db.models import (
 )
 from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
+from app.modules.work.schemas import TaskOut
+from app.services import search_service
 
 logger = logging.getLogger("workai.task")
 
@@ -40,16 +42,21 @@ def _coerce(patch: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def serialize(task: Task) -> dict:
-    """实体 → 响应 dict（含 tags / subtasks / 项目名）。"""
-    return {
+    """实体 → 响应 dict（含 tags / subtasks / 项目名）。
+
+    TD-30 单一出口（M2-D）：输出统一过 `TaskOut` 校验——字段清单只此一份，
+    少字段会在这里直接报错（“建不起来”），而不是被 response_model 静默过滤。
+    `mode="json"` 把 date/datetime 转 ISO 串，与旧实现逐字节等价。
+    """
+    raw = {
         "id": task.id,
         "owner_id": task.owner_id,
         "title": task.title,
         "detail": task.detail,
         "status": task.status,
         "priority": task.priority,
-        "work_date": task.work_date.isoformat() if task.work_date else None,
-        "due_date": task.due_date.isoformat() if task.due_date else None,
+        "work_date": task.work_date,
+        "due_date": task.due_date,
         "project_id": task.project_id,
         "project": task.project.name if task.project else None,
         "link": task.link,
@@ -60,17 +67,18 @@ def serialize(task: Task) -> dict:
         "is_key": task.is_key,
         "sort_order": task.sort_order,
         "outcome_flags": task.outcome_flags,
-        "tags": task.tags,
+        "tags": task.tags or [],
         "subtasks": [
             {"id": s.id, "title": s.title, "done": s.done, "sort_order": s.sort_order} for s in task.subtasks
         ],
-        "started_at": task.started_at.isoformat() if task.started_at else None,
-        "ended_at": task.ended_at.isoformat() if task.ended_at else None,
-        "completed_at": task.completed_at.isoformat() if task.completed_at else None,
-        "created_at": task.created_at.isoformat() if task.created_at else None,
-        "updated_at": task.updated_at.isoformat() if task.updated_at else None,
+        "started_at": task.started_at,
+        "ended_at": task.ended_at,
+        "completed_at": task.completed_at,
+        "created_at": task.created_at,
+        "updated_at": task.updated_at,
         "version": task.version,
     }
+    return TaskOut.model_validate(raw).model_dump(mode="json")
 
 
 def list_tasks(
@@ -142,6 +150,7 @@ def create_task(
         device_id=device_id,
         client_op_id=client_op_id,
     )
+    search_service.index_row(uow, "task", task)
     return serialize(task)
 
 
@@ -196,6 +205,7 @@ def update_task(
             device_id=device_id,
             client_op_id=client_op_id,
         )
+    search_service.index_row(uow, "task", task)
     return serialize(task)
 
 
@@ -282,6 +292,7 @@ def delete_task(
         device_id=device_id,
         client_op_id=client_op_id,
     )
+    search_service.drop_row(uow, "task", task.id)
 
 
 def restore_task(
@@ -310,6 +321,7 @@ def restore_task(
         device_id=device_id,
         client_op_id=client_op_id,
     )
+    search_service.index_row(uow, "task", task)
     return serialize(task)
 
 
