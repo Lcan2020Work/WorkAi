@@ -94,6 +94,9 @@ class Project(Base, Baseline):
     owner_name: Mapped[Optional[str]] = mapped_column(String(64))
     start_date: Mapped[Optional[date_type]] = mapped_column(Date)
     target_date: Mapped[Optional[date_type]] = mapped_column(Date)
+    # 离线创建时的前端本地 id → 服务端 id 映射（M2-A 项目写接口接入 sync 后必需，
+    # 与 Task.client_uuid 同口径；旧库由 0007 迁移补列）
+    client_uuid: Mapped[Optional[str]] = mapped_column(String(36), index=True)
 
     tasks: Mapped[List["Task"]] = relationship(back_populates="project")
 

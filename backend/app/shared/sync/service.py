@@ -2,10 +2,15 @@
 
 pull：增量变更流 + 冲突可见性。
 push：把客户端 outbox 的批量操作逐条应用（**逐条独立事务**，幂等可重发）。
+
+M2-A 起 `_apply_one` 按 `entity` 分发（task / capture / material / event / project）；
+未知实体仍明确回 `SYNC_ENTITY_UNSUPPORTED`，不假装成功。
+跨实体领域动作（capture 转任务/转资料）**不进协议**（D-19）——它们创建的是另一张表的行，
+离线模拟会与 outbox 合并语义冲突，前端离线置灰。
 """
 
 import logging
-from typing import List, Optional
+from typing import Callable, Dict, List, Optional
 
 from pydantic import ValidationError as PydanticValidationError
 
@@ -14,8 +19,19 @@ from app.core.errors import AppError, ConflictError, NotFoundError, ValidationEr
 from app.db.models import SyncConflict
 from app.db.models.base import now_utc
 from app.db.uow import UnitOfWork
+from app.modules.info import service as info_service
+from app.modules.info.schemas import (
+    CaptureCreate,
+    CapturePatch,
+    EventCreate,
+    EventPatch,
+    MaterialCreate,
+    MaterialPatch,
+)
+from app.modules.work import project_service
 from app.modules.work import service as task_service
 from app.modules.work.schemas import SubtaskCreate, SubtaskPatch, TaskCreate, TaskPatch, TimerMark
+from app.schemas.project import ProjectCreate, ProjectPatch
 from app.shared.sync.schemas import PushOp
 
 logger = logging.getLogger("workai.sync")
@@ -149,7 +165,8 @@ def push_ops(
 
 def _apply_one(op: PushOp, owner_id: Optional[int], device_id: Optional[str]) -> dict:
     base = {"client_op_id": op.client_op_id, "entity": op.entity, "op": op.op, "ref_uuid": op.ref_uuid}
-    if op.entity != "task":
+    handler = _HANDLERS.get(op.entity)
+    if handler is None:
         # 新实体接入前先明说，不假装成功
         return {
             **base,
@@ -160,14 +177,16 @@ def _apply_one(op: PushOp, owner_id: Optional[int], device_id: Optional[str]) ->
         with UnitOfWork() as uow:
             if uow.changes.exists_op(op.client_op_id):
                 return {**base, "status": "duplicate", **_locate(uow, op, owner_id)}
-            return {**base, "status": "applied", **_dispatch(uow, op, owner_id, device_id)}
+            return {**base, "status": "applied", **handler(uow, op, owner_id, device_id)}
     except ConflictError as exc:
         details = exc.details or {}
-        # 冲突记录已在独立事务落库（task_service._record_conflict），这里只回给客户端决策所需信息
+        # 冲突记录已在独立事务落库（各域 service._record_conflict），这里只回给客户端决策所需信息
         return {
             **base,
             "status": "conflict",
-            "entity_id": details.get("task_id") or op.entity_id,
+            "entity_id": (
+                details.get("entity_id") or details.get("task_id") or details.get("project_id") or op.entity_id
+            ),
             "server_version": details.get("server_version"),
             "error": {"code": exc.code, "message": exc.message},
         }
@@ -197,7 +216,8 @@ def _apply_one(op: PushOp, owner_id: Optional[int], device_id: Optional[str]) ->
         }
 
 
-def _dispatch(uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: Optional[str]) -> dict:
+def _dispatch_task(uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: Optional[str]) -> dict:
+    """任务域：CRUD + restore/focus + B5 计时与子任务五 op。"""
     payload = dict(op.payload or {})
 
     if op.op == "create":
@@ -314,6 +334,135 @@ def _dispatch(uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: O
     raise ValidationError(f"不支持的操作：{op.op}", code="SYNC_OP_UNSUPPORTED")
 
 
+def _dispatch_capture(
+    uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: Optional[str]
+) -> dict:
+    """收件箱：create / update / delete。转任务/转资料是跨表动作，不在协议内（D-19）。"""
+    payload = dict(op.payload or {})
+    if op.op == "create":
+        payload.setdefault("client_uuid", op.client_uuid or op.ref_uuid)
+        raw = CaptureCreate(**payload).model_dump(exclude_unset=True)
+        capture = info_service.create_capture(
+            uow, owner_id, raw, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": capture["id"], "version": capture["version"]}
+    if op.op == "update":
+        capture_id = _require_target(op)
+        patch = CapturePatch(**payload).model_dump(exclude_unset=True)
+        if op.base_version is not None:
+            patch["base_version"] = op.base_version
+        capture = info_service.update_capture(
+            uow, owner_id, capture_id, patch, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": capture["id"], "version": capture["version"]}
+    if op.op == "delete":
+        capture_id = _require_target(op)
+        info_service.delete_capture(
+            uow, owner_id, capture_id, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": capture_id}
+    raise ValidationError(f"不支持的操作：{op.op}", code="SYNC_OP_UNSUPPORTED")
+
+
+def _dispatch_material(
+    uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: Optional[str]
+) -> dict:
+    """资料库：create / update / delete。`kind` 创建后不可改（D-22，服务层拦）。"""
+    payload = dict(op.payload or {})
+    if op.op == "create":
+        payload.setdefault("client_uuid", op.client_uuid or op.ref_uuid)
+        raw = MaterialCreate(**payload).model_dump(exclude_unset=True)
+        material = info_service.create_material(
+            uow, owner_id, raw, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": material["id"], "version": material["version"]}
+    if op.op == "update":
+        material_id = _require_target(op)
+        patch = MaterialPatch(**payload).model_dump(exclude_unset=True)
+        if op.base_version is not None:
+            patch["base_version"] = op.base_version
+        material = info_service.update_material(
+            uow, owner_id, material_id, patch, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": material["id"], "version": material["version"]}
+    if op.op == "delete":
+        material_id = _require_target(op)
+        info_service.delete_material(
+            uow, owner_id, material_id, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": material_id}
+    raise ValidationError(f"不支持的操作：{op.op}", code="SYNC_OP_UNSUPPORTED")
+
+
+def _dispatch_event(
+    uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: Optional[str]
+) -> dict:
+    """日程：create / update / delete。时刻由服务层归一为 naive UTC（ADR-011）。"""
+    payload = dict(op.payload or {})
+    if op.op == "create":
+        payload.setdefault("client_uuid", op.client_uuid or op.ref_uuid)
+        raw = EventCreate(**payload).model_dump(exclude_unset=True)
+        event = info_service.create_event(
+            uow, owner_id, raw, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": event["id"], "version": event["version"]}
+    if op.op == "update":
+        event_id = _require_target(op)
+        patch = EventPatch(**payload).model_dump(exclude_unset=True)
+        if op.base_version is not None:
+            patch["base_version"] = op.base_version
+        event = info_service.update_event(
+            uow, owner_id, event_id, patch, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": event["id"], "version": event["version"]}
+    if op.op == "delete":
+        event_id = _require_target(op)
+        info_service.delete_event(
+            uow, owner_id, event_id, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": event_id}
+    raise ValidationError(f"不支持的操作：{op.op}", code="SYNC_OP_UNSUPPORTED")
+
+
+def _dispatch_project(
+    uow: UnitOfWork, op: PushOp, owner_id: Optional[int], device_id: Optional[str]
+) -> dict:
+    """项目：create / update / delete（M2-A 解锁写，重名 409 由服务层判）。"""
+    payload = dict(op.payload or {})
+    if op.op == "create":
+        payload.setdefault("client_uuid", op.client_uuid or op.ref_uuid)
+        raw = ProjectCreate(**payload).model_dump(exclude_unset=True)
+        project = project_service.create_project(
+            uow, owner_id, raw, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": project["id"], "version": project["version"]}
+    if op.op == "update":
+        project_id = _require_target(op)
+        patch = ProjectPatch(**payload).model_dump(exclude_unset=True)
+        if op.base_version is not None:
+            patch["base_version"] = op.base_version
+        project = project_service.update_project(
+            uow, owner_id, project_id, patch, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": project["id"], "version": project["version"]}
+    if op.op == "delete":
+        project_id = _require_target(op)
+        project_service.delete_project(
+            uow, owner_id, project_id, client_op_id=op.client_op_id, device_id=device_id
+        )
+        return {"entity_id": project_id}
+    raise ValidationError(f"不支持的操作：{op.op}", code="SYNC_OP_UNSUPPORTED")
+
+
+_HANDLERS: Dict[str, Callable[[UnitOfWork, PushOp, Optional[int], Optional[str]], dict]] = {
+    "task": _dispatch_task,
+    "capture": _dispatch_capture,
+    "material": _dispatch_material,
+    "event": _dispatch_event,
+    "project": _dispatch_project,
+}
+
+
 def _require_target(op: PushOp) -> int:
     if not op.entity_id:
         raise ValidationError(f"{op.op} 缺少 entity_id", code="SYNC_OP_TARGET_MISSING")
@@ -321,13 +470,29 @@ def _require_target(op: PushOp) -> int:
 
 
 def _locate(uow: UnitOfWork, op: PushOp, owner_id: Optional[int]) -> dict:
-    """幂等命中时尽量把客户端需要的 id / version 还给它的（重放安全但不让客户端盲）。"""
+    """幂等命中时尽量把客户端需要的 id / version 还给它的（重放安全但不让客户端盲）。
+
+    五个已接入实体的仓储都提供 `get` / `get_by_client_uuid`，按 entity 选表查询。
+    """
+    attr = _LOCATE_REPOS.get(op.entity)
+    repo = getattr(uow, attr) if attr else None
+    if repo is None:
+        return {"entity_id": op.entity_id, "version": None}
     if op.entity_id:
-        task = uow.tasks.get(op.entity_id, owner_id)
-        return {"entity_id": op.entity_id, "version": task.version if task else None}
+        row = repo.get(op.entity_id, owner_id)
+        return {"entity_id": op.entity_id, "version": row.version if row else None}
     uuid = op.client_uuid or op.ref_uuid
     if uuid:
-        task = uow.tasks.get_by_client_uuid(uuid, owner_id)
-        if task is not None:
-            return {"entity_id": task.id, "version": task.version}
+        row = repo.get_by_client_uuid(uuid, owner_id)
+        if row is not None:
+            return {"entity_id": row.id, "version": row.version}
     return {"entity_id": None, "version": None}
+
+
+_LOCATE_REPOS: Dict[str, str] = {
+    "task": "tasks",
+    "capture": "captures",
+    "material": "materials",
+    "event": "events",
+    "project": "projects",
+}

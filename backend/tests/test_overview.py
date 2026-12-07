@@ -23,7 +23,7 @@ from app.db.models import OUTCOME_KINDS, WORK_STATUSES, Task
 from app.db.uow import UnitOfWork
 from app.repositories.project_repo import ProjectRepository
 from app.modules.work.task_repo import TaskRepository
-from app.schemas.overview import OVERVIEW_CARDS
+from app.schemas.overview import M2_CARDS, OVERVIEW_CARDS
 from app.modules.work import service as task_service
 from app.services import overview_service
 from app.services.overview_service import QUOTES_PATH, build_overview
@@ -229,36 +229,44 @@ def test_response_carries_all_nine_cards(client, db, owner_id):
     assert body["data"]["meta"]["snapshot_cursor"] >= 0
 
 
-def test_m2_cards_have_no_data_key(client, db, owner_id):
-    """§八.4：`available:false` 的卡**响应体里不得出现 `data` 键**。
+def test_info_cards_are_live_since_m2(client, db, owner_id):
+    """信息管理三卡自 M2-A 起接真（信息管理.md §四.9～§四.11）。
 
-    这条最容易悄悄破掉：只要给个 `"data": null`，前端 `data?.count ?? 0` 就会把
-    「还没做」渲染成「今天 0 条」——那是虚假陈述，不是占位。
+    M1 时它们是 `pending("M2")` 占位（available:false + reason）；表建好、装配接上后
+    必须翻为 available:true 且形状符合契约。空库回**真实的 0**，不再是「没做」。
     """
     cards = client.get(OVERVIEW).json()["data"]["cards"]
-    for name in ("inbox", "schedule", "capture"):
+    for name in M2_CARDS:
         card = cards[name]
-        assert card["available"] is False, f"{name} 属 M2，M1 不该可用"
-        assert "data" not in card, f"{name} 带了 data 键：{card}"
-        assert card["reason"] == "M2"
+        assert card["available"] is True, f"{name} 应自 M2-A 起可用：{card}"
+        assert "reason" not in card, f"{name} 已接真，不该再带 pending 的 reason"
+        assert isinstance(card["data"], dict), card
+
+    inbox = cards["inbox"]["data"]
+    assert inbox["count"] == 0 and inbox["items"] == []
+    schedule = cards["schedule"]["data"]
+    assert schedule["count"] == 0 and schedule["items"] == []
+    capture = cards["capture"]["data"]
+    assert capture["hotkey"] == "Ctrl+Shift+Space"
+    assert capture["desktop_only"] is True
+    assert "items" not in capture, "capture 卡只回入口元信息，不返回列表（§四.11）"
 
 
 def test_available_cards_do_carry_data(client, db, owner_id):
     """反过来也要成立：可用卡的 `data` 必须是对象，空库也不例外（前端才有固定槽位）。"""
     cards = client.get(OVERVIEW).json()["data"]["cards"]
-    for name in ("todo_open", "done_today", "projects", "week_rate", "outcomes", "quote"):
+    for name in (*OVERVIEW_CARDS,):
         assert cards[name]["available"] is True, cards[name]
         assert isinstance(cards[name]["data"], dict) and cards[name]["data"]
 
 
 # ══ 二、同源（§八.1）════════════════════════════════════════════════════
-def test_overview_sql_touches_only_tasks_and_projects(db, owner_id):
-    """整个快照的 SQL 只能落在 `tasks` / `projects`（+ `change_log` 取游标）。
+def test_overview_sql_touches_only_whitelisted_tables(db, owner_id):
+    """整个快照的 SQL 只能落在白名单表（§八.1 同源红线；M2-A 起含信息域两表）。
 
-    用 event 抓真实下发的语句，而不是 `grep log_entries`：后者挡不住「间接经
-    legacy repository 拼出来的查询」，也挡不住将来某张卡偷偷改打旧表。
     `change_log` 是唯一允许的例外——`meta.snapshot_cursor` 取 `MAX(change_log.id)`，
     那是快照的**元数据**（这些数字属于几点几分的世界），不是任何一张卡的数据源。
+    `captures` / `events` 自 M2-A 起是 inbox / schedule 两卡的合法数据源。
     """
     with session_scope() as session:
         _seed_fixed(session, owner_id)
@@ -281,7 +289,7 @@ def test_overview_sql_touches_only_tasks_and_projects(db, owner_id):
     assert "log_entries" not in joined, "/overview 又去打旧表了（§八.1 同源红线）"
 
     touched = set(re.findall(r"(?:from|join)\s+([a-z_][a-z0-9_]*)", joined))
-    allowed = {"tasks", "projects", "change_log", "sqlite_master"}
+    allowed = {"tasks", "projects", "captures", "events", "change_log", "sqlite_master"}
     assert touched <= allowed, f"越界的数据表：{sorted(touched - allowed)}"
 
 
@@ -678,13 +686,21 @@ def test_invalid_outcome_flags_rejected_in_service(db, owner_id):
     assert exc_info.value.code == "TASK_OUTCOME_KIND_INVALID"
 
 
-def test_projects_are_read_only_in_m1(client, db, owner_id):
-    """projects 写接口刻意未开（见 api/v1/projects.py 模块注释）：POST 应 405。
+def test_projects_write_unlocked_in_m2(client, db, owner_id):
+    """M2-A 起 projects 写接口已开（routers/projects.py 的三条解除理由已回写）。
 
-    开写接口会造成「服务端往 change_log 记了 projects 的变更，但 `shared/sync/service`
-    对 `entity != "task"` 一律回 `SYNC_ENTITY_UNSUPPORTED`」的半截协议面。
+    M1 时 POST 刻意 405：`sync/service` 对 `entity != "task"` 一律回
+    SYNC_ENTITY_UNSUPPORTED，开写会造成「服务端记了变更流、客户端同步不过来」
+    的半截协议面。M2-A 补上 `entity:'project'` 分发后，这条约束解除。
     """
-    assert client.post(PROJECTS_URL, json={"name": "不该成功"}).status_code == 405
+    first = client.post(PROJECTS_URL, json={"name": "解锁的项目"})
+    assert first.status_code == 201, first.text[:300]
+    assert first.json()["data"]["name"] == "解锁的项目"
+
+    dup = client.post(PROJECTS_URL, json={"name": "解锁的项目"})
+    assert dup.status_code == 409, dup.text[:300]
+    assert dup.json()["error"]["code"] == "PROJECT_NAME_DUPLICATED"
+
     missing = client.get(f"{PROJECTS_URL}/999999")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "PROJECT_NOT_FOUND"

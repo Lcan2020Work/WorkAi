@@ -10,7 +10,7 @@
 from datetime import date, datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.common import ApiResponse
 
@@ -53,3 +53,34 @@ class ProjectOut(BaseModel):
 
 ProjectItemOut = ApiResponse[ProjectOut]
 ProjectListOut = ApiResponse[List[ProjectOut]]
+
+
+# ── 写接口（M2-A：sync 协议认 entity:'project' 后解锁）────────────────────
+class ProjectCreate(BaseModel):
+    # 空名回 PROJECT_NAME_REQUIRED（服务层判），不用 min_length=1：
+    # pydantic 拦下的是无码 422，离线队列只能盲重试
+    name: str = Field(default="", max_length=120)
+    code: Optional[str] = Field(default=None, max_length=32)
+    description: Optional[str] = None
+    status: str = "active"
+    color: Optional[str] = Field(default=None, max_length=16)
+    root_path: Optional[str] = Field(default=None, max_length=500)
+    open_command: Optional[str] = Field(default=None, max_length=300)
+    owner_name: Optional[str] = Field(default=None, max_length=64)
+    start_date: Optional[date] = None
+    target_date: Optional[date] = None
+    client_uuid: Optional[str] = Field(default=None, max_length=36)
+
+
+class ProjectPatch(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=120)
+    code: Optional[str] = Field(default=None, max_length=32)
+    description: Optional[str] = None
+    status: Optional[str] = None
+    color: Optional[str] = Field(default=None, max_length=16)
+    root_path: Optional[str] = Field(default=None, max_length=500)
+    open_command: Optional[str] = Field(default=None, max_length=300)
+    owner_name: Optional[str] = Field(default=None, max_length=64)
+    start_date: Optional[date] = None
+    target_date: Optional[date] = None
+    base_version: Optional[int] = Field(default=None, description="乐观锁：与服务端 version 不符则 409")

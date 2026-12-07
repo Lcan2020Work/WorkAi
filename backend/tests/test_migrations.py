@@ -426,3 +426,71 @@ def test_0006_downgrade_drops_columns_and_table(alembic_cfg, db_file):
         user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
     assert not (LOGIN_COLUMNS & user_cols), "users 登录列没删干净"
     assert "refresh_tokens" not in _tables(db_file)
+
+
+# ══ M2-A：0007 信息域五表 + FTS5 ══════════════════════════════════════
+BEFORE_0007 = "0006_login_refresh_tokens"
+INFO_TABLES = {"captures", "file_roots", "file_nodes", "materials", "events"}
+
+
+def _project_columns(path):
+    with sqlite3.connect(path) as conn:
+        return {r[1] for r in conn.execute("PRAGMA table_info(projects)")}
+
+
+def test_0007_creates_info_tables_and_fts(alembic_cfg, db_file):
+    """空库直升 head：五表、projects.client_uuid、FTS5 search_index 全就位且可写可搜。"""
+    command.upgrade(alembic_cfg, HEAD)
+
+    assert INFO_TABLES <= _tables(db_file), f"缺表：{sorted(INFO_TABLES - _tables(db_file))}"
+    assert "client_uuid" in _project_columns(db_file)
+    assert "ix_projects_client_uuid" in _indexes(db_file, "projects")
+
+    with sqlite3.connect(db_file) as conn:
+        ddl = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'search_index'").fetchone()
+        assert ddl and "fts5" in ddl[0].lower(), f"search_index 不是 FTS5 虚表：{ddl}"
+        conn.execute(
+            "INSERT INTO search_index (entity, entity_id, owner_id, title, body)"
+            " VALUES ('capture', '1', '1', 'alpha 灵感', '正文')"
+        )
+        conn.commit()
+        hits = conn.execute(
+            "SELECT entity_id FROM search_index WHERE search_index MATCH 'alpha'"
+        ).fetchall()
+    assert hits == [("1",)], "search_index 建了但搜不到：tokenize 配置或 DDL 不对"
+
+
+def test_0007_upgrades_old_db_without_tables(alembic_cfg, db_file):
+    """旧库路径：0006 时代的库没有五表也没有 projects.client_uuid → 0007 必须补出来。
+
+    0001 是 create_all：今天跑空库会把五表提前建出来，掩盖 0007 的建表逻辑。
+    这里把结构拆回「旧库」再升，两条路都必须得到同一套结构。
+    """
+    command.upgrade(alembic_cfg, BEFORE_0007)
+    with sqlite3.connect(db_file) as conn:
+        # 子表先删（file_nodes/materials 引用 file_roots）
+        for table in ("file_nodes", "materials", "file_roots", "events", "captures"):
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        conn.execute("DROP TABLE IF EXISTS search_index")
+        conn.execute("DROP INDEX IF EXISTS ix_projects_client_uuid")
+        if "client_uuid" in _project_columns(db_file):
+            conn.execute("ALTER TABLE projects DROP COLUMN client_uuid")
+        conn.commit()
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    assert INFO_TABLES <= _tables(db_file), f"旧库升级后缺表：{sorted(INFO_TABLES - _tables(db_file))}"
+    assert "client_uuid" in _project_columns(db_file)
+    assert "search_index" in _tables(db_file)
+
+
+def test_0007_downgrade_removes_tables_fts_and_column(alembic_cfg, db_file):
+    """降级：五表、search_index、projects.client_uuid 全部消失（FTS5 不在 metadata，必须手删）。"""
+    command.upgrade(alembic_cfg, HEAD)
+    command.downgrade(alembic_cfg, BEFORE_0007)
+
+    left = INFO_TABLES & _tables(db_file)
+    assert not left, f"信息域表没删干净：{sorted(left)}"
+    assert "search_index" not in _tables(db_file), "FTS5 虚表不在 metadata，downgrade 必须显式删"
+    assert "client_uuid" not in _project_columns(db_file)
+    assert "ix_projects_client_uuid" not in _indexes(db_file, "projects")

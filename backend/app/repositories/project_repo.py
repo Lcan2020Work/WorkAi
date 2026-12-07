@@ -114,10 +114,33 @@ class ProjectRepository:
             .limit(1)
         ).scalar_one_or_none()
 
+    def get_by_name(self, name: str, owner_id: Optional[int]) -> Optional[Project]:
+        """按名取（M2-A 写接口的重名校验）；与 get_or_create_by_name 同一套谓词。"""
+        return self._find_by_name((name or "").strip()[:120], owner_id)
+
+    def get_by_client_uuid(self, client_uuid: str, owner_id: Optional[int]) -> Optional[Project]:
+        """离线新建的回映射键（与 Task.client_uuid 同口径，M2-A）。"""
+        if not client_uuid:
+            return None
+        return self._session.execute(
+            select(Project)
+            .where(
+                Project.client_uuid == client_uuid,
+                Project.owner_id == owner_id,
+                Project.deleted_at.is_(None),
+            )
+            .order_by(Project.id.asc())
+            .limit(1)
+        ).scalar_one_or_none()
+
     def create(self, owner_id: Optional[int], fields: dict) -> Project:
         payload = {k: v for k, v in fields.items() if k in PATCHABLE and v is not None}
         project = Project(**payload)
         project.owner_id = owner_id
+        # client_uuid 不在 PATCHABLE（不可改），但创建时必须带上：离线新建的回映射键
+        client_uuid = fields.get("client_uuid")
+        if client_uuid:
+            project.client_uuid = client_uuid
         self._session.add(project)
         self._session.flush()
         return project

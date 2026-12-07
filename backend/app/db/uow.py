@@ -12,6 +12,7 @@ from typing import Optional, Type
 from sqlalchemy.orm import Session
 
 from app.db.engine import new_session
+from app.modules.info.repo import CaptureRepository, EventRepository, MaterialRepository
 from app.modules.work.task_repo import TaskRepository
 from app.repositories.project_repo import ProjectRepository
 from app.shared.sync.changelog_repo import ChangeLogRepository
@@ -24,6 +25,10 @@ class UnitOfWork:
         self.session: Session = session or new_session()
         self.tasks = TaskRepository(self.session)
         self.projects = ProjectRepository(self.session)
+        # 信息域（M2-A）：三表同构，仓储只声明模型与白名单
+        self.captures = CaptureRepository(self.session)
+        self.materials = MaterialRepository(self.session)
+        self.events = EventRepository(self.session)
         self.changes = ChangeLogRepository(self.session)
         self.conflicts = ConflictRepository(self.session)
 

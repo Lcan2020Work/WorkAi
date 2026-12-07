@@ -1,32 +1,35 @@
-"""项目接口（M1 **只读**，工作中心.md §四.4）。
+"""项目接口（M1 只读 → M2-A 解锁写接口）。
 
-只建 GET 一个方法族，写接口刻意留到后面，三条理由（不是"来不及"）：
+M1 刻意不建写接口的三条理由，在 M2-A 已全部解除：
+1. 同步协议只认 task（`entity != "task"` → `SYNC_ENTITY_UNSUPPORTED`）——
+   本批已扩 `entity:'project'`（sync/service.py 的 entity→handler 分发）；
+2. 写路径照抄已验证链路——幂等 / 乐观锁 / 软删墓碑整套已在 tasks 与信息域跑通；
+3. 验收口径已过时——M2 §四 要求项目写入口。
 
-1. **同步协议只认 task**：`shared/sync/service.push_ops` 对 `entity != "task"` 直接回
-   `SYNC_ENTITY_UNSUPPORTED`（service.py L101），前端 `types/sync.ts` 的
-   `SyncEntity` 也只有 `'task' | 'unknown'`。项目一旦能写，服务端就会往
-   `change_log` 里塞没人能应用的记录——多端 projects 从此各写各的且静默无报错，
-   比"没有写接口"糟得多（PRINCIPLES §二.3 不容忍静默丢数据）。
-2. **写路径该照抄已验证的链路**：幂等（`Idempotency-Key`）、乐观锁（`base_version`
-   → 409 冲突留存）、软删墓碑这套刚在 tasks 上跑通并配了单测，第二个实体接入应当
-   单独一次改动，而不是和首屏切换混在同一个迭代里同时动两处。
-3. **§八 验收口径没有一条要求项目可写**；建项目仍走既有
-   `ProjectRepository.get_or_create_by_name()`（任务/日志挂靠时隐式建），入口不变。
-
-因此 §六 表里的 `PROJECT_NAME_REQUIRED` 一并推迟——不发明这一轮用不到的错误码。
+写接口的归属校验从简：只能写自己的项目（权限点 `task:write`，与 events 同口径——
+权限矩阵未单列 project 域，不发明新权限点）。
 """
 
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 
 from app.core import clock
 from app.core.deps import get_current_user_id, get_uow
 from app.core.errors import NotFoundError
-from app.db.models import Project
+from app.core.policies import require
+from app.db.models import Project, User
 from app.db.uow import UnitOfWork
+from app.modules.work import project_service
 from app.schemas.common import PageMeta, ok
-from app.schemas.project import ProjectItemOut, ProjectListOut, ProjectOut, ProjectStatsOut
+from app.schemas.project import (
+    ProjectCreate,
+    ProjectItemOut,
+    ProjectListOut,
+    ProjectOut,
+    ProjectPatch,
+    ProjectStatsOut,
+)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -95,3 +98,51 @@ def get_project(
         "data": _serialize(project, uow, owner_id, clock.local_today(), with_stats=with_stats),
         "meta": None,
     }
+
+
+# ── 写接口（M2-A）────────────────────────────────────────────────────────
+@router.post("", response_model=ProjectItemOut, status_code=201)
+def create_project(
+    payload: ProjectCreate,
+    user: User = Depends(require("task:write")),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """新建项目：重名显式 409 `PROJECT_NAME_DUPLICATED`（不静默复用）。"""
+    data = project_service.create_project(
+        uow, user.id, payload.model_dump(exclude_unset=True),
+        client_op_id=client_op_id, device_id=device_id,
+    )
+    return {"data": data, "meta": None}
+
+
+@router.patch("/{project_id}", response_model=ProjectItemOut)
+def patch_project(
+    project_id: int,
+    payload: ProjectPatch,
+    user: User = Depends(require("task:write")),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    data = project_service.update_project(
+        uow, user.id, project_id, payload.model_dump(exclude_unset=True),
+        client_op_id=client_op_id, device_id=device_id,
+    )
+    return {"data": data, "meta": None}
+
+
+@router.delete("/{project_id}", response_model=None)
+def delete_project(
+    project_id: int,
+    user: User = Depends(require("task:write")),
+    uow: UnitOfWork = Depends(get_uow),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+    client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+):
+    """软删项目（status → archived，墓碑进 change_log）；任务归属由 FK SET NULL 解除。"""
+    project_service.delete_project(
+        uow, user.id, project_id, client_op_id=client_op_id, device_id=device_id
+    )
+    return {"data": None, "meta": None}
