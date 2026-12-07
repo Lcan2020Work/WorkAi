@@ -8,12 +8,16 @@ from app.api.v1.routers import (
     auth,
     captures,
     events,
+    experience,
     files,
+    knowledge,
     logs,
     materials,
     notifications,
     overview,
     projects,
+    public,
+    reviews,
     search,
     setup,
     stats,
@@ -31,6 +35,8 @@ api_router = APIRouter()
 api_router.include_router(auth.router)
 # 首位超管引导（§2.4）：首次启用登录时库中还没有可登录账号，同样不能挂 Bearer。
 api_router.include_router(setup.router)
+# 公开分享面（M3-A）：短链即凭据（token_urlsafe(16) 不可枚举），匿名可读，同样不挂 Bearer。
+api_router.include_router(public.router)
 
 # 业务路由统一挂请求级鉴权（M4a）：auth_enabled=false 时零行为变化；
 # true 时必须带 Bearer JWT——authenticate 写 ContextVar，15 处
@@ -45,6 +51,9 @@ protected.include_router(events.router)  # M2-A 信息域：日程
 protected.include_router(files.router)  # M2-C 文件桥后端副本（登记同步/索引/审计）
 protected.include_router(search.router)  # M2-D 全局搜索（FTS5 检索 + reindex）
 protected.include_router(notifications.router)  # M2-D 提醒中心（TD-07）
+protected.include_router(reviews.router)  # M3-A 复盘（含月报惰性预生成 D-23）
+protected.include_router(knowledge.router)  # M3-A 知识库（版本/发布/分享）
+protected.include_router(experience.router)  # M3-A 经验素材
 protected.include_router(overview.router)  # M1 首屏唯一数据源
 protected.include_router(stats.router)
 protected.include_router(ai.router)

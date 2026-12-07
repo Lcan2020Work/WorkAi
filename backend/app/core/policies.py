@@ -38,6 +38,7 @@ _OWN_WORK = {"task:read", "task:write", "outcome:read", "report:submit", "ai:use
 _MEMBER = _OWN_WORK | {
     "material:*",
     "capture:*",
+    "experience:*",  # M3-A 经验素材：与 material 同纪律的个人资产
     "kb:write",
     "kb:read(published)",
     "review:write",
@@ -176,6 +177,20 @@ def require(permission: str) -> Callable[..., User]:
     def dependency(user: User = Depends(get_current_user)) -> User:
         if not has_permission(user, permission):
             deny(user, permission, detail=f"缺少权限点 {permission}")
+        return user
+
+    return dependency
+
+
+def require_any(*permissions: str) -> Callable[..., User]:
+    """任一权限点命中即放行（M3-A 读场景：作者凭 review:write、监督者凭 review:read(fact)）。
+
+    正文级过滤仍由服务层 private 规则完成——这里只管「能否进入该域」。
+    """
+
+    def dependency(user: User = Depends(get_current_user)) -> User:
+        if not any(has_permission(user, p) for p in permissions):
+            deny(user, permissions[0], detail=f"缺少权限点 {' 或 '.join(permissions)}")
         return user
 
     return dependency

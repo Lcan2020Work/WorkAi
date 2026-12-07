@@ -12,6 +12,7 @@ from typing import Optional, Type
 from sqlalchemy.orm import Session
 
 from app.db.engine import new_session
+from app.modules.growth.repo import DocumentRepository, ExperienceRepository, ReviewRepository
 from app.modules.info.repo import CaptureRepository, EventRepository, MaterialRepository
 from app.modules.info.file_repo import FileNodeRepository, FileRootRepository
 from app.modules.work.task_repo import TaskRepository
@@ -33,6 +34,10 @@ class UnitOfWork:
         # 文件域（M2-C）：根副本 + 派生索引（不进 change_log，D-20）
         self.file_roots = FileRootRepository(self.session)
         self.file_nodes = FileNodeRepository(self.session)
+        # 复盘与知识域（M3-A）：review/experience 进 sync；document 在线写（D-24）
+        self.reviews = ReviewRepository(self.session)
+        self.documents = DocumentRepository(self.session)
+        self.experience = ExperienceRepository(self.session)
         self.changes = ChangeLogRepository(self.session)
         self.conflicts = ConflictRepository(self.session)
 

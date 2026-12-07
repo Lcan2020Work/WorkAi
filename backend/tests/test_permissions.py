@@ -1,10 +1,8 @@
 """五角色权限矩阵用例（M4a 第 2 步建骨架，第 3/4 步逐步点亮）。
 
-真跑：M-01、M-02、M-03、M-04、M-05、M-07、M-08、M-09、M-12、M-16（查询层
-DATA_SCOPE 过滤 + 管理路由 / 角色范围 / local 接管均已落地）。
+真跑：M-01、M-02、M-03、M-04、M-05、M-06、M-07、M-08、M-09、M-12、M-16（查询层
+DATA_SCOPE 过滤 + 管理路由 / 角色范围 / local 接管均已落地；M-06 随 M3-A 复盘域点亮）。
 M-13/14/15 的真用例在 `tests/test_auth.py`（避免双写），本文件 skip 占位。
-M-06 依赖复盘模块（reviews 表/接口，属 M3 上下文，当前仓库未落地）——保留 skip，
-落地后再实现「private 正文仅作者可读、事实字段仍可见」。
 M-10（备份/恢复）与 M-11（db:reset 危险区）属 M4b 数据管理页 / super_admin
 危险区，保留 skip 待 M4b 实现。
 
@@ -13,6 +11,7 @@ M-10（备份/恢复）与 M-11（db:reset 危险区）属 M4b 数据管理页 /
 """
 
 import sqlite3
+from datetime import date
 from typing import Optional
 
 import pytest
@@ -21,7 +20,16 @@ from sqlalchemy import select
 from app.core import security
 from app.core.config import get_settings
 from app.db.engine import session_scope
-from app.db.models import AuditLog, ChangeLog, Group, GroupMember, RefreshToken, Task, User
+from app.db.models import (
+    AuditLog,
+    ChangeLog,
+    Group,
+    GroupMember,
+    RefreshToken,
+    Review,
+    Task,
+    User,
+)
 
 PASSWORD = "Passw0rd-123"
 ROLES = ("member", "leader", "boss", "admin", "super_admin")
@@ -267,11 +275,52 @@ def test_m05_boss_reads_all_aggregate(auth_env, client):
     assert {row["owner_id"] for row in rows} == {boss, leader, alice}
 
 
-@pytest.mark.skip(
-    reason="复盘模块（reviews 表/接口）属 M3 上下文，当前仓库未落地；落地后实现 private 正文过滤"
-)
 def test_m06_private_review_body_hidden(auth_env, client):
-    """M-06：任何非作者角色读他人 private 复盘详情 → 403 或正文空；事实「已提交」可见。"""
+    """M-06：任何非作者角色读他人 private 复盘详情 → 403；列表事实可见正文空。
+
+    boss 是「全员只读」角色（review:read(fact)），用它验证 private 不因数据范围
+    放宽而泄露正文——正文只有作者本人可读（review:read(body) 条件①）。
+    """
+    author = _create_user(username="m06_author", role="member")
+    _create_user(username="m06_boss", role="boss")
+    with session_scope() as session:
+        row = Review(
+            owner_id=author,
+            kind="daily",
+            period_start=date(2026, 12, 1),
+            period_end=date(2026, 12, 1),
+            sections={"one_line": "私密一句话"},
+            content="私密正文",
+            visibility="private",
+            status="final",
+            source="manual",
+        )
+        session.add(row)
+        session.flush()
+        review_id = int(row.id)
+
+    headers = _bearer(_login(client, "m06_boss").json()["data"]["access_token"])
+
+    # 详情：正文不可读 → 403 + denied 审计（审计动作 review:read(body)）
+    detail = client.get(f"/api/v1/reviews/{review_id}", headers=headers)
+    assert detail.status_code == 403
+    assert detail.json()["error"]["code"] == "ACL_DENIED"
+    denied = _audits(result="denied", action="review:read(body)")
+    assert any(a.target_id == str(review_id) for a in denied)
+
+    # 列表：事实（周期 / status=final）可见，正文置空
+    listed = client.get("/api/v1/reviews", params={"kind": "daily"}, headers=headers)
+    assert listed.status_code == 200
+    item = next(i for i in listed.json()["data"] if i["id"] == review_id)
+    assert item["status"] == "final", "「已提交」事实必须可见"
+    assert item["body_visible"] is False
+    assert item["sections"] is None and item["content"] is None
+
+    # 作者本人可读全文（对照：条件①的正面用例）
+    author_headers = _bearer(_login(client, "m06_author").json()["data"]["access_token"])
+    own = client.get(f"/api/v1/reviews/{review_id}", headers=author_headers)
+    assert own.status_code == 200
+    assert own.json()["data"]["content"] == "私密正文"
 
 
 def test_m07_leader_assigns_task_in_group_only(auth_env, client):

@@ -1,11 +1,18 @@
-"""知识/文件（Knowledge 上下文，M2-A）。
+"""知识/文件（Knowledge 上下文，M2-A 起；M3-A 扩知识库与素材）。
 
-三张表：
+M2-A 三张表：
 - materials：资料库（链接/文件/笔记三类登记，收件箱→归档两态）；
 - file_roots：本地工作区白名单（用户显式登记的根目录，D-14/D-15）；
 - file_nodes：文件名索引（**派生数据**：不进 change_log、不进同步协议、可重建，D-20）。
 
-契约见 docs/30-PRODUCT/信息管理.md §三.2 与 docs/10-ARCHITECTURE/LOCAL-BRIDGE.md §四/§七。
+M3-A 四张表（知识库与度量 §三.2～§三.4）：
+- documents：个人知识库主档（Markdown + 分类树 parent_id + 发布短链）；
+- document_versions：不可变版本快照（每次保存落一版，回滚不删历史）；
+- document_stats：阅览/下载/分享事件流（**派生数据**：不进 change_log）；
+- experience：经验素材库（五类 + 标签，进 sync 与 FTS）。
+
+契约见 docs/30-PRODUCT/信息管理.md §三.2 与 docs/10-ARCHITECTURE/LOCAL-BRIDGE.md §四/§七、
+docs/30-PRODUCT/知识库与度量.md §三。
 """
 
 from datetime import datetime
@@ -30,6 +37,13 @@ from app.db.models.base import Base, Baseline, now_utc
 
 MATERIAL_KINDS = ("link", "file", "note")
 MATERIAL_STATUSES = ("inbox", "active", "archived")
+
+DOCUMENT_STATUSES = ("draft", "published", "archived")
+DOCUMENT_STAT_KINDS = ("view", "download", "share")
+
+EXPERIENCE_KINDS = ("pitfall", "trick", "script", "template", "case")
+EXPERIENCE_SOURCES = ("manual", "review", "material")
+EXPERIENCE_STATUSES = ("active", "archived")
 
 
 class Material(Base, Baseline):
@@ -124,3 +138,115 @@ class FileNode(Base):
     indexed_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=now_utc, server_default=text("CURRENT_TIMESTAMP")
     )
+
+
+class Document(Base, Baseline):
+    """知识库主档（知识库与度量 §3.2）。
+
+    在线写（D-24：不进 sync，离线前端置灰）；发布后 `share_token` 非空即公开可读，
+    撤销 = token 置空 + 回 draft（旧链立即 404）。
+    """
+
+    __tablename__ = "documents"
+    __table_args__ = (
+        # 分享 token 全局唯一（只约束未软删 + 已发布行）；NULL 不参与
+        Index(
+            "uq_document_share_token",
+            "share_token",
+            unique=True,
+            sqlite_where=text("share_token IS NOT NULL AND deleted_at IS NULL"),
+            postgresql_where=text("share_token IS NOT NULL AND deleted_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))  # Markdown 源文
+    # 分类树自引用；SET NULL：删父节点不删子树正文（子节点浮根）
+    parent_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), index=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), default="draft", server_default=text("'draft'"), nullable=False
+    )  # draft / published / archived
+    tags: Mapped[Optional[str]] = mapped_column(String(200))  # 逗号分隔（TD-36）
+    share_token: Mapped[Optional[str]] = mapped_column(String(64))  # token_urlsafe(16) → 22 字符
+    published_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+
+class DocumentVersion(Base):
+    """版本快照（不可变）：每次保存落一版；回滚 = 旧内容写回主档（再落一版）。
+
+    刻意不继承 Baseline：没有软删/版本语义，不进 change_log（由 documents 留痕）。
+    """
+
+    __tablename__ = "document_versions"
+    __table_args__ = (
+        UniqueConstraint("document_id", "version_no", name="uq_document_version_no"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), nullable=False
+    )
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)  # 1 起
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    owner_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=now_utc, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
+class DocumentStat(Base):
+    """计数事件流（派生数据，知识库与度量 §3.3）。
+
+    不进 change_log / 不进 sync / 可重算。visitor_hash = sha256(ip|yyyymmdd|盐)[:32]，
+    不留 IP 明文；view 按「同 IP + 同文档 + 同日」去重，download/share 每次计数。
+    """
+
+    __tablename__ = "document_stats"
+    __table_args__ = (
+        Index("ix_document_stats_owner_kind_time", "owner_id", "kind", "occurred_at"),
+        Index("ix_document_stats_doc_kind_time", "document_id", "kind", "occurred_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # 冗余 owner：个人计数卡与排名聚合免 join（文档软删后事件随主档留存语义不考虑——CASCADE 已删）
+    owner_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # view / download / share
+    visitor_hash: Mapped[Optional[str]] = mapped_column(String(64))  # 匿名侧去重键；share 为用户动作可空
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=now_utc, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
+class Experience(Base, Baseline):
+    """经验素材库（知识库与度量 §3.4）：五类 + 标签，进 sync（轻量条目）与 FTS。"""
+
+    __tablename__ = "experience"
+    __table_args__ = (Index("ix_experience_owner_kind", "owner_id", "kind", "updated_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # kind 创建后不可改（换类 = 新建 + 归档旧行，D-22 同口径）
+    kind: Mapped[str] = mapped_column(
+        String(16), default="pitfall", server_default=text("'pitfall'"), nullable=False
+    )  # pitfall / trick / script / template / case
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    tags: Mapped[Optional[str]] = mapped_column(String(200))  # 逗号分隔（TD-36）
+    source: Mapped[str] = mapped_column(
+        String(16), default="manual", server_default=text("'manual'")
+    )  # manual / review / material
+    source_ref: Mapped[Optional[str]] = mapped_column(String(64))  # 来源实体服务端 id
+    status: Mapped[str] = mapped_column(
+        String(16), default="active", server_default=text("'active'"), nullable=False
+    )
+    client_uuid: Mapped[Optional[str]] = mapped_column(String(36), index=True)
