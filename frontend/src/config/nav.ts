@@ -56,9 +56,14 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/schedule',
         label: '日程安排',
-        milestone: 'M2',
+        ready: true,
         icon: 'M7 3v4M17 3v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
-        planned: ['日 / 周视图与事件 CRUD', '任务与日程互转', '空闲时段智能排期'],
+        planned: [
+          '日视图时间轴 + 事件 CRUD（M2-B 已交付）',
+          '周视图',
+          '任务与日程互转',
+          '空闲时段智能排期',
+        ],
       },
       {
         to: '/outcomes',
@@ -79,16 +84,25 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/inbox',
         label: '灵感收集',
-        milestone: 'M2',
+        ready: true,
         icon: 'M4 4h16v10H4zM8 18h8M12 14v4',
-        planned: ['文本 / 链接快速录入', '一键转任务 / 资料 / 知识', '超 7 天未处理提醒'],
+        planned: [
+          '文本 / 链接快速录入 + 一键转任务 / 资料（M2-B 已交付）',
+          '一键转知识（M3 知识库）',
+          '超 7 天未处理提醒（P1）',
+        ],
       },
       {
         to: '/materials',
         label: '资料库',
-        milestone: 'M2',
+        ready: true,
         icon: 'M4 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6z',
-        planned: ['链接 / 文件 / 正文三类', '全文抽取与预览', '标签、来源、关联任务'],
+        planned: [
+          '链接 / 文件 / 笔记三类 + 状态流转（M2-B 已交付）',
+          '文件定位与目录绑定（M2-C Local Bridge）',
+          '全文抽取与预览（P1）',
+          '标签、来源、关联任务',
+        ],
       },
       {
         to: '/files',

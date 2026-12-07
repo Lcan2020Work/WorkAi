@@ -2,10 +2,11 @@
  * 极简 IndexedDB 封装（零依赖）：离线 outbox 操作流 + 本地元数据 + 实体缓存副本。
  *
  * v1 只有一个 `queue`（存 HTTP 请求原样），v2 换成 `ops`（存变更集）+ `meta`（游标/设备号），
- * v3 加 `tasks`（B6 / 工作中心 §四.12 的全量 task 实体副本）。
+ * v3 加 `tasks`（B6 / 工作中心 §四.12 的全量 task 实体副本），
+ * v4 加 `info`（M2-B / 信息管理 §四：captures/materials/events 三类副本，双键 srv/loc）。
  * 升级时把旧 queue 条目无损搬进 ops（保留 legacy 字段以原样重放），搬完删掉旧 store ——
  * 升级本身就是一次数据迁移，绝不能让老用户升级后离线数据凭空消失（需求 13）。
- * 新增 store 一律**只建不删**：`tasks` 是副本不是缓存垃圾，清掉它等于清掉用户离线可见的数据。
+ * 新增 store 一律**只建不删**：`tasks`/`info` 是副本不是缓存垃圾，清掉它等于清掉用户离线可见的数据。
  */
 import type { OutboxOp } from '@/types/sync'
 
@@ -18,10 +19,11 @@ interface LegacyItem {
 }
 
 const DB_NAME = 'workai-offline'
-const DB_VERSION = 3
+const DB_VERSION = 4
 const STORE_OPS = 'ops'
 const STORE_META = 'meta'
 const STORE_TASKS = 'tasks'
+const STORE_INFO = 'info'
 const STORE_QUEUE = 'queue'
 
 let dbPromise: Promise<IDBDatabase> | null = null
@@ -67,6 +69,11 @@ function openDb(): Promise<IDBDatabase> {
         // `by_id` 给「按服务端 id 取行」用；离线新建行 id 为负数占位，同样落键。
         if (!db.objectStoreNames.contains(STORE_TASKS)) {
           db.createObjectStore(STORE_TASKS, { keyPath: 'key' }).createIndex('by_id', 'id')
+        }
+        // v4：信息域三类副本（M2-B）。行形状见 stores/infoCache.ts 的 CachedInfoRow，
+        // 同款双键；按实体查询在内存做（三类共用一 store，行上带 entity 字段）。
+        if (!db.objectStoreNames.contains(STORE_INFO)) {
+          db.createObjectStore(STORE_INFO, { keyPath: 'key' }).createIndex('by_id', 'id')
         }
         if (tx && db.objectStoreNames.contains(STORE_QUEUE)) {
           const cursorReq = tx.objectStore(STORE_QUEUE).openCursor()
@@ -208,6 +215,39 @@ export async function tasksPutMany<T extends { key: string }>(rows: T[]): Promis
 
 export async function tasksDelete(key: string): Promise<void> {
   const { store, done } = await tx(STORE_TASKS, 'readwrite')
+  store.delete(key)
+  await done
+}
+
+// ---------------- info（M2-B 信息域副本）----------------
+
+/** 行形状由调用方定义（stores/infoCache.ts 的 CachedInfoRow）：本层只认 `key`。 */
+export async function infoAll<T = unknown>(): Promise<T[]> {
+  const { store, done } = await tx(STORE_INFO, 'readonly')
+  const req = store.getAll()
+  const items = await new Promise<T[]>((res, rej) => {
+    req.onsuccess = () => res((req.result as T[]) ?? [])
+    req.onerror = () => rej(req.error)
+  })
+  await done
+  return items
+}
+
+export async function infoPut<T extends { key: string }>(row: T): Promise<void> {
+  const { store, done } = await tx(STORE_INFO, 'readwrite')
+  store.put(row)
+  await done
+}
+
+export async function infoPutMany<T extends { key: string }>(rows: T[]): Promise<void> {
+  if (!rows.length) return
+  const { store, done } = await tx(STORE_INFO, 'readwrite')
+  for (const row of rows) store.put(row)
+  await done
+}
+
+export async function infoDelete(key: string): Promise<void> {
+  const { store, done } = await tx(STORE_INFO, 'readwrite')
   store.delete(key)
   await done
 }

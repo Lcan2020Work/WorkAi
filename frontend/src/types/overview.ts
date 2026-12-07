@@ -22,7 +22,7 @@ export interface CardError {
 
 /**
  * `available:false` 的两种成因必须分开说，否则会互相伪装：
- * - `reason`：里程碑未到，**设计上就该如此**（D-4）→ 文案「M2 起提供」；
+ * - `reason`：里程碑未到，**设计上就该如此**（D-4；M2-A 起仅当某卡被临时关掉时才出现）→ 文案「{reason} 起提供」；
  * - `error`：这张卡本轮构建抛了错 → 文案「暂时取不到」，且**只灰这一格**。
  */
 export type Unavailable =
@@ -162,7 +162,44 @@ export interface StatusCountsCard {
   week: StatusBucket
 }
 
-/** 九张卡：前六张 M1 落地，后三张属 M2 恒 `available:false` + `reason`（D-4）。 */
+/** 九张卡：六张 M1 落地；后三张自 M2-A 接真（`available:true` + `data`，信息管理 §四）。 */
+export interface InboxItem {
+  id: number
+  kind: string
+  /** content 首行截断，与 /inbox 明细列表同口径（§四.9）。 */
+  content_short: string
+  /** 带 Z 的 UTC（本载荷全局约定），与 /captures 的 naive UTC 不同——不能混用解析函数。 */
+  created_at: string | null
+}
+
+export interface InboxCard {
+  /** 谓词 `status='pending'`，与 `GET /captures?status=pending` 的 `meta.total` 同口径。 */
+  count: number
+  items: InboxItem[]
+}
+
+export interface ScheduleItem {
+  id: number
+  title: string
+  /** 带 Z 的 UTC；跨天事件在相邻两天都出现（信息管理 §三.3）。 */
+  start_at: string | null
+  end_at: string | null
+  all_day: boolean
+}
+
+export interface ScheduleCard {
+  /** 谓词同 `GET /events?date=<today>`，与明细页条数锚点对齐。 */
+  count: number
+  items: ScheduleItem[]
+}
+
+/** 快速收集入口卡：**不返回列表**，只回入口元信息（信息管理 §四）。 */
+export interface CaptureCard {
+  hotkey: string
+  /** 服务端基准值恒 true（全局快捷键属桌面形态）；M2-C 起前端按本机桥状态覆盖渲染。 */
+  desktop_only: boolean
+}
+
 export interface OverviewCards {
   todo_open: CardState<TodoCard>
   done_today: CardState<DoneCard>
@@ -170,9 +207,9 @@ export interface OverviewCards {
   week_rate: CardState<WeekRateCard>
   outcomes: CardState<OutcomesCard>
   quote: CardState<QuoteCard>
-  inbox: CardState<never>
-  schedule: CardState<never>
-  capture: CardState<never>
+  inbox: CardState<InboxCard>
+  schedule: CardState<ScheduleCard>
+  capture: CardState<CaptureCard>
 }
 
 export type OverviewCardKey = keyof OverviewCards

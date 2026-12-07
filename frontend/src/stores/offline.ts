@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import client, { BACKEND_EVENT, getDeviceId, setDeviceId } from '@/api/client'
 import { fetchConflicts, fetchSyncState, pushOps, resolveConflict } from '@/api/sync'
 import { useEntityCacheStore } from '@/stores/entityCache'
+import { useInfoCacheStore } from '@/stores/infoCache'
 import { useToastStore } from '@/stores/toast'
 import type { ConflictItem, OpResult, OutboxOp, PushOp, SyncEntity, SyncOpKind } from '@/types/sync'
 import * as idb from '@/utils/idb'
@@ -44,6 +45,30 @@ function parseTaskPath(url: string): TaskPathMatch | null {
   }
 }
 
+interface InfoPathMatch {
+  entity: 'capture' | 'material' | 'event'
+  id?: number
+  action?: 'discard'
+}
+
+/** 信息域三实体的 REST 路径（M2-B）：`/captures|/materials|/events[/{id}[/discard]]`。
+ *
+ * - `discard` 是唯一可协议化的领域动作（等价 update status=discarded，D-18 单向），
+ *   离线排队后重放不会产生双重语义；
+ * - 转任务 / 转资料（file-to-task / file-to-material）**故意不匹配**：跨表动作
+ *   只走 REST（D-19），离线时视图置灰；万一路过拦截器也落 legacy 原样重放。
+ */
+function parseInfoPath(url: string): InfoPathMatch | null {
+  const path = url.split('?')[0]
+  const m = /^\/(captures|materials|events)(?:\/(\d+))?(\/discard)?\/?$/.exec(path)
+  if (!m) return null
+  return {
+    entity: m[1] === 'captures' ? 'capture' : m[1] === 'materials' ? 'material' : 'event',
+    id: m[2] ? Number(m[2]) : undefined,
+    action: m[3] ? 'discard' : undefined,
+  }
+}
+
 /** D-9：计时 op 入队时捕获客户端当前时刻（naive UTC，ADR-011），重放不用服务器时间——
  * 否则离线计时的起始/结束时间系统性错。在线请求不带 at，由服务端取当前时刻。 */
 function nowUtcNaive(): string {
@@ -59,6 +84,16 @@ function minutesFrom(url: string, data: unknown): number | undefined {
   return Number.isFinite(value) && value > 0 ? value : undefined
 }
 
+/** 实体名词：信息域实体在摘要里可区分（task 保持原样，不破坏既有文案）。 */
+const ENTITY_NOUN: Record<SyncEntity, string> = {
+  task: '',
+  capture: '灵感',
+  material: '资料',
+  event: '日程',
+  project: '项目',
+  unknown: '',
+}
+
 function summarize(
   op: SyncEntity,
   kind: SyncOpKind,
@@ -66,20 +101,27 @@ function summarize(
   entityId?: number | null,
 ): string {
   const title = (data as { title?: unknown } | null)?.title
+  const content = (data as { content?: unknown } | null)?.content
   const subtaskId = (data as { subtask_id?: unknown } | null)?.subtask_id
-  const label =
+  const text =
     typeof title === 'string' && title.trim()
-      ? `「${title.trim().slice(0, 20)}」`
-      : entityId
-        ? `#${entityId}`
-        : ''
+      ? title
+      : typeof content === 'string' && content.trim()
+        ? content
+        : null
+  const label = text
+    ? `「${text.trim().slice(0, 20)}」`
+    : entityId
+      ? `#${entityId}`
+      : ''
   const subLabel = typeof subtaskId === 'number' ? ` #${subtaskId}` : label
   if (op === 'unknown') return `旧接口 ${kind}`
+  const noun = ENTITY_NOUN[op]
   return {
-    create: `新建${label}`,
-    update: `更新${label}`,
-    delete: `删除${label}`,
-    restore: `恢复${label}`,
+    create: `新建${noun}${label}`,
+    update: `更新${noun}${label}`,
+    delete: `删除${noun}${label}`,
+    restore: `恢复${noun}${label}`,
     focus: `专注工时${label}`,
     timer_start: `开始计时${label}`,
     timer_stop: `停止计时${label}`,
@@ -145,6 +187,36 @@ function opFromRequest(method: string, url: string, data: unknown): OutboxOp {
     return op
   }
 
+  // M2-B：信息域三实体（后端 _dispatch_capture/material/event 只收 create/update/delete）
+  const info = parseInfoPath(url)
+  if (info) {
+    const kind: SyncOpKind =
+      info.action === 'discard'
+        ? 'update' // D-18 单向状态机：discard 等价 update status=discarded，重放不会产生双重语义
+        : m === 'delete'
+          ? 'delete'
+          : m === 'post' && !info.id
+            ? 'create'
+            : 'update'
+    const payload: Record<string, unknown> = { ...body }
+    if (info.action === 'discard') payload.status = 'discarded'
+    const op: OutboxOp = {
+      ...base,
+      client_op_id: idb.newId(),
+      entity: info.entity,
+      op: kind,
+      entity_id: info.id ?? null,
+      ref_uuid: kind === 'create' ? idb.newId() : null,
+      base_version: typeof payload.base_version === 'number' ? payload.base_version : null,
+      payload,
+      minutes: null,
+      kind: (body.kind as string | undefined) ?? null,
+      summary: summarize(info.entity, kind, data ?? payload, info.id ?? null),
+    }
+    if (op.base_version !== null && op.payload) delete op.payload.base_version
+    return op
+  }
+
   return {
     ...base,
     client_op_id: idb.newId(),
@@ -158,7 +230,7 @@ function opFromRequest(method: string, url: string, data: unknown): OutboxOp {
 function toPushOp(op: OutboxOp): PushOp {
   return {
     client_op_id: op.client_op_id,
-    entity: 'task',
+    entity: op.entity,
     op: op.op,
     entity_id: op.entity_id ?? null,
     ref_uuid: op.ref_uuid ?? null,
@@ -248,8 +320,12 @@ export const useOfflineStore = defineStore('offline', () => {
       await idb.opsRemove(op.client_op_id)
       ops.value = ops.value.filter((o) => o.client_op_id !== op.client_op_id)
       if (op.op === 'create' && result.entity_id && op.ref_uuid) {
-        // B6：loc 键 → srv 键迁移（与下方依赖回填同处）
-        await useEntityCacheStore().migrateKey(op.ref_uuid, result.entity_id)
+        // B6：loc 键 → srv 键迁移（与下方依赖回填同处）；M2-B 按实体分流到两个缓存
+        if (op.entity === 'capture' || op.entity === 'material' || op.entity === 'event') {
+          await useInfoCacheStore().migrateKey(op.ref_uuid, result.entity_id)
+        } else {
+          await useEntityCacheStore().migrateKey(op.ref_uuid, result.entity_id)
+        }
         // 离线新建的本地引用回填服务端 id，后续编辑不用再造一条
         const dependents = ops.value.filter(
           (o) => !o.entity_id && o.ref_uuid && o.ref_uuid === op.ref_uuid,
@@ -288,7 +364,7 @@ export const useOfflineStore = defineStore('offline', () => {
     return false
   }
 
-  async function pushTaskOps(items: OutboxOp[]): Promise<boolean> {
+  async function pushOutboxOps(items: OutboxOp[]): Promise<boolean> {
     const res = await pushOps(items.map(toPushOp), getDeviceId())
     const byId = new Map(res.results.map((r) => [r.client_op_id, r]))
     for (const op of items) {
@@ -350,11 +426,11 @@ export const useOfflineStore = defineStore('offline', () => {
         const queue = ops.value.filter((o) => o.state === 'pending' && !isBlocked(o))
         if (!queue.length) break
         const batch = queue.slice(0, BATCH_LIMIT)
-        const taskOps = batch.filter((o) => o.entity !== 'unknown' && !o.legacy)
+        const outboxOps = batch.filter((o) => o.entity !== 'unknown' && !o.legacy)
         const legacyOps = batch.filter((o) => o.entity === 'unknown' || Boolean(o.legacy))
-        if (taskOps.length) {
+        if (outboxOps.length) {
           try {
-            await pushTaskOps(taskOps)
+            await pushOutboxOps(outboxOps)
           } catch (err) {
             lastError.value = (err as Error).message
             halted = true
@@ -467,14 +543,20 @@ export const useOfflineStore = defineStore('offline', () => {
     await reload()
   }
 
-  /** 从 outbox 派生 pending 集推到 entityCache，视图打「待同步」徽章。 */
+  /** 从 outbox 派生 pending 集推到两个缓存（task / info），视图打「待同步」徽章。 */
   function syncPending() {
     const active = ops.value.filter((o) => o.state === 'pending' || o.state === 'inflight')
-    const ids = [
-      ...new Set(active.filter((o) => o.entity_id && o.entity_id > 0).map((o) => o.entity_id!)),
+    const infoEntities: string[] = ['capture', 'material', 'event']
+    const idsOf = (match: (entity: string) => boolean) => [
+      ...new Set(
+        active
+          .filter((o) => o.entity_id && o.entity_id > 0 && match(o.entity))
+          .map((o) => o.entity_id!),
+      ),
     ]
     const refs = [...new Set(active.filter((o) => o.ref_uuid).map((o) => o.ref_uuid!))]
-    useEntityCacheStore().markPending(ids, refs)
+    useEntityCacheStore().markPending(idsOf((e) => e === 'task'), refs)
+    useInfoCacheStore().markPending(idsOf((e) => infoEntities.includes(e)), refs)
   }
 
   /**
