@@ -12,7 +12,12 @@ from typing import Optional, Type
 from sqlalchemy.orm import Session
 
 from app.db.engine import new_session
-from app.modules.growth.repo import DocumentRepository, ExperienceRepository, ReviewRepository
+from app.modules.growth.repo import (
+    DocumentRepository,
+    ExperienceRepository,
+    RankingRepository,
+    ReviewRepository,
+)
 from app.modules.info.repo import CaptureRepository, EventRepository, MaterialRepository
 from app.modules.info.file_repo import FileNodeRepository, FileRootRepository
 from app.modules.work.task_repo import TaskRepository
@@ -38,6 +43,7 @@ class UnitOfWork:
         self.reviews = ReviewRepository(self.session)
         self.documents = DocumentRepository(self.session)
         self.experience = ExperienceRepository(self.session)
+        self.ranking = RankingRepository(self.session)
         self.changes = ChangeLogRepository(self.session)
         self.conflicts = ConflictRepository(self.session)
 

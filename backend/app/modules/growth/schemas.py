@@ -190,3 +190,57 @@ class ReportOut(BaseModel):
 
 
 ReportItem = ApiResponse[ReportOut]
+
+
+# ── 运营度量（M3-F：个人计数卡 + 评分卡 + 权重配置）──────────────
+class RankingSettingsOut(BaseModel):
+    enabled: bool
+    weights: Dict[str, int]
+    defaults: Dict[str, int]
+
+
+class RankingSettingsPatch(BaseModel):
+    """PUT /settings/ranking：两项都可缺省（只改一项）；权重合法性与合计 100 由服务层拦。"""
+
+    enabled: Optional[bool] = None
+    weights: Optional[Dict[str, int]] = None
+
+
+RankingSettingsItem = ApiResponse[RankingSettingsOut]
+
+
+class RankingOut(BaseModel):
+    """评分卡（enabled=false 时只回开关与权重，不返回分数——§七）。"""
+
+    enabled: bool
+    period: str
+    period_start: Optional[date] = None
+    period_end: Optional[date] = None
+    scores: Dict[str, float] = Field(default_factory=dict)
+    weights: Dict[str, int] = Field(default_factory=dict)
+    total: float = 0.0
+    facts: Dict[str, int] = Field(default_factory=dict)
+    computed_at: Optional[datetime] = None
+
+
+RankingItem = ApiResponse[RankingOut]
+
+
+class DocumentStatTop(BaseModel):
+    id: int
+    title: str
+    views: int = 0
+    downloads: int = 0
+    shares: int = 0
+
+
+class DocumentStatsOut(BaseModel):
+    """个人计数卡（终身口径）：我的阅览 / 下载 / 分享 + Top 内容。"""
+
+    views: int = 0
+    downloads: int = 0
+    shares: int = 0
+    top: List[DocumentStatTop] = Field(default_factory=list)
+
+
+DocumentStatsItem = ApiResponse[DocumentStatsOut]

@@ -11,7 +11,7 @@
 | **M0** | 1 周 | 地基（冻结新功能） | 1、13、15、17 | ✅ **2026-12-01 收工**（M0-A / M0-B / M0-C 均已交付；六条红线全绿，见 §二） |
 | **M1** | 1.5 周 | 工作中心闭环 + 总览 v2 | 3、4、10、11 | ✅ **2026-12-05 收工**（v0.7.0：`/overview` 九卡 + B1～B8 全部落地，`--release` 10/10 退出码 0，见 [iterations/M1.md](../iterations/M1.md)） |
 | **M2** | 2 周 | 信息管理 + Local Bridge | 2、5 | ✅ **2026-12-07 收工**（v0.8.0：M2-A～D 四批全部落地——0007 五表 + 三真页 + 桌面桥 + FTS5 搜索 + 提醒中心；pytest 287/6、冒烟 134/134、`--release` 10/10，见 [iterations/M2.md](../iterations/M2.md)） |
-| **M3** | 2 周 | 复盘成长 + 知识库 + 运营度量 | 6、10（经营数据） | 🟡 **2026-12-07 开工**（v0.9.0 目标；契约侦察 + 三项裁决已定，A→F 批次拆解见 §五，纪要 [iterations/M3.md](../iterations/M3.md)） |
+| **M3** | 2 周 | 复盘成长 + 知识库 + 运营度量 | 6、10（经营数据） | ✅ **2026-12-08 收工**（v0.9.0：M3-A～F 六批全部落地——0008 七表 + 复盘/报告/知识库/素材库四真页 + 分享短链与计数 + 运营度量自看评分卡；pytest 318/5、冒烟 154/154、`--release` 10/10，见 [iterations/M3.md](../iterations/M3.md)） |
 | **M4** | 2 周 | AI v2 + 多用户 RBAC（→ v1.0.0） | 7、9 | 🟡 **M4a 后端闭环已交付（2026-12-03，闸门 199 例全绿）**；M4b 待开工 |
 | **M5** | 1 周 | 线上环境 | 12、13 | ⏳ |
 | **M6** | 1.5 周 | APP + 桌面精灵 + 内网 VM | 12、14 | ⏳ |
@@ -78,10 +78,10 @@
 - **收工文档**：`iterations/M2.md`、权限与路径守卫说明、索引范围与清除方式
 - **验收**：从「搜某项目某文件」到「打开目录」≤ 2 步；断网仍可搜可录；越界路径 100% 被拒且落审计。（逐条口径见 [信息管理.md §八](../30-PRODUCT/信息管理.md) 与 [LOCAL-BRIDGE.md §十](../10-ARCHITECTURE/LOCAL-BRIDGE.md)）
 
-## 五、M3 · 复盘成长 + 知识库 + 运营度量（🟡 2026-12-07 开工）
+## 五、M3 · 复盘成长 + 知识库 + 运营度量（✅ 2026-12-08 收工）
 
 - **技术任务**：每日复盘自动生成草稿、周报/月报（改造 `ReportModal`）、知识库（Markdown 编辑 + 版本 + 发布短链 + 匿名只读访问）、`document_stats`（阅览/下载/分享计数）与排名快照、经验素材库 + RAG 接入准备。
-- **开工文档**：`docs/30-PRODUCT/知识库与度量.md`（**待建**：三表契约细化 + D-23～D-27 口径）
+- **开工文档**：[知识库与度量.md](../30-PRODUCT/知识库与度量.md)（2026-12-07 已建：七表契约 + 分享短链/计数口径 + 排名算法公示 + D-23～D-27；§七 输出公式已于 12-08 按实现对齐修订）
 - **收工文档**：`iterations/M3.md`、**排名算法公示**、运营看板说明
 - **验收**：月末能产出真实月报；分享链接可被他人访问并正确计数；排名权重可配置可关闭。
 - **进度（2026-12-07 开工）**：契约与现状侦察完成（nav 四占位/`/ai/report` legacy 数据源/search_index 三实体可扩/M-06 skip 待点亮/下一迁移 0008），三项裁决已定并登记 [iterations/M3.md §二](../iterations/M3.md)：① 运营度量在单机形态下做 `document_stats` + 个人自看，多用户看板留 M6；② **reviews + experience 进 sync，documents 在线写**（长文版本离线合并成本高，M4 再评估）；③ 排名**机制先建 + 自看**（`ranking_snapshot` + 权重可配可关 + 算法公示，M4 多用户自动生效）。
@@ -89,12 +89,12 @@
 
   | 批次 | 内容 | 依赖 | 状态 |
   | --- | --- | --- | --- |
-  | **M3-A 复盘与知识域数据层（后端）** | `0008` 一次建齐六表（`reviews`/`documents`/`document_versions`/`document_stats`/`experience`/`ranking_snapshot`）+ 仓储/服务/路由 + **sync 扩 review/experience 两 entity** + **search 扩 review/document 两实体** + `test_migrations` 0008 锚点 + 域用例 | — | ⏳ |
-  | **M3-B 每日复盘前端** | `/reviews/daily` 真页（草稿生成四栏 → sync 保存）+ `private` 语义 + **M-06 权限用例点亮** | A | ⏳ |
-  | **M3-C 报告改造与 `/reports` 真页** | `ReportModal` 数据源切 `/tasks`+`/overview`；服务端 day/week/month 三档生成（mock/model 双源）；「可编辑/复制/导出 `.md`」 | A/B | ⏳ |
-  | **M3-D 知识库 `/kb` 真页** | 分类树 + Markdown 编辑 + 版本历史（回看/回滚）+ 发布开关 + **公开短链 `/pub/{token}`**（匿名可读）+ 计数埋点（IP 日去重）+ 离线置灰明示 | A | ⏳ |
-  | **M3-E 经验素材库 `/experience` 真页** | 五类 + 标签 + FTS 检索 + 从复盘/资料一键转素材（`source_ref` 回链）+ 离线入队 | A/D | ⏳ |
-  | **M3-F 运营度量与收尾** | `document_stats` 个人计数卡 + `ranking_snapshot` 计算 + 自看评分卡 + 权重配置 + **排名算法公示** + 冒烟 §16/§17 + 收工（v0.9.0） | D/E | ⏳ |
+  | **M3-A 复盘与知识域数据层（后端）** | `0008` 一次建齐七表（`reviews`/`documents`/`document_versions`/`document_stats`/`experience`/`ranking_snapshot`/`app_settings`）+ 仓储/服务/路由 + **sync 扩 review/experience 两 entity** + **search 扩 review/document/experience 三实体** + `test_migrations` 0008 锚点 + 域用例 | — | ✅ 完成（308 passed / 5 skipped；M-06 权限用例同步点亮） |
+  | **M3-B 每日复盘前端** | `/reviews/daily` 真页（草稿生成四栏 → sync 保存）+ `private` 语义 + **M-06 权限用例点亮** | A | ✅ 完成（日期导航 `?date=` + 草稿生成 + 四栏编辑 + sync 离线入队/连续保存防假冲突 + localStorage 暂存；三件套全绿） |
+  | **M3-C 报告改造与 `/reports` 真页** | `ReportModal` 数据源切 `/tasks`+`/overview`；服务端 day/week/month 三档生成（mock/model 双源）；「可编辑/复制/导出 `.md`」 | A/B | ✅ 完成（`/reports/generate` 任务事实+复盘摘录、不落库；`/reports` 真页三档可回放；5 新用例 313 passed；三件套全绿） |
+  | **M3-D 知识库 `/kb` 真页** | 分类树 + Markdown 编辑 + 版本历史（回看/回滚）+ 发布开关 + **公开短链 `/pub/{token}`**（匿名可读）+ 计数埋点（IP 日去重）+ 离线置灰明示 | A | ✅ 完成（`/kb/tree` 客户端组装 + `base_version` 409 拉最新 + 回滚落新版本 + `/pub/:token` 匿名页与 .md 下载 + 计数埋点；三件套全绿） |
+  | **M3-E 经验素材库 `/experience` 真页** | 五类 + 标签 + FTS 检索 + 从复盘/资料一键转素材（`source_ref` 回链）+ 离线入队 | A/D | ✅ 完成（五类/标签/FTS 检索 + 复盘/资料一键转素材 + 离线入队；三件套全绿；提交 `f11d1ae`） |
+  | **M3-F 运营度量与收尾** | `document_stats` 个人计数卡 + `ranking_snapshot` 计算 + 自看评分卡 + 权重配置 + **排名算法公示** + 冒烟 §16/§17 + 收工（v0.9.0） | D/E | ✅ 完成（`metrics_service` + `/ranking` 读即惰性重算 + `/settings/ranking` + `/kb/stats/summary`，`test_metrics` 5 例；前端 `GrowthMetrics` 挂总览 + 设置页权重卡；冒烟 §16/§17 全量 **154/154**；真库升 0008；`--release` 10/10） |
 
 ## 六、M4 · AI 助手 v2 + 多用户 RBAC（→ v1.0.0）
 
@@ -131,7 +131,7 @@
 | 同步协议改错导致丢数据 | 高 | 双写过渡一个迭代 + 迁移前先本地导出备份 + 冲突独立事务留存 | ✅ 前后端均已对齐协议（push 逐条事务 + 4xx 不再丢弃）；50 条实跑通过；**双写桥已于 2026-12-01 提前落地**（`services/log_bridge.py` + `scripts/bridge_logs.py`），M1 只需切读路径 |
 | 真实工作库已推到 GitHub | **高** | 移出 Git 跟踪（**用户拍板 1-A：不清历史**） | 🟡 `git rm --cached` + `.gitignore` 已完成（提交待确认）；**历史提交与远端仍含真实库**，`filter-repo` 清洗属破坏操作，**仍需单独授权** |
 | 本地文件索引拖慢 / 隐私顾虑 | 中 | 默认只索引文件名；范围必须显式授权；一键清除索引 | ✅ 已缓解（M2-C：只索引元数据不读内容（D-16）+ 排除名单/深度 8/上限 5 万 + 删根级联清索引） |
-| 排名/阅读量引发内部公平争议 | 中 | 算法公开、权重可配、可关闭；先讲「自我成长」叙事 | ⏳ M3 |
+| 排名/阅读量引发内部公平争议 | 中 | 算法公开、权重可配、可关闭；先讲「自我成长」叙事 | ✅ 已缓解（M3-F：算法公示见 [知识库与度量.md §七](../30-PRODUCT/知识库与度量.md)；默认权重 40/30/20/10 可配可关；评分卡为自看叙事） |
 | Electron 权限层被误用（打开任意路径） | 中 | PathGuard 单测覆盖穿越用例 + 仅 IPC 白名单 + 审计 | ✅ 已缓解（M2-C：八规则 + `node:test` 6/6（穿越/junction/UNC）+ sender 校验 + `fs.open` 审计；真实对话框登记 D-14） |
 | 12 周排期被日常工作打断 | 高 | 每里程碑独立可交付，任一节点可暂停 | 持续 |
 | 多用户上线 owner 回填遗漏 | 中 | M0 就把 `owner_id` 打进所有表并默认当前用户 | ✅ 已落地 |
@@ -141,6 +141,6 @@
 
 1. `docs/iterations/Mx.md`（用 [TEMPLATE.md](../iterations/TEMPLATE.md)）：目标 / 实际交付 / 缺陷与修复 / 验收结果 / 新发现的技术债 / 下一步。
 2. 更新 [SYSTEM.md §技术债台账](../10-ARCHITECTURE/SYSTEM.md)：新发现的债**必须显式登记编号**，不允许藏在代码注释里。
-3. 更新 `CHANGELOG.md` 并打 tag；版本号同步按 [RELEASE.md](../RELEASE.md) 的 **7 处落点清单**（真源只有一处：`backend/app/core/config.py`）。
+3. 更新 `CHANGELOG.md` 并打 tag；版本号同步按 [RELEASE.md](../RELEASE.md) 的 **8 处落点清单**（真源只有一处：`backend/app/core/config.py`）。
 4. 跑 `python backend/scripts/quality_gate.py --release`（M0-B 起的统一闸门 = `--smoke --load --crash --frontend`，依次跑 ruff / pytest / 漂移对账 / 库体检 / 冒烟 / 1000 条重放压测 / 崩溃强杀演练 / 前端三项），退出码 0 才算完。日常提交用 `--quick`，不涉同步时可用默认路径（不含写库的冒烟）。
 5. 若改变了需求理解或做了架构取舍 → 同步改 `00-CHARTER/REQUIREMENTS.md` 或新增 ADR（**不改已有 ADR 编号**）。
