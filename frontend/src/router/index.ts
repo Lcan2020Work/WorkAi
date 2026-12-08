@@ -18,6 +18,7 @@ const READY_VIEWS: Record<string, RouteRecordRaw['component']> = {
   '/schedule': () => import('@/views/ScheduleView.vue'),
   '/reviews/daily': () => import('@/views/ReviewDailyView.vue'),
   '/reports': () => import('@/views/ReportsView.vue'),
+  '/kb': () => import('@/views/KbView.vue'),
   '/assistant': () => import('@/views/AiView.vue'),
   '/automation': () => import('@/views/AutomationView.vue'),
   '/settings': () => import('@/views/SettingsView.vue'),
@@ -76,6 +77,13 @@ const router = createRouter({
       meta: { title: '修改密码' },
     },
     {
+      // 公开分享页（M3-D）：短链即凭据，匿名可读，不进工作台布局、不过登录守卫
+      path: '/pub/:token',
+      name: 'public-doc',
+      component: () => import('@/views/PublicDocView.vue'),
+      meta: { title: '公开分享' },
+    },
+    {
       path: '/',
       component: DefaultLayout,
       children: [...LEGACY_REDIRECTS, ...navRoutes()],
@@ -95,6 +103,8 @@ const router = createRouter({
  * - 已有会话访问 /login：按状态回工作台或改密页。
  */
 router.beforeEach(async (to) => {
+  // 公开分享面（M3-D）：短链即凭据（SECURITY §六），匿名可读，不做登录拦截
+  if (to.path.startsWith('/pub/')) return true
   const auth = useAuthStore()
   await auth.ensureModeLoaded()
   if (!auth.modeOn) return true
