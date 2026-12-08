@@ -167,9 +167,14 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/experience',
         label: '经验素材库',
+        ready: true,
         milestone: 'M3',
         icon: 'M9 3h6v3l3 5v2h-3v6H9v-6H6v-2l3-5V3z',
-        planned: ['踩坑 / 技巧 / 话术 / 模板 / 案例 五类', '被 AI 检索：「上次同类问题怎么解决」'],
+        planned: [
+          '踩坑 / 技巧 / 话术 / 模板 / 案例 五类 + 标签（M3-E 已交付；类型创建后不可改）',
+          'FTS 全文检索 + 从复盘/资料一键转素材（source_ref 回链）+ 离线入队',
+          '被 AI 检索：「上次同类问题怎么解决」（后续批次）',
+        ],
       },
     ],
   },

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { isQueuedError } from '@/api/client'
+import { createExperience } from '@/api/experience'
 import { createReview, generateReviewDraft, listReviews, updateReview } from '@/api/growth'
 import GlassCard from '@/components/ui/GlassCard.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
@@ -54,6 +55,7 @@ const sections = ref<ReviewSections>(emptySections())
 const content = ref('')
 const loading = ref(true)
 const busy = ref(false)
+const converting = ref(false)
 const dirty = ref(false)
 
 const linkOk = computed(() => offline.online && offline.backendUp !== false)
@@ -430,6 +432,36 @@ async function save(opts: { final?: boolean } = {}) {
     busy.value = false
   }
 }
+
+// ── 一键转素材（M3-E）：成稿/四栏摘录 + 来源回链 ─────────────────────────
+async function toExperience() {
+  const row = review.value
+  if (!row || busy.value || converting.value) return
+  const body = content.value.trim() || composeContent()
+  if (!body) {
+    toast.push('先写点内容（成稿或四栏）再转素材', 'warning')
+    return
+  }
+  converting.value = true
+  try {
+    await createExperience(
+      {
+        kind: 'case',
+        title: `${prettyDate(dateStr.value)} 复盘`,
+        body,
+        tags: null,
+        source: 'review',
+        source_ref: `review:${row.id}`,
+      },
+      `exp-from-review-${row.id}-${Date.now()}`,
+    )
+    toast.push('已存为经验素材（案例），可到素材库补充标签与类型说明', 'success')
+  } catch (err) {
+    if (!isQueuedError(err)) toast.pushError(err, '转存素材失败')
+  } finally {
+    converting.value = false
+  }
+}
 </script>
 
 <template>
@@ -565,6 +597,15 @@ async function save(opts: { final?: boolean } = {}) {
           @click="save({ final: true })"
         >
           定稿
+        </button>
+        <button
+          class="kind-btn"
+          type="button"
+          :disabled="busy || converting || !review || !hasAnyContent"
+          :title="review ? '把成稿（空则按四栏拼装）存进经验素材库（案例），来源回链本条复盘' : '先保存复盘，再转素材'"
+          @click="toExperience"
+        >
+          {{ converting ? '转存中…' : '存为经验素材' }}
         </button>
         <span v-if="isFinal" class="text-xs text-[var(--text-muted)]">
           已定稿（D-27：单向，不回退草稿）。周报 / 月报聚合在 M3-C 接入。
