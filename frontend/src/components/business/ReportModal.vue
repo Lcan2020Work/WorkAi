@@ -7,21 +7,12 @@ import Skeleton from '@/components/ui/Skeleton.vue'
 import { generateReport } from '@/api/reports'
 import type { ChatSource } from '@/types/chat'
 import { REPORT_OPEN_EVENT } from '@/utils/fx'
+import { renderMarkdownLines, type MdLine } from '@/utils/mdLite'
 import { modalEnter, modalLeave } from '@/utils/motion'
 import { speak, stopSpeaking } from '@/utils/speech'
 import { useToastStore } from '@/stores/toast'
 
 type Range = 'day' | 'week'
-
-interface ReportPart {
-  text: string
-  strong: boolean
-}
-
-interface ReportLine {
-  kind: 'h' | 'li' | 'p'
-  parts: ReportPart[]
-}
 
 const toast = useToastStore()
 
@@ -31,35 +22,11 @@ const markdown = ref('')
 const source = ref<ChatSource | ''>('')
 const loading = ref(false)
 
-const lines = ref<ReportLine[]>([])
+const lines = ref<MdLine[]>([])
 
-/** 极简 Markdown 渲染：标题 / 列表 / 加粗，纯插值输出避免注入风险。 */
+/** 极简 Markdown 渲染（M3-C 抽到 utils/mdLite，与公开分享页共用）。 */
 function render(md: string) {
-  lines.value = md
-    .split('\n')
-    .filter((l) => l.trim())
-    .map((raw) => {
-      const text = raw
-        .trim()
-        .replace(/^#+\s*/, '')
-        .replace(/^[-*]\s*/, '')
-      const parts: ReportPart[] = []
-      let last = 0
-      for (const m of text.matchAll(/\*\*(.+?)\*\*/g)) {
-        const at = m.index ?? 0
-        if (at > last) parts.push({ text: text.slice(last, at), strong: false })
-        parts.push({ text: m[1], strong: true })
-        last = at + m[0].length
-      }
-      if (last < text.length) parts.push({ text: text.slice(last), strong: false })
-      const trimmed = raw.trim()
-      const kind = trimmed.startsWith('#')
-        ? 'h'
-        : trimmed.startsWith('-') || trimmed.startsWith('*')
-          ? 'li'
-          : 'p'
-      return { kind, parts }
-    })
+  lines.value = renderMarkdownLines(md)
 }
 
 async function load() {

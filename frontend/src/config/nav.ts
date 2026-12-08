@@ -156,11 +156,12 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/kb',
         label: '个人知识库',
+        ready: true,
         milestone: 'M3',
         icon: 'M4 5a2 2 0 0 1 2-2h5v18H6a2 2 0 0 1-2-2V5zM16 3h4v18h-4zM11 3v18',
         planned: [
-          'Markdown 编辑 + 分类树 + 版本历史',
-          '发布短链与阅览 / 下载 / 分享计数（需求 10）',
+          'Markdown 编辑 + 分类树 + 版本历史（M3-D 已交付；恢复 = 旧内容写回再落一版）',
+          '发布短链与阅览 / 下载 / 分享计数（匿名可读，撤销即失效；个人计数卡在 M3-F）',
         ],
       },
       {
