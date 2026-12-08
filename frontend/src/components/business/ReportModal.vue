@@ -4,7 +4,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import GlassCard from '@/components/ui/GlassCard.vue'
 import GlowButton from '@/components/ui/GlowButton.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
-import { fetchReport } from '@/api/ai'
+import { generateReport } from '@/api/reports'
 import type { ChatSource } from '@/types/chat'
 import { REPORT_OPEN_EVENT } from '@/utils/fx'
 import { modalEnter, modalLeave } from '@/utils/motion'
@@ -65,7 +65,8 @@ function render(md: string) {
 async function load() {
   loading.value = true
   try {
-    const result = await fetchReport(range.value)
+    // M3-C：数据源切到 /reports/generate（任务事实 + 复盘摘录；旧的 /ai/report 走 logs 源已弃用）
+    const result = await generateReport(range.value)
     markdown.value = result.markdown
     source.value = result.source
     render(result.markdown)

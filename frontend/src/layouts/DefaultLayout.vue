@@ -26,7 +26,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
 import { prettyDate, todayStr } from '@/utils/date'
-import { ALERT_LOG_EVENT, openPalette, openReport, openSyncPanel } from '@/utils/fx'
+import { ALERT_LOG_EVENT, openPalette, openSyncPanel } from '@/utils/fx'
 import {
   EASE_OUT,
   getFxTier,
@@ -123,10 +123,9 @@ async function handleLogout() {
   await router.replace('/login')
 }
 
-/** 部分导航项是动作（命令面板 / 报告 / 同步面板），不是路由。 */
+/** 部分导航项是动作（命令面板 / 同步面板 / 退出登录），不是路由。 */
 function onNavClick(item: NavItem) {
   if (item.action === 'palette') return openPalette()
-  if (item.action === 'report') return openReport('day')
   if (item.action === 'sync') return openSyncPanel()
   if (item.action === 'logout') return void handleLogout()
   return undefined

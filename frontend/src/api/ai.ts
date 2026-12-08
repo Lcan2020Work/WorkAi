@@ -30,12 +30,3 @@ export interface SuggestResult {
 export function fetchSuggest(title: string, detail: string): Promise<SuggestResult> {
   return client.post<SuggestResult>('/ai/suggest', { title, detail }).then((r) => r.data)
 }
-
-export interface ReportResult {
-  markdown: string
-  source: ChatSource
-}
-
-export function fetchReport(range: 'day' | 'week'): Promise<ReportResult> {
-  return client.post<ReportResult>('/ai/report', { range }).then((r) => r.data)
-}

@@ -456,7 +456,8 @@ def delete_review(
 
 
 # ── 复盘草稿生成（M3-B 消费；月报惰性预生成 D-23）────────────────────
-def _period_of(kind: str, anchor: date) -> Tuple[date, date]:
+def period_of(kind: str, anchor: date) -> Tuple[date, date]:
+    """周期展开（M3-C 报告生成共用）：day→当日、week→周一~周日、month→整月。"""
     if kind == "daily":
         return anchor, anchor
     if kind == "weekly":
@@ -497,7 +498,7 @@ def generate_draft(
     """生成周期草稿；同周期已有稿则原样返回（幂等，不覆盖用户已写内容）。"""
     if kind not in REVIEW_KINDS:
         raise ValidationError(f"非法复盘档位：{kind}", code="REVIEW_KIND_INVALID")
-    start, end = _period_of(kind, period_start or clock.local_today())
+    start, end = period_of(kind, period_start or clock.local_today())
     existing = uow.reviews.get_by_period(owner_id, kind, start)
     if existing is not None:
         return serialize_review(existing)
@@ -534,7 +535,7 @@ def ensure_monthly_draft(
     uow: UnitOfWork, owner_id: Optional[int], anchor: Optional[date] = None
 ) -> Optional[dict]:
     """月报惰性预生成（D-23）：读取当月列表时兜底补草稿；已有则不动。"""
-    start, _ = _period_of("monthly", anchor or clock.local_today())
+    start, _ = period_of("monthly", anchor or clock.local_today())
     return generate_draft(uow, owner_id, "monthly", start, source="auto")
 
 

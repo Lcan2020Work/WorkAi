@@ -147,9 +147,11 @@ export const NAV_SECTIONS: NavSection[] = [
         to: '/reports',
         label: '周报月报',
         ready: true,
-        action: 'report',
         icon: 'M8 3h8l4 4v14H8zM16 3v4h4M11 12h6M11 16h6',
-        planned: ['由复盘 + 成果聚合生成 Markdown', '提交给组长与批注（M4）'],
+        planned: [
+          '任务事实 + 同周期复盘摘录聚合生成 Markdown（M3-C 已交付，可编辑 / 复制 / 导出）',
+          '提交给组长与批注（M4）',
+        ],
       },
       {
         to: '/kb',
