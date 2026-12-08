@@ -5,7 +5,8 @@
 覆盖：统一包裹 / 游标分页 / 幂等重放 / 乐观锁 409 与冲突留存 / patch 显式 null /
 软删与恢复 / focus 工时 / change_log 增量流 / 批量 push 逐条事务与幂等 /
 计时与子任务切 /tasks（B5，含 sync 五新 op）/ 首屏锚点 1~7（M2-B：信息域三卡接真）/
-信息域三实体 captures/materials/events 与跨表动作（D-19）/ 文件域根副本与索引 diff（M2-C）/ 旧 /logs 未受影响。
+信息域三实体 captures/materials/events 与跨表动作（D-19）/ 文件域根副本与索引 diff（M2-C）/
+复盘与报告 / 知识库分享短链与计数 / 评分卡（M3-B~F）/ 旧 /logs 未受影响。
 默认测完清理冒烟数据（含 change_log，避免把测试垃圾同步到其它设备）；
 清理挂在 atexit 上，中途报错也不会把垃圾留在真实库里。
 """
@@ -37,6 +38,9 @@ RESULTS: list[tuple[str, bool, str]] = []
 RUN_STARTED_AT = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 # 文件域冒烟建的临时目录（atexit cleanup 里一并删除，避免在系统 temp 留垃圾）
 SMOKE_DIRS: list[str] = []
+# M3 域冒烟建的实体 id（cleanup 按此精确删，不靠标题 LIKE 兜底）
+SMOKE_REVIEW_IDS: list[int] = []
+SMOKE_DOC_IDS: list[int] = []
 
 
 def call(method: str, url: str, body: dict | None = None, headers: dict | None = None):
@@ -59,6 +63,16 @@ def call(method: str, url: str, body: dict | None = None, headers: dict | None =
 def check(label: str, passed: bool, info: str = "") -> None:
     RESULTS.append((label, passed, info))
     print(f"  {'PASS' if passed else 'FAIL'}  {label}" + (f"  [{info}]" if info else ""))
+
+
+def call_raw(method: str, url: str):
+    """非 JSON 响应用（公开下载返回 text/markdown，json.loads 会炸）。"""
+    req = urllib.request.Request(url, method=method)
+    try:
+        with _OPENER.open(req, timeout=15) as resp:
+            return resp.status, resp.read()[:200]
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()[:200]
 
 
 def main() -> int:
@@ -1189,7 +1203,111 @@ def main() -> int:
     check("未知提醒 → 404 NOTIFICATION_NOT_FOUND", st == 404, f"{st}")
     call("DELETE", f"{api}/workflow/rules/{rule_id}", None, dev)
 
-    print("\n== 16. 旧接口回归 ==")
+    print("\n== 16. 复盘与报告（M3-B/C） ==")
+    from app.core.clock import local_today
+
+    today = local_today().isoformat()
+    st, rv_list = call("GET", f"{api}/reviews?kind=daily&date_from={today}&date_to={today}")
+    rows = rv_list.get("data") or []
+    check("GET /reviews 列表可读", st == 200, f"{st} n={len(rows)}")
+    existing = next((r for r in rows if r.get("period_start") == today), None)
+    if existing is None:
+        # 今日无稿才写入：用户真写过时绝不 PATCH 真实稿（禁止碰用户数据）
+        st, rv = call(
+            "POST",
+            f"{api}/reviews",
+            {
+                "kind": "daily",
+                "period_start": today,
+                "period_end": today,
+                "sections": {"one_line": "冒烟复盘"},
+            },
+            dev,
+        )
+        review_id = (rv.get("data") or {}).get("id")
+        check("POST /reviews 建当日草稿 201", st == 201 and bool(review_id), f"{st}")
+        if review_id:
+            SMOKE_REVIEW_IDS.append(review_id)
+            st, fin = call(
+                "PATCH",
+                f"{api}/reviews/{review_id}",
+                {"content": "冒烟复盘成稿", "status": "final"},
+                dev,
+            )
+            fin_data = fin.get("data") or {}
+            check(
+                "PATCH 定稿 final + version→2",
+                st == 200 and fin_data.get("status") == "final" and fin_data.get("version") == 2,
+                f"{st}",
+            )
+            st, _ = call("PATCH", f"{api}/reviews/{review_id}", {"base_version": 1, "content": "x"}, dev)
+            check("复盘 base_version 过期 → 409", st == 409, f"{st}")
+    else:
+        check("今日已有真实复盘，跳过写入（只读取证）", True, f"id={existing.get('id')}")
+
+    st, rep = call("POST", f"{api}/reports/generate", {"kind": "day"})
+    rep_data = rep.get("data") or {}
+    check(
+        "POST /reports/generate 日档出 Markdown",
+        st == 200 and bool(rep_data.get("markdown")) and rep_data.get("source") in ("mock", "model"),
+        f"{st} source={rep_data.get('source')}",
+    )
+    check("报告周期与今日对齐", rep_data.get("period_start") == today, str(rep_data.get("period_start")))
+    if existing is None and review_id:
+        check("当日有 final 复盘 → has_review=true", rep_data.get("has_review") is True)
+
+    print("\n== 17. 知识库分享短链与计数（M3-D/F） ==")
+    st, doc = call("POST", f"{api}/kb", {"title": "冒烟文档 分享锚点", "body": "# 冒烟\n正文", "tags": "冒烟,smoke"})
+    doc_id = (doc.get("data") or {}).get("id")
+    check("POST /kb 建文档 201", st == 201 and bool(doc_id), f"{st} id={doc_id}")
+    if doc_id:
+        SMOKE_DOC_IDS.append(doc_id)
+        st, upd = call("PATCH", f"{api}/kb/{doc_id}", {"title": "冒烟文档 分享锚点 v2", "base_version": 1})
+        check("PATCH 保存 version→2", st == 200 and (upd.get("data") or {}).get("version") == 2, f"{st}")
+        st, _ = call("PATCH", f"{api}/kb/{doc_id}", {"body": "x", "base_version": 1})
+        check("文档 base_version 过期 → 409", st == 409, f"{st}")
+        st, vers = call("GET", f"{api}/kb/{doc_id}/versions")
+        check("版本历史含 2 版", st == 200 and len(vers.get("data") or []) >= 2, f"{st}")
+        st, rb = call("POST", f"{api}/kb/{doc_id}/rollback", {"version_no": 1})
+        check("回滚 v1 落第三版", st == 200 and (rb.get("data") or {}).get("version") == 3, f"{st}")
+        st, pub = call("POST", f"{api}/kb/{doc_id}/publish")
+        token = (pub.get("data") or {}).get("share_token")
+        check("发布得 share_token", st == 200 and bool(token), f"{st}")
+        if token:
+            st, anon = call("GET", f"{api}/pub/{token}")
+            check(
+                "匿名可读 /pub/{token}",
+                st == 200 and (anon.get("title") or "").startswith("冒烟文档"),
+                f"{st}",
+            )
+            call("GET", f"{api}/pub/{token}")  # 同 IP 同日再读一次：view 必须被去重
+            st, dl = call_raw("GET", f"{api}/pub/{token}/download")
+            check("匿名下载 .md 200", st == 200 and b"#" in dl, f"{st}")
+            st, summ = call("GET", f"{api}/kb/stats/summary")
+            top = (summ.get("data") or {}).get("top") or []
+            mine = next((t for t in top if t.get("id") == doc_id), None)
+            check(
+                "计数卡：view 去重=1 / download=1",
+                st == 200 and mine is not None and mine.get("views") == 1 and mine.get("downloads") == 1,
+                f"{st} {mine}",
+            )
+            st, _ = call("POST", f"{api}/kb/{doc_id}/unpublish")
+            check("撤销发布 200", st == 200, f"{st}")
+            check("撤销后匿名 404", call("GET", f"{api}/pub/{token}")[0] == 404)
+
+    st, rk = call("GET", f"{api}/ranking?period=week")
+    rk_data = rk.get("data") or {}
+    check(
+        "GET /ranking 返回四项分 + 权重",
+        st == 200
+        and set((rk_data.get("scores") or {}).keys()) == {"output", "views", "share", "deposit"}
+        and (rk_data.get("weights") or {}).get("output") is not None,
+        f"{st} enabled={rk_data.get('enabled')}",
+    )
+    st, _ = call("POST", f"{api}/ranking/recompute?period=week")
+    check("POST /ranking/recompute 兜底重算 200", st == 200, f"{st}")
+
+    print("\n== 18. 旧接口回归 ==")
     st, legacy = call("GET", f"{api}/logs?limit=5")
     legacy_ok = st == 200 and (isinstance(legacy, list) or "data" in legacy or "items" in legacy)
     check("GET /logs 仍可用（旧表未受影响）", legacy_ok, f"{st} {str(legacy)[:80]}")
@@ -1197,7 +1315,7 @@ def main() -> int:
     check("OpenAPI 可生成", call("GET", f"{args.base}/openapi.json")[0] == 200)
 
     if not args.keep:
-        print("\n== 17. 清理冒烟数据 ==")
+        print("\n== 19. 清理冒烟数据 ==")
         cleanup()
         # 已经清过了，摘掉 atexit 钩子，避免退出时再扫一遍（幂等但多一次写库）
         atexit.unregister(cleanup)
@@ -1288,6 +1406,24 @@ def cleanup() -> None:
         conn.execute("DELETE FROM notifications WHERE title LIKE '冒烟%' OR body LIKE '%冒烟%'")
         conn.execute("DELETE FROM workflow_rules WHERE name LIKE '冒烟%'")
         conn.execute("DELETE FROM search_index WHERE title LIKE '%冒 烟%'")
+        # M3 域（M3-F 冒烟）：复盘 / 文档 / 版本 / 计数 / FTS。documents 不进 sync（无 change_log），
+        # review 进 sync（按 entity + 时间下界清）；ranking_snapshot 是派生数据，读即重算不动它。
+        for rid in SMOKE_REVIEW_IDS:
+            conn.execute(
+                "DELETE FROM change_log WHERE entity_type = 'review' AND entity_id = ? AND ts >= ?",
+                (str(rid), RUN_STARTED_AT),
+            )
+            conn.execute(
+                "DELETE FROM search_index WHERE entity = 'review' AND entity_id = ?", (str(rid),)
+            )
+            conn.execute("DELETE FROM reviews WHERE id = ?", (rid,))
+        for did in SMOKE_DOC_IDS:
+            conn.execute(
+                "DELETE FROM search_index WHERE entity = 'document' AND entity_id = ?", (str(did),)
+            )
+            conn.execute("DELETE FROM document_stats WHERE document_id = ?", (did,))
+            conn.execute("DELETE FROM document_versions WHERE document_id = ?", (did,))
+            conn.execute("DELETE FROM documents WHERE id = ?", (did,))
         conn.commit()
         left = conn.execute(
             "SELECT COUNT(*) FROM tasks WHERE title LIKE '冒烟任务 %' OR title LIKE '冒烟桥接-%'"
@@ -1303,9 +1439,12 @@ def cleanup() -> None:
             "SELECT COUNT(*) FROM log_entries WHERE title LIKE '冒烟桥接-%'"
         ).fetchone()[0]
         files_left = conn.execute("SELECT COUNT(*) FROM file_roots WHERE label LIKE '冒烟%'").fetchone()[0]
+        m3_left = conn.execute(
+            "SELECT COUNT(*) FROM reviews WHERE sections LIKE '%冒烟复盘%'"
+        ).fetchone()[0] + conn.execute("SELECT COUNT(*) FROM documents WHERE title LIKE '冒烟文档%'").fetchone()[0]
         print(
             f"  已清理（冒烟 tasks {len(ids)} / 旧记录 {len(log_ids)}），"
-            f"残留 tasks={left} info={info_left} files={files_left} "
+            f"残留 tasks={left} info={info_left} files={files_left} m3={m3_left} "
             f"change_log={logs_left} log_entries={legacy_left}"
         )
     finally:

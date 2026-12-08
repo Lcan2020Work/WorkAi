@@ -12,7 +12,14 @@ from typing import Any, List, Optional, Sequence, Tuple
 
 from sqlalchemy import func, select
 
-from app.db.models import Document, DocumentStat, DocumentVersion, Experience, Review
+from app.db.models import (
+    Document,
+    DocumentStat,
+    DocumentVersion,
+    Experience,
+    RankingSnapshot,
+    Review,
+)
 from app.db.models.base import now_utc
 from app.modules.info.repo import InfoRepository
 
@@ -78,6 +85,17 @@ class ReviewRepository(InfoRepository):
         rows = list(self._session.execute(stmt).scalars().all())
         next_cursor = rows[-1].id if len(rows) == size else None
         return rows, next_cursor, total
+
+    def count_final_between(self, owner_id: Optional[int], start: date, end: date) -> int:
+        """周期内定稿数（M3-F 评分项 output 的 finals；period_start 含端点）。"""
+        stmt = select(func.count()).select_from(Review).where(
+            Review.owner_id == owner_id,
+            Review.deleted_at.is_(None),
+            Review.status == "final",
+            Review.period_start >= start,
+            Review.period_start <= end,
+        )
+        return int(self._session.execute(stmt).scalar_one() or 0)
 
 
 class DocumentRepository(InfoRepository):
@@ -234,6 +252,67 @@ class DocumentRepository(InfoRepository):
             stmt = stmt.where(DocumentStat.owner_id.in_(ids))
         return {kind: int(n or 0) for kind, n in self._session.execute(stmt).all()}
 
+    def count_created_between(
+        self, owner_ids: Optional[Sequence[int]], start_utc: datetime, end_utc: datetime
+    ) -> int:
+        """周期内新建文档数（M3-F 评分项 output 的 docs）。"""
+        where: List[Any] = [
+            Document.deleted_at.is_(None),
+            Document.created_at >= start_utc,
+            Document.created_at < end_utc,
+        ]
+        where.extend(self._owner_predicates(owner_ids=owner_ids))
+        stmt = select(func.count()).select_from(Document).where(*where)
+        return int(self._session.execute(stmt).scalar_one() or 0)
+
+    def kind_counts_between(
+        self, owner_ids: Optional[Sequence[int]], start_utc: datetime, end_utc: datetime
+    ) -> dict:
+        """周期内 view/download/share 事件数（M3-F 评分项 views / share）。"""
+        where: List[Any] = [
+            DocumentStat.occurred_at >= start_utc,
+            DocumentStat.occurred_at < end_utc,
+        ]
+        if owner_ids is not None:
+            ids = [int(i) for i in owner_ids]
+            if not ids:
+                return {}
+            where.append(DocumentStat.owner_id.in_(ids))
+        stmt = (
+            select(DocumentStat.kind, func.count())
+            .where(*where)
+            .group_by(DocumentStat.kind)
+        )
+        return {kind: int(n or 0) for kind, n in self._session.execute(stmt).all()}
+
+    def top_documents(self, owner_ids: Optional[Sequence[int]], *, limit: int = 5) -> List[dict]:
+        """个人计数卡的 Top 内容（按 view 降序，再按总事件降序、id 升序）。"""
+        where: List[Any] = [Document.deleted_at.is_(None)]
+        where.extend(self._owner_predicates(owner_ids=owner_ids))
+        stmt = (
+            select(Document.id, Document.title, DocumentStat.kind, func.count())
+            .join(Document, Document.id == DocumentStat.document_id)
+            .where(*where)
+            .group_by(Document.id, Document.title, DocumentStat.kind)
+        )
+        agg: dict = {}
+        for doc_id, title, kind, n in self._session.execute(stmt).all():
+            row = agg.setdefault(
+                int(doc_id),
+                {"id": int(doc_id), "title": title or "未命名", "views": 0, "downloads": 0, "shares": 0},
+            )
+            if kind == "view":
+                row["views"] = int(n or 0)
+            elif kind == "download":
+                row["downloads"] = int(n or 0)
+            elif kind == "share":
+                row["shares"] = int(n or 0)
+        ordered = sorted(
+            agg.values(),
+            key=lambda r: (-r["views"], -(r["downloads"] + r["shares"]), r["id"]),
+        )
+        return ordered[:limit]
+
 
 class ExperienceRepository(InfoRepository):
     model = Experience
@@ -250,3 +329,50 @@ class ExperienceRepository(InfoRepository):
     }
     patchable = {"title", "body", "tags", "status", "ext"}
     searchable = ("title", "body", "tags")
+
+
+class RankingRepository:
+    """评分卡快照（M3-F）：派生数据，**不写 change_log**、可重算（D-26/TD-40）。
+
+    唯一键 (owner_id, period, period_start) 是 upsert 的幂等前提：同周期重复
+    计算只刷新分数与 computed_at，weights 随当次配置留痕。
+    """
+
+    def __init__(self, session: Any) -> None:
+        self._session = session
+
+    def get(
+        self, owner_id: Optional[int], period: str, period_start: date
+    ) -> Optional[RankingSnapshot]:
+        stmt = select(RankingSnapshot).where(
+            RankingSnapshot.owner_id == owner_id,
+            RankingSnapshot.period == period,
+            RankingSnapshot.period_start == period_start,
+        )
+        return self._session.execute(stmt).scalars().first()
+
+    def upsert(
+        self,
+        owner_id: Optional[int],
+        period: str,
+        period_start: date,
+        period_end: date,
+        scores: dict,
+        weights: dict,
+        total: float,
+    ) -> RankingSnapshot:
+        row = self.get(owner_id, period, period_start)
+        if row is None:
+            row = RankingSnapshot(
+                owner_id=owner_id,
+                period=period,
+                period_start=period_start,
+                period_end=period_end,
+            )
+            self._session.add(row)
+        row.scores = scores
+        row.weights = weights
+        row.total = float(total)
+        row.computed_at = now_utc()
+        self._session.flush()
+        return row

@@ -14,6 +14,7 @@ import {
   deleteTemplate,
   runTemplates,
 } from '@/api/logs'
+import { getRankingSettings, updateRankingSettings } from '@/api/metrics'
 import { useOfflineStore } from '@/stores/offline'
 import { useOverviewStore } from '@/stores/overview'
 import { useTaskStore } from '@/stores/task'
@@ -22,6 +23,7 @@ import type { HudSegment, ScopeItem } from '@/types/hud'
 import { cardData } from '@/types/overview'
 import type { ThemeMode } from '@/stores/theme'
 import type { ViewMode } from '@/stores/viewMode'
+import type { RankingWeights } from '@/types/metrics'
 import type { LogType, Recur, Template } from '@/types/log'
 import { LOG_TYPES } from '@/types/log'
 import { LOG_TYPE_META } from '@/utils/logMeta'
@@ -116,6 +118,7 @@ function onSysSelect(key: string) {
 onMounted(() => {
   void ov.refresh()
   void refreshTemplates().catch(() => undefined)
+  void refreshRanking()
   window.addEventListener(SOUND_EVENT, onSoundSync)
 })
 
@@ -187,6 +190,78 @@ function onToneChange(v: string) {
   setSoundTuning({ tone: Number(v) as TuneDir })
   onSoundSync()
   playSound('confirm')
+}
+
+/* 十二轮（M3-F）：排名与评分配置（§3.6 / §七）——写需 settings:*（仅 admin+；单机 AUTH 关闭时为 super_admin）。
+ * 本地区块只负责「收集 + 前端预校合计 100」，公式口径与服务端 metrics_service 同源。 */
+const rankEnabledChoice = ref<'on' | 'off'>('on')
+const rankEnabledOptions: { value: 'on' | 'off'; label: string }[] = [
+  { value: 'on', label: '启用' },
+  { value: 'off', label: '停用' },
+]
+const rankWeights = ref<RankingWeights | null>(null)
+const rankDefaults = ref<RankingWeights | null>(null)
+const rankSaving = ref(false)
+
+const RANK_WEIGHT_FIELDS: { key: keyof RankingWeights; label: string; hint: string }[] = [
+  { key: 'output', label: '产出', hint: '定稿×20 + 完成×2 + 文档×5' },
+  { key: 'views', label: '传播', hint: '阅览×5' },
+  { key: 'share', label: '分享', hint: '(分享+下载)×20' },
+  { key: 'deposit', label: '沉淀', hint: '(资料+经验)×10' },
+]
+
+/** 收敛输入框脏值：空/越界 → 0-100 整数（服务端 normalize_weights 同口径兜底）。 */
+function cleanWeights(): RankingWeights | null {
+  if (!rankWeights.value) return null
+  const out = { ...rankWeights.value }
+  for (const key of Object.keys(out) as (keyof RankingWeights)[]) {
+    const n = Math.round(Number(out[key]) || 0)
+    out[key] = Math.max(0, Math.min(100, n))
+  }
+  return out
+}
+
+const rankWeightSum = computed(() => {
+  const cleaned = cleanWeights()
+  return cleaned ? Object.values(cleaned).reduce((a, b) => a + b, 0) : 0
+})
+
+async function refreshRanking() {
+  try {
+    const data = await getRankingSettings()
+    rankEnabledChoice.value = data.enabled ? 'on' : 'off'
+    rankWeights.value = { ...data.weights }
+    rankDefaults.value = { ...data.defaults }
+  } catch {
+    // 读失败保持未加载态：区块显示只读提示，不伪造默认值
+  }
+}
+
+function onResetWeights() {
+  if (rankDefaults.value) rankWeights.value = { ...rankDefaults.value }
+}
+
+async function onSaveRanking() {
+  const weights = cleanWeights()
+  if (!weights || rankSaving.value || !offline.online) return
+  if (Object.values(weights).reduce((a, b) => a + b, 0) !== 100) {
+    toast.push('四项权重合计必须为 100', 'warning')
+    return
+  }
+  rankSaving.value = true
+  try {
+    const data = await updateRankingSettings({
+      enabled: rankEnabledChoice.value === 'on',
+      weights,
+    })
+    rankEnabledChoice.value = data.enabled ? 'on' : 'off'
+    rankWeights.value = { ...data.weights }
+    toast.push('排名配置已保存：下次读取评分卡时按新权重计算', 'info')
+  } catch (err) {
+    toast.pushError(err, '排名配置保存失败（写配置需 settings:* 权限）')
+  } finally {
+    rankSaving.value = false
+  }
 }
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -300,6 +375,56 @@ async function onRun() {
           <span class="truncate">backend/data/worklog_data.db</span>
         </div>
       </div>
+    </GlassCard>
+
+    <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 1">
+      <div class="mb-1 flex items-center justify-between">
+        <h3 class="m-0 text-base font-semibold">排名与评分（运营度量）</h3>
+        <button
+          class="btn-glow btn-sm"
+          type="button"
+          :disabled="rankSaving || !offline.online || !rankWeights"
+          @click="onSaveRanking"
+        >
+          {{ rankSaving ? '保存中…' : '保存' }}
+        </button>
+      </div>
+      <p class="settings-desc">
+        §七 四项归一化分（0-100）按权重加权得总分；快照随评分一起留权重痕迹，改权重只影响之后的计算。
+        写配置需 settings:*（仅管理员；单机模式默认具备）。
+      </p>
+      <template v-if="rankWeights">
+        <div class="mb-4">
+          <span class="field-label">评分开关</span>
+          <Segmented v-model="rankEnabledChoice" :options="rankEnabledOptions" />
+        </div>
+        <div class="grid gap-3 md:grid-cols-4">
+          <div v-for="row in RANK_WEIGHT_FIELDS" :key="row.key">
+            <label class="field-label" :for="`rank-w-${row.key}`">
+              {{ row.label }}（{{ row.hint }}）
+            </label>
+            <input
+              :id="`rank-w-${row.key}`"
+              v-model.number="rankWeights[row.key]"
+              class="field-input"
+              type="number"
+              min="0"
+              max="100"
+            />
+          </div>
+        </div>
+        <div class="mt-3 flex items-center gap-3">
+          <span class="settings-desc m-0">
+            合计
+            <b :class="{ 'text-rose-400': rankWeightSum !== 100 }">{{ rankWeightSum }}</b>
+            / 100
+          </span>
+          <button class="btn-glow btn-ghost btn-sm" type="button" @click="onResetWeights">
+            恢复默认
+          </button>
+        </div>
+      </template>
+      <p v-else class="settings-desc">配置加载中…（离线或后端不可用时不可编辑）</p>
     </GlassCard>
 
     <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 2">
@@ -421,10 +546,11 @@ async function onRun() {
     <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 4">
       <h3 class="mt-0 text-base font-semibold">关于</h3>
       <p class="settings-desc">
-        WorkAi v0.8.0 · Vue 3 + Vite + TypeScript + Tailwind CSS v4 / FastAPI + SQLite。
+        WorkAi v0.9.0 · Vue 3 + Vite + TypeScript + Tailwind CSS v4 / FastAPI + SQLite。
         已内置：计时与专注统计、优先级与截止日、标签与链接、子任务、看板拖拽、时间轴、
         重复任务模板、自动化规则引擎（触发器 → 条件 → 动作，支持试运行与运行历史）、 AI 简报 / 建议
-        / 报告、命令面板（Ctrl+K）、PWA 安装与离线同步队列、
+        / 报告、命令面板（Ctrl+K）、PWA 安装与离线同步队列、每日复盘与周报月报、
+        知识库与分享短链、经验素材库、运营度量（评分卡 + 计数卡）、
         Android（Capacitor）、桌面精灵（Electron）与 Docker 一键部署。 版本历史见
         CHANGELOG.md，迭代流程见 docs/RELEASE.md，部署运维见 docs/DEPLOYMENT.md。
       </p>

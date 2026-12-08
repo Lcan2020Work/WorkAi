@@ -122,6 +122,26 @@ class InfoRepository:
         next_cursor = rows[-1].id if len(rows) == size else None
         return rows, next_cursor, total
 
+    def count_between(
+        self,
+        owner_ids: Optional[Sequence[int]],
+        start_utc: datetime,
+        end_utc: datetime,
+    ) -> int:
+        """窗口内新增数（M3-F 资料沉评分项：materials / experience 共用）。
+
+        窗口语义与 tasks.done_between 同款：`[start_utc, end_utc)` 半开区间，
+        时间列用 `created_at`（naive UTC）——业务日边界由调用方用 clock 展开。
+        """
+        where: List[Any] = [
+            self.model.deleted_at.is_(None),
+            self.model.created_at >= start_utc,
+            self.model.created_at < end_utc,
+        ]
+        where.extend(self._owner_predicates(owner_ids=owner_ids))
+        count_stmt = select(func.count()).select_from(self.model).where(*where)
+        return int(self._session.execute(count_stmt).scalar_one() or 0)
+
     # ---------------- 写 ----------------
     def create(self, owner_id: Optional[int], fields: Dict[str, Any]) -> Any:
         payload = {k: v for k, v in fields.items() if k in self.creatable and v is not None}

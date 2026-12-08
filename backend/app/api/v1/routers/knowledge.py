@@ -13,7 +13,7 @@ from app.core.deps import get_uow
 from app.core.policies import deny, require, scope_owner_ids
 from app.db.models import User
 from app.db.uow import UnitOfWork
-from app.modules.growth import service
+from app.modules.growth import metrics_service, service
 from app.modules.growth.schemas import (
     DocumentCreate,
     DocumentItem,
@@ -21,6 +21,7 @@ from app.modules.growth.schemas import (
     DocumentMetaListOut,
     DocumentPatch,
     DocumentRollback,
+    DocumentStatsItem,
     DocumentVersionListOut,
 )
 from app.modules.info.service import ForbiddenRead
@@ -167,4 +168,14 @@ def rollback_document(
     data = service.rollback_document(
         uow, user.id, document_id, payload.version_no, device_id=device_id
     )
+    return {"data": data, "meta": None}
+
+
+@router.get("/stats/summary", response_model=DocumentStatsItem)
+def document_stats_summary(
+    user: User = Depends(require("kb:write")),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    """个人计数卡（M3-F）：我的阅览 / 下载 / 分享 + Top 内容（终身口径）。"""
+    data = metrics_service.content_stats(uow, user.id)
     return {"data": data, "meta": None}

@@ -126,7 +126,7 @@ onBeforeUnmount(() => kill?.())
   <div ref="mask" class="boot-mask" @click="finish">
     <div ref="flash" class="boot-flash" aria-hidden="true"></div>
     <div ref="box" class="boot-box">
-      <div class="boot-title">WORKAI · POST <span>v0.8.0</span></div>
+      <div class="boot-title">WORKAI · POST <span>v0.9.0</span></div>
       <div v-for="l in lines" :key="l.key" class="boot-line" :data-state="l.state">
         <i class="boot-lamp" aria-hidden="true"></i>
         <span class="boot-key">{{ l.key }}</span>

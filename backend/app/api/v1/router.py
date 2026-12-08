@@ -17,9 +17,11 @@ from app.api.v1.routers import (
     overview,
     projects,
     public,
+    ranking,
     reports,
     reviews,
     search,
+    settings,
     setup,
     stats,
     sync,
@@ -54,6 +56,8 @@ protected.include_router(search.router)  # M2-D 全局搜索（FTS5 检索 + rei
 protected.include_router(notifications.router)  # M2-D 提醒中心（TD-07）
 protected.include_router(reviews.router)  # M3-A 复盘（含月报惰性预生成 D-23）
 protected.include_router(reports.router)  # M3-C 报告生成（任务事实+复盘摘录，不落库）
+protected.include_router(ranking.router)  # M3-F 评分卡（惰性重算 + 可配可关）
+protected.include_router(settings.router)  # M3-F 单机设置（排名权重/开关，settings:*）
 protected.include_router(knowledge.router)  # M3-A 知识库（版本/发布/分享）
 protected.include_router(experience.router)  # M3-A 经验素材
 protected.include_router(overview.router)  # M1 首屏唯一数据源

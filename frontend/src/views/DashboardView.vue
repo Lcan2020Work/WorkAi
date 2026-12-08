@@ -15,6 +15,7 @@ import {
 } from '@/api/tasks'
 import BriefingCard from '@/components/business/BriefingCard.vue'
 import FocusTimer from '@/components/business/FocusTimer.vue'
+import GrowthMetrics from '@/components/business/GrowthMetrics.vue'
 import LogCard from '@/components/business/LogCard.vue'
 import LogForm from '@/components/business/LogForm.vue'
 import TrendChart from '@/components/business/TrendChart.vue'
@@ -1020,6 +1021,11 @@ async function onSubtaskRemove(logId: number, subtaskId: number) {
           </div>
         </div>
       </GlassCard>
+    </section>
+
+    <!-- 运营度量（M3-F）：自看评分卡 + 个人计数卡；自取数，不动 /overview 九卡契约 -->
+    <section data-reveal>
+      <GrowthMetrics />
     </section>
 
     <Transition :css="false" appear @enter="modalEnter" @leave="modalLeave">
