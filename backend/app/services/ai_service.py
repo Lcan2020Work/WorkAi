@@ -221,3 +221,15 @@ def report(range_: str, logs: list[dict[str, Any]], focus_total: int) -> tuple[s
     if reply is not None:
         return reply, "model"
     return _mock_report(range_, logs, focus_total), "mock"
+
+
+def report_from_facts(kind_label: str, facts: str) -> Optional[str]:
+    """M3-C：由任务事实 + 复盘摘录生成报告正文（新口径，替代 legacy logs 源）。
+
+    返回 None = 未配置模型 / 调用失败，由调用方（growth.report_service）回落本地规则。
+    """
+    return _model_chat(
+        "你是专业的工作汇报撰写助手，输出 Markdown。",
+        f"以下是用户的工作事实与复盘摘录：\n{facts}\n\n"
+        f"请生成一份结构化的工作{kind_label}（Markdown，含概览 / 已完成 / 进行中 / 风险与阻塞 / 下一步计划）。",
+    )

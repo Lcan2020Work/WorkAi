@@ -17,6 +17,7 @@ ReviewStatus = Literal["draft", "final"]
 ReviewVisibility = Literal["private", "team"]
 ExperienceKind = Literal["pitfall", "trick", "script", "template", "case"]
 ExperienceStatus = Literal["active", "archived"]
+ReportKind = Literal["day", "week", "month"]
 
 
 # ── reviews ─────────────────────────────────────────────────────────────
@@ -171,3 +172,21 @@ class ExperienceOut(BaseModel):
 
 ExperienceItem = ApiResponse[ExperienceOut]
 ExperienceListOut = ApiResponse[List[ExperienceOut]]
+
+
+# ── 报告（M3-C，不落库：事实的即时视图）────────────────────────────────
+class ReportGenerate(BaseModel):
+    kind: ReportKind = "day"
+    anchor: Optional[date] = None  # 缺省 = 本地今天（按 kind 展开周期）
+
+
+class ReportOut(BaseModel):
+    markdown: str
+    source: str  # model / mock（与 /ai/* 同约定）
+    kind: str
+    period_start: date
+    period_end: date
+    has_review: bool = False  # 同周期是否已有复盘（前端提示「去补复盘」）
+
+
+ReportItem = ApiResponse[ReportOut]
