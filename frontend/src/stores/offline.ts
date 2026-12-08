@@ -79,6 +79,15 @@ function parseReviewPath(url: string): { id?: number } | null {
   return { id: m[1] ? Number(m[1]) : undefined }
 }
 
+/** 经验素材 REST 路径（M3-E）：`/experience` 与 `/experience/{id}` 可协议化
+ * （后端 `_dispatch_experience` 只收 create/update/delete，与服务层同纪律）。 */
+function parseExperiencePath(url: string): { id?: number } | null {
+  const path = url.split('?')[0]
+  const m = /^\/experience(?:\/(\d+))?\/?$/.exec(path)
+  if (!m) return null
+  return { id: m[1] ? Number(m[1]) : undefined }
+}
+
 /** D-9：计时 op 入队时捕获客户端当前时刻（naive UTC，ADR-011），重放不用服务器时间——
  * 否则离线计时的起始/结束时间系统性错。在线请求不带 at，由服务端取当前时刻。 */
 function nowUtcNaive(): string {
@@ -247,6 +256,29 @@ function opFromRequest(method: string, url: string, data: unknown): OutboxOp {
       minutes: null,
       kind: null,
       summary: summarize('review', kind, data ?? payload, review.id ?? null),
+    }
+    if (op.base_version !== null && op.payload) delete op.payload.base_version
+    return op
+  }
+
+  // M3-E：经验素材（后端 _dispatch_experience 只收 create/update/delete；kind 不可改由服务层拦）
+  const experience = parseExperiencePath(url)
+  if (experience) {
+    const kind: SyncOpKind =
+      m === 'delete' ? 'delete' : m === 'post' && !experience.id ? 'create' : 'update'
+    const payload: Record<string, unknown> = { ...body }
+    const op: OutboxOp = {
+      ...base,
+      client_op_id: idb.newId(),
+      entity: 'experience',
+      op: kind,
+      entity_id: experience.id ?? null,
+      ref_uuid: kind === 'create' ? idb.newId() : null,
+      base_version: typeof payload.base_version === 'number' ? payload.base_version : null,
+      payload,
+      minutes: null,
+      kind: null,
+      summary: summarize('experience', kind, data ?? payload, experience.id ?? null),
     }
     if (op.base_version !== null && op.payload) delete op.payload.base_version
     return op

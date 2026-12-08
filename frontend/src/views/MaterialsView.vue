@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { isQueuedError } from '@/api/client'
+import { createExperience } from '@/api/experience'
 import {
   createMaterial,
   deleteMaterial,
@@ -67,6 +68,7 @@ const total = computed(() => onlineTotal.value ?? rows.value.length)
 const loading = ref(true)
 const saving = ref(false)
 const actionId = ref<number | null>(null)
+const convertingId = ref<number | null>(null)
 
 /** 新建表单：kind 固定后不可改（D-22），所以 kind 只在创建时选择。 */
 const showForm = ref(false)
@@ -180,6 +182,36 @@ async function remove(row: Material) {
 
 function statusTone(status: MaterialStatus): string {
   return status === 'active' ? 'success' : status === 'inbox' ? 'warning' : 'neutral'
+}
+
+// ── 一键转素材（M3-E）：三类字段互斥，转存正文按 kind 取对应列 ──────────────
+function materialBody(row: Material): string {
+  if (row.kind === 'note') return row.body ?? ''
+  if (row.kind === 'link') return row.url ?? ''
+  return row.rel_path ?? ''
+}
+
+async function toExperience(row: Material) {
+  if (convertingId.value !== null) return
+  convertingId.value = row.id
+  try {
+    await createExperience(
+      {
+        kind: 'case',
+        title: row.title,
+        body: materialBody(row),
+        tags: row.tags,
+        source: 'material',
+        source_ref: `material:${row.id}`,
+      },
+      `exp-from-material-${row.id}-${Date.now()}`,
+    )
+    toast.push('已存为经验素材（案例），可在素材库补充归类与标签', 'success')
+  } catch (err) {
+    if (!isQueuedError(err)) toast.pushError(err, '转存素材失败')
+  } finally {
+    convertingId.value = null
+  }
 }
 </script>
 
@@ -329,6 +361,15 @@ function statusTone(status: MaterialStatus): string {
               </span>
             </div>
             <div class="flex shrink-0 gap-2">
+              <button
+                class="kind-btn"
+                type="button"
+                :disabled="convertingId === row.id"
+                title="把这条资料存进经验素材库（案例），来源回链本条资料"
+                @click="toExperience(row)"
+              >
+                {{ convertingId === row.id ? '转存中…' : '存为素材' }}
+              </button>
               <button
                 v-if="row.kind === 'file'"
                 class="kind-btn"
