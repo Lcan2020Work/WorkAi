@@ -46,9 +46,12 @@ docs/
 │   ├── M0.md                    M0-A 后端地基实录
 │   ├── M0-C.md                  M0-C 前端地基 + outbox 协议对齐实录
 │   └── M0-B.md                  M0-B 质量体系实录（两批已收工，含§十一 生产库误删事故）
+├── releases/                  ← Release 正文归档（与 GitHub Release 页面逐字一致；tag 不回填）
+│   ├── v1.0.0.md                v1.0.0 归档正文（tag `ca7cc60`；含 0009 笔误与版本载体勘误注记）
+│   └── v1.0.1.md                v1.0.1 正文（tag `17f94e2`；含打标后 5 个勘误提交说明）
 ├── DESIGN_SYSTEM.md           设计系统 v1（M7 升级 v2）
 ├── DEPLOYMENT.md              部署（本地 / Docker）
-├── RELEASE.md                 发布检查单与版本号 7 处落点（真源只有一处）
+├── RELEASE.md                 发布检查单与版本号落点（8 处手写 + 1 处自动派生，真源只有一处）
 └── ROADMAP.md                 v0.5.0 的历史四周计划（保留作沿革，新排期看 MILESTONES.md）
 ```
 
@@ -63,7 +66,8 @@ docs/
 | 里程碑开工 | 建 `30-PRODUCT/<板块>.md`（要解决的问题、卡片数据契约、验收） |
 | 里程碑收工 | 建 `iterations/Mx.md`（用模板），刷新技术债台账，更新 `CHANGELOG.md` + tag |
 | 发现新缺陷 / 债 | **必须登记编号**（`TD-xx`）进 `SYSTEM.md §七`，不允许只写在代码注释里 |
-| 发布 | 走 `RELEASE.md` 检查单（版本号 **7 处落点**，真源只有 `backend/app/core/config.py`） |
+| 发布 | 走 `RELEASE.md` 检查单（版本号落点清单见步骤 3，真源只有 `backend/app/core/config.py`） |
+| 发 Release / 补勘误注记 | GitHub Release 正文与 `releases/vX.Y.Z.md` 保持逐字一致；已发布 tag 不回填，勘误写进正文注记 |
 
 规则：
 
