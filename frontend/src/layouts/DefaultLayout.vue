@@ -20,7 +20,7 @@ import ToastHost from '@/components/ui/ToastHost.vue'
 import { useViewMode } from '@/composables/useViewMode'
 import { useCockpitAlerts } from '@/composables/useCockpitAlerts'
 import { useCockpitKeys } from '@/composables/useCockpitKeys'
-import { NAV_SECTIONS, type NavItem } from '@/config/nav'
+import { LOGOUT_HINT, NAV_SECTIONS, type NavItem } from '@/config/nav'
 import { useAlertHistoryStore } from '@/stores/alerts'
 import { useAuthStore } from '@/stores/auth'
 import { useOfflineStore } from '@/stores/offline'
@@ -119,12 +119,13 @@ function onAlertSelect(key: string) {
   }
 }
 
-/** 注销（M4a）：只有登录形态才撤令牌；单机模式保持「无登录态」的既有语义。 */
+/** 注销（M4a / M4b-E）：确认框明示「只清令牌，本地库保留」（LOGOUT_HINT 单一真源）。 */
 async function handleLogout() {
   if (!auth.modeOn) {
     toast.push('当前为单机模式（未启用登录），无需退出', 'info')
     return
   }
+  if (!window.confirm(LOGOUT_HINT)) return
   await auth.logout()
   toast.push('已退出登录：本地数据完整保留', 'success')
   await router.replace('/login')

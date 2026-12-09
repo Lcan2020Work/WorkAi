@@ -38,6 +38,11 @@ export const useAuthStore = defineStore('auth', () => {
   const displayName = computed(
     () => session.value?.user.display_name || session.value?.user.username || '',
   )
+  /** 登录后默认首屏（users.ext.default_page；白名单三值，缺失/非法回落 /overview）。 */
+  const homePath = computed(() => {
+    const page = session.value?.user.preferences?.default_page
+    return page === '/tasks/today' || page === '/schedule' ? page : '/overview'
+  })
 
   /** main.ts 调用一次：把 authSession 模块的会话变化同步进响应式状态。 */
   function init() {
@@ -144,6 +149,7 @@ export const useAuthStore = defineStore('auth', () => {
     modeOn,
     mustChangePassword,
     displayName,
+    homePath,
     init,
     ensureModeLoaded,
     ensureBootstrapChecked,

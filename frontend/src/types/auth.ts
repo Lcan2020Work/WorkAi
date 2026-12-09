@@ -5,13 +5,17 @@
  * 字段名错一位就是「登录成功但下一个请求 401」这类不报错的静默故障。
  */
 
-/** 后端 AuthUserInfo 原样镜像。 */
+import type { Preferences } from './me'
+
+/** 后端 AuthUserInfo 原样镜像（M4b-E：登录即带偏好，前端据此直达默认首屏）。 */
 export interface AuthUser {
   id: number
   username: string
   display_name: string
   role: string
   must_change_password: boolean
+  /** users.ext 三键白名单（后端 normalize 后总是齐全；老会话可缺省）。 */
+  preferences?: Preferences
 }
 
 /** 登录 / 刷新响应（TokenPayload）。 */

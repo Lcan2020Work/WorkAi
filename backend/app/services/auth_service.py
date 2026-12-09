@@ -29,7 +29,7 @@ from app.core.security import (
 from app.db.engine import session_scope
 from app.db.models import RefreshToken, User
 from app.db.models.base import now_utc
-from app.services import audit
+from app.services import audit, user_prefs
 
 INVALID_CREDENTIALS = "用户名或密码错误"
 
@@ -41,6 +41,9 @@ def _user_payload(user: User) -> dict:
         "display_name": user.display_name or "",
         "role": user.role,
         "must_change_password": bool(user.must_change_password),
+        # M4b-E：登录即带个人偏好（users.ext 三键白名单，user_prefs 唯一真源），
+        # 前端据 default_page 直达默认首屏
+        "preferences": user_prefs.normalize(user.ext),
     }
 
 

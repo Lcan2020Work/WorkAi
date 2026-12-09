@@ -107,6 +107,12 @@ def test_login_success_issues_tokens(auth_env, client):
         "display_name": "Alice",
         "role": "member",
         "must_change_password": False,
+        # M4b-E：登录即带偏好（users.ext 三键白名单，未设置过即默认值）
+        "preferences": {
+            "default_page": "/overview",
+            "card_order": [],
+            "reminder_time": "09:30",
+        },
     }
     assert data["access_token"].count(".") == 2  # JWT 三段
 

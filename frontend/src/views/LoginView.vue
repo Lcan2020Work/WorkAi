@@ -25,10 +25,10 @@ const password = ref('')
 const loading = ref(false)
 const errorMsg = ref('')
 
-/** 来源页：守卫跳转时写入 ?redirect=；只接受站内绝对路径，防开放重定向。 */
+/** 来源页：守卫跳转时写入 ?redirect=；无来源时按本人偏好直达默认首屏（M4b-E）。 */
 const redirect = computed(() => {
   const q = route.query.redirect
-  return typeof q === 'string' && q.startsWith('/') && !q.startsWith('//') ? q : '/overview'
+  return typeof q === 'string' && q.startsWith('/') && !q.startsWith('//') ? q : auth.homePath
 })
 
 onMounted(() => {

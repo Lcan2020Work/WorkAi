@@ -15,6 +15,7 @@ import {
   runTemplates,
 } from '@/api/logs'
 import { getRankingSettings, updateRankingSettings } from '@/api/metrics'
+import { getAiProvider, getNotifySchedule, updateNotifySchedule } from '@/api/me'
 import { useOfflineStore } from '@/stores/offline'
 import { useOverviewStore } from '@/stores/overview'
 import { useTaskStore } from '@/stores/task'
@@ -24,6 +25,7 @@ import { cardData } from '@/types/overview'
 import type { ThemeMode } from '@/stores/theme'
 import type { ViewMode } from '@/stores/viewMode'
 import type { RankingWeights } from '@/types/metrics'
+import type { AiProvider, NotifySchedule } from '@/types/me'
 import type { LogType, Recur, Template } from '@/types/log'
 import { LOG_TYPES } from '@/types/log'
 import { LOG_TYPE_META } from '@/utils/logMeta'
@@ -119,6 +121,8 @@ onMounted(() => {
   void ov.refresh()
   void refreshTemplates().catch(() => undefined)
   void refreshRanking()
+  void refreshAiProvider()
+  void refreshNotify()
   window.addEventListener(SOUND_EVENT, onSoundSync)
 })
 
@@ -265,6 +269,42 @@ async function onSaveRanking() {
 }
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+
+/* 十三轮（M4b-E）：AI provider 只读掩码（settings:read）+ 提醒时段（GET settings:read /
+ * PUT settings:*）——provider 真值在 .env，网页不写 key（D-18）；时段与 jobs.run_due
+ * 同源（app/services/notify_schedule.py），保存后 keeper 下一轮即生效。 */
+const aiProvider = ref<AiProvider | null>(null)
+const notifyTimes = ref<NotifySchedule | null>(null)
+const notifySaving = ref(false)
+
+async function refreshAiProvider() {
+  try {
+    aiProvider.value = await getAiProvider()
+  } catch {
+    // 权限不足 / 离线：保持未加载态，区块显示「需 settings:read」提示
+  }
+}
+
+async function refreshNotify() {
+  try {
+    notifyTimes.value = await getNotifySchedule()
+  } catch {
+    // 同上：不伪造默认值
+  }
+}
+
+async function onSaveNotify() {
+  if (!notifyTimes.value || notifySaving.value || !offline.online) return
+  notifySaving.value = true
+  try {
+    notifyTimes.value = await updateNotifySchedule(notifyTimes.value)
+    toast.push('提醒时段已保存：keeper 下一轮巡检按新时刻执行', 'info')
+  } catch (err) {
+    toast.pushError(err, '提醒时段保存失败（写配置需 settings:* 权限）')
+  } finally {
+    notifySaving.value = false
+  }
+}
 
 const tplTitle = ref('')
 const tplRecur = ref<Recur>('daily')
@@ -425,6 +465,80 @@ async function onRun() {
         </div>
       </template>
       <p v-else class="settings-desc">配置加载中…（离线或后端不可用时不可编辑）</p>
+    </GlassCard>
+
+    <GlassCard :level="2" class="stagger-in p-6" style="--i: 2">
+      <div class="mb-1 flex items-center justify-between">
+        <h3 class="m-0 text-base font-semibold">AI Provider（只读）</h3>
+        <span v-if="aiProvider" class="proj-chip">
+          {{ aiProvider.configured ? '已配置' : '未配置' }}
+        </span>
+      </div>
+      <p class="settings-desc">
+        provider 真值来自后端 .env（OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL）；
+        网页不写 key（D-18），轮换密钥请改 .env 后重启后端。
+      </p>
+      <div v-if="aiProvider" class="flex flex-col gap-3 text-sm settings-desc">
+        <div class="flex justify-between gap-3">
+          <span>基址</span>
+          <span class="truncate font-semibold">{{ aiProvider.base_url }}</span>
+        </div>
+        <div class="flex justify-between gap-3">
+          <span>模型</span>
+          <span class="font-semibold">{{ aiProvider.model }}</span>
+        </div>
+        <div class="flex justify-between gap-3">
+          <span>API Key</span>
+          <span class="font-semibold">{{
+            aiProvider.configured ? aiProvider.key_masked : '未配置'
+          }}</span>
+        </div>
+      </div>
+      <p v-else class="settings-desc">
+        provider 信息加载中…（需 settings:read 权限；离线或权限不足时不可读）
+      </p>
+    </GlassCard>
+
+    <GlassCard :level="2" class="stagger-in p-6" style="--i: 2">
+      <div class="mb-1 flex items-center justify-between">
+        <h3 class="m-0 text-base font-semibold">提醒时段（每日作业）</h3>
+        <button
+          class="btn-glow btn-sm"
+          type="button"
+          :disabled="notifySaving || !offline.online || !notifyTimes"
+          @click="onSaveNotify"
+        >
+          {{ notifySaving ? '保存中…' : '保存' }}
+        </button>
+      </div>
+      <p class="settings-desc">
+        逾期提醒与复盘提醒的到点时刻（本地时区）；keeper 每轮读取本配置，保存后下一轮巡检即生效。
+        写配置需 settings:*（仅管理员）。
+      </p>
+      <template v-if="notifyTimes">
+        <div class="grid gap-3 md:grid-cols-2">
+          <div>
+            <label class="field-label" for="notify-overdue">逾期提醒</label>
+            <input
+              id="notify-overdue"
+              v-model="notifyTimes.overdue_at"
+              class="field-input"
+              type="time"
+            />
+          </div>
+          <div>
+            <label class="field-label" for="notify-review">复盘提醒</label>
+            <input
+              id="notify-review"
+              v-model="notifyTimes.review_reminder_at"
+              class="field-input"
+              type="time"
+            />
+          </div>
+        </div>
+        <p class="settings-desc">默认 09:30 / 18:30；非法时刻由服务端收敛回默认。</p>
+      </template>
+      <p v-else class="settings-desc">时段配置加载中…（需 settings:read 权限）</p>
     </GlassCard>
 
     <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 2">

@@ -46,6 +46,8 @@ class AuthUserInfo(BaseModel):
     display_name: str = ""
     role: str
     must_change_password: bool
+    # M4b-E：登录即带个人偏好（users.ext 三键白名单；前端据此直达默认首屏）
+    preferences: dict = Field(default_factory=dict)
 
 
 class TokenPayload(BaseModel):
