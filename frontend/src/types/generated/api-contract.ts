@@ -11,6 +11,19 @@
 /** 全部端点与支持的方法（小写）。键即后端挂载路径。 */
 export const API_PATHS = {
   '/api/v1/admin/adopt-local-data': ['post'],
+  '/api/v1/admin/audit': ['get'],
+  '/api/v1/admin/backups': ['get', 'post'],
+  '/api/v1/admin/backups/{name}/restore': ['post'],
+  '/api/v1/admin/db/reset': ['post'],
+  '/api/v1/admin/export': ['get'],
+  '/api/v1/admin/groups': ['get', 'post'],
+  '/api/v1/admin/groups/{group_id}': ['patch'],
+  '/api/v1/admin/groups/{group_id}/members': ['put'],
+  '/api/v1/admin/import': ['post'],
+  '/api/v1/admin/registration': ['get'],
+  '/api/v1/admin/registration/toggle': ['post'],
+  '/api/v1/admin/secret/rotate': ['post'],
+  '/api/v1/admin/storage': ['get'],
   '/api/v1/admin/users': ['get', 'post'],
   '/api/v1/admin/users/{user_id}/activate': ['post'],
   '/api/v1/admin/users/{user_id}/deactivate': ['post'],
@@ -21,6 +34,11 @@ export const API_PATHS = {
   '/api/v1/ai/chat': ['post'],
   '/api/v1/ai/report': ['post'],
   '/api/v1/ai/suggest': ['post'],
+  '/api/v1/assistant/chat/stream': ['post'],
+  '/api/v1/assistant/conversations': ['get', 'post'],
+  '/api/v1/assistant/conversations/{conversation_id}': ['delete', 'get', 'patch'],
+  '/api/v1/assistant/tool-calls/{tool_call_id}/confirm': ['post'],
+  '/api/v1/assistant/tool-calls/{tool_call_id}/reject': ['post'],
   '/api/v1/auth/change-password': ['post'],
   '/api/v1/auth/login': ['post'],
   '/api/v1/auth/logout': ['post'],
@@ -33,12 +51,23 @@ export const API_PATHS = {
   '/api/v1/captures/{capture_id}/file-to-task': ['post'],
   '/api/v1/events': ['get', 'post'],
   '/api/v1/events/{event_id}': ['delete', 'get', 'patch'],
+  '/api/v1/experience': ['get', 'post'],
+  '/api/v1/experience/{experience_id}': ['delete', 'get', 'patch'],
   '/api/v1/files/audit': ['post'],
   '/api/v1/files/index': ['post'],
   '/api/v1/files/roots': ['get', 'post'],
   '/api/v1/files/roots/{root_id}': ['delete'],
   '/api/v1/health': ['get'],
   '/api/v1/health/ready': ['get'],
+  '/api/v1/insights/members/today': ['get'],
+  '/api/v1/kb': ['get', 'post'],
+  '/api/v1/kb/{document_id}': ['delete', 'get', 'patch'],
+  '/api/v1/kb/{document_id}/publish': ['post'],
+  '/api/v1/kb/{document_id}/rollback': ['post'],
+  '/api/v1/kb/{document_id}/unpublish': ['post'],
+  '/api/v1/kb/{document_id}/versions': ['get'],
+  '/api/v1/kb/stats/summary': ['get'],
+  '/api/v1/kb/tree': ['get'],
   '/api/v1/logs': ['get', 'post'],
   '/api/v1/logs/{log_id}': ['delete', 'patch'],
   '/api/v1/logs/{log_id}/focus': ['post'],
@@ -48,14 +77,31 @@ export const API_PATHS = {
   '/api/v1/logs/subtasks/{subtask_id}': ['delete', 'patch'],
   '/api/v1/materials': ['get', 'post'],
   '/api/v1/materials/{material_id}': ['delete', 'get', 'patch'],
+  '/api/v1/me/preferences': ['get', 'put'],
+  '/api/v1/me/profile': ['get', 'patch'],
+  '/api/v1/me/usage': ['get'],
   '/api/v1/notifications': ['get'],
   '/api/v1/notifications/{notification_id}/read': ['post'],
   '/api/v1/notifications/read-all': ['post'],
   '/api/v1/overview': ['get'],
   '/api/v1/projects': ['get', 'post'],
   '/api/v1/projects/{project_id}': ['delete', 'get', 'patch'],
+  '/api/v1/pub/{token}': ['get'],
+  '/api/v1/pub/{token}/download': ['get'],
+  '/api/v1/ranking': ['get'],
+  '/api/v1/ranking/recompute': ['post'],
+  '/api/v1/reports/generate': ['post'],
+  '/api/v1/reviews': ['get', 'post'],
+  '/api/v1/reviews/{review_id}': ['delete', 'get', 'patch'],
+  '/api/v1/reviews/{review_id}/comments': ['get', 'post'],
+  '/api/v1/reviews/{review_id}/status': ['patch'],
+  '/api/v1/reviews/{review_id}/submit': ['post'],
+  '/api/v1/reviews/generate': ['post'],
   '/api/v1/search': ['get'],
   '/api/v1/search/reindex': ['post'],
+  '/api/v1/settings/ai': ['get'],
+  '/api/v1/settings/notify': ['get', 'put'],
+  '/api/v1/settings/ranking': ['get', 'put'],
   '/api/v1/setup/status': ['get'],
   '/api/v1/setup/superadmin': ['post'],
   '/api/v1/stats/today': ['get'],
@@ -92,6 +138,14 @@ export interface SchemaAdoptLocalOut {
   tables?: Record<string, number>
 }
 
+/** GET /settings/ai：真值来自 .env，网页只读掩码（D-18：网页不写 key）。 */
+export interface SchemaAiProviderOut {
+  base_url: string
+  configured: boolean
+  key_masked?: string
+  model: string
+}
+
 export interface SchemaApiResponseAdoptLocalOut {
   data?: SchemaAdoptLocalOut | null
   detail?: string | null
@@ -99,8 +153,36 @@ export interface SchemaApiResponseAdoptLocalOut {
   meta?: SchemaPageMeta | null
 }
 
+export interface SchemaApiResponseAiProviderOut {
+  data?: SchemaAiProviderOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseAuditPageOut {
+  data?: SchemaAuditPageOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
 export interface SchemaApiResponseAuthModeOut {
   data?: SchemaAuthModeOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseBackupListOut {
+  data?: SchemaBackupListOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseBackupOut {
+  data?: SchemaBackupOut | null
   detail?: string | null
   error?: SchemaErrorBody | null
   meta?: SchemaPageMeta | null
@@ -120,8 +202,29 @@ export interface SchemaApiResponseChangePasswordResult {
   meta?: SchemaPageMeta | null
 }
 
+export interface SchemaApiResponseDbResetOut {
+  data?: SchemaDbResetOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
 export interface SchemaApiResponsedict {
   data?: Record<string, unknown> | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseDocumentOut {
+  data?: SchemaDocumentOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseDocumentStatsOut {
+  data?: SchemaDocumentStatsOut | null
   detail?: string | null
   error?: SchemaErrorBody | null
   meta?: SchemaPageMeta | null
@@ -134,8 +237,29 @@ export interface SchemaApiResponseEventOut {
   meta?: SchemaPageMeta | null
 }
 
+export interface SchemaApiResponseExperienceOut {
+  data?: SchemaExperienceOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
 export interface SchemaApiResponseFileRootOut {
   data?: SchemaFileRootOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseGroupWrapOut {
+  data?: SchemaGroupWrapOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseImportOut {
+  data?: SchemaImportOut | null
   detail?: string | null
   error?: SchemaErrorBody | null
   meta?: SchemaPageMeta | null
@@ -148,6 +272,27 @@ export interface SchemaApiResponseListCaptureOut {
   meta?: SchemaPageMeta | null
 }
 
+export interface SchemaApiResponseListDocumentMeta {
+  data?: SchemaDocumentMeta[] | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseListDocumentOut {
+  data?: SchemaDocumentOut[] | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseListDocumentVersionOut {
+  data?: SchemaDocumentVersionOut[] | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
 export interface SchemaApiResponseListEventOut {
   data?: SchemaEventOut[] | null
   detail?: string | null
@@ -155,8 +300,22 @@ export interface SchemaApiResponseListEventOut {
   meta?: SchemaPageMeta | null
 }
 
+export interface SchemaApiResponseListExperienceOut {
+  data?: SchemaExperienceOut[] | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
 export interface SchemaApiResponseListFileRootOut {
   data?: SchemaFileRootOut[] | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseListGroupOut {
+  data?: SchemaGroupOut[] | null
   detail?: string | null
   error?: SchemaErrorBody | null
   meta?: SchemaPageMeta | null
@@ -171,6 +330,20 @@ export interface SchemaApiResponseListMaterialOut {
 
 export interface SchemaApiResponseListProjectOut {
   data?: SchemaProjectOut[] | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseListReviewCommentOut {
+  data?: SchemaReviewCommentOut[] | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseListReviewOut {
+  data?: SchemaReviewOut[] | null
   detail?: string | null
   error?: SchemaErrorBody | null
   meta?: SchemaPageMeta | null
@@ -211,8 +384,29 @@ export interface SchemaApiResponseNotificationOut {
   meta?: SchemaPageMeta | null
 }
 
+export interface SchemaApiResponseNotifyScheduleOut {
+  data?: SchemaNotifyScheduleOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
 export interface SchemaApiResponseOverviewPayload {
   data?: SchemaOverviewPayload | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponsePreferencesOut {
+  data?: SchemaPreferencesOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseProfileOut {
+  data?: SchemaProfileOut | null
   detail?: string | null
   error?: SchemaErrorBody | null
   meta?: SchemaPageMeta | null
@@ -232,6 +426,27 @@ export interface SchemaApiResponsePushResult {
   meta?: SchemaPageMeta | null
 }
 
+export interface SchemaApiResponseRankingOut {
+  data?: SchemaRankingOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseRankingSettingsOut {
+  data?: SchemaRankingSettingsOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseRegistrationOut {
+  data?: SchemaRegistrationOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
 export interface SchemaApiResponseReindexResult {
   data?: SchemaReindexResult | null
   detail?: string | null
@@ -239,8 +454,36 @@ export interface SchemaApiResponseReindexResult {
   meta?: SchemaPageMeta | null
 }
 
+export interface SchemaApiResponseReportOut {
+  data?: SchemaReportOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
 export interface SchemaApiResponseResetPasswordOut {
   data?: SchemaResetPasswordOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseRestoreOut {
+  data?: SchemaRestoreOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseReviewCommentOut {
+  data?: SchemaReviewCommentOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseReviewOut {
+  data?: SchemaReviewOut | null
   detail?: string | null
   error?: SchemaErrorBody | null
   meta?: SchemaPageMeta | null
@@ -260,8 +503,22 @@ export interface SchemaApiResponseSearchResultOut {
   meta?: SchemaPageMeta | null
 }
 
+export interface SchemaApiResponseSecretRotateOut {
+  data?: SchemaSecretRotateOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
 export interface SchemaApiResponseSetupStatusOut {
   data?: SchemaSetupStatusOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseStorageOut {
+  data?: SchemaStorageOut | null
   detail?: string | null
   error?: SchemaErrorBody | null
   meta?: SchemaPageMeta | null
@@ -283,6 +540,13 @@ export interface SchemaApiResponseTaskOut {
 
 export interface SchemaApiResponseTokenPayload {
   data?: SchemaTokenPayload | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseUsageCounts {
+  data?: SchemaUsageCounts | null
   detail?: string | null
   error?: SchemaErrorBody | null
   meta?: SchemaPageMeta | null
@@ -325,6 +589,26 @@ export interface SchemaappschemaslogSubtaskOut {
   title: string
 }
 
+export interface SchemaAuditItemOut {
+  action: string
+  actor_id?: number | null
+  actor_name?: string | null
+  created_at?: string | null
+  detail?: string | null
+  id: number
+  ip?: string | null
+  result?: string
+  target_id?: string | null
+  target_type?: string | null
+}
+
+export interface SchemaAuditPageOut {
+  items?: SchemaAuditItemOut[]
+  next_cursor?: string | null
+  page_size?: number
+  total?: number
+}
+
 /** 登录开关公开探测（前端守卫唯一判据）：只暴露布尔值，不泄露账号信息。 */
 export interface SchemaAuthModeOut {
   auth_enabled: boolean
@@ -334,8 +618,26 @@ export interface SchemaAuthUserInfo {
   display_name?: string
   id: number
   must_change_password: boolean
+  permissions?: string[]
+  preferences?: Record<string, unknown>
   role: string
   username: string
+}
+
+export interface SchemaBackupListOut {
+  items?: SchemaBackupOut[]
+  pending?: Record<string, unknown> | null
+}
+
+export interface SchemaBackupOut {
+  alembic_head?: string | null
+  app_version?: string | null
+  created_at?: string | null
+  has_manifest?: boolean
+  modified_at?: string | null
+  name: string
+  sha256?: string | null
+  size?: number
 }
 
 /** 创建首位超级管理员：密码由本人设定（服务端不做临时口令流程）。 */
@@ -402,11 +704,100 @@ export interface SchemaChatResponse {
   source: 'model' | 'mock'
 }
 
+/** SSE 对话入参（§4.2）：新会话可省略 conversation_id。 */
+export interface SchemaChatStreamRequest {
+  conversation_id?: number | null
+  query: string
+  use_rag?: boolean
+}
+
+export interface SchemaConversationCreateRequest {
+  title?: string | null
+}
+
+export interface SchemaConversationPatchRequest {
+  title: string
+}
+
 export interface SchemaDayStats {
   date: string
   done: number
   focus_min: number
   total: number
+}
+
+export interface SchemaDbResetIn {
+  confirm?: string
+}
+
+export interface SchemaDbResetOut {
+  cleared: Record<string, number>
+  kept: string[]
+}
+
+export interface SchemaDocumentCreate {
+  body?: string
+  parent_id?: number | null
+  tags?: string | null
+  title?: string
+}
+
+export interface SchemaDocumentMeta {
+  id: number
+  parent_id?: number | null
+  status: string
+  title: string
+  updated_at?: string | null
+}
+
+export interface SchemaDocumentOut {
+  body: string
+  created_at?: string | null
+  id: number
+  owner_id?: number | null
+  parent_id?: number | null
+  published_at?: string | null
+  share_token?: string | null
+  status: string
+  tags?: string | null
+  title: string
+  updated_at?: string | null
+  version?: number
+}
+
+export interface SchemaDocumentPatch {
+  base_version?: number | null
+  body?: string | null
+  parent_id?: number | null
+  tags?: string | null
+  title?: string | null
+}
+
+export interface SchemaDocumentRollback {
+  version_no: number
+}
+
+/** 个人计数卡（终身口径）：我的阅览 / 下载 / 分享 + Top 内容。 */
+export interface SchemaDocumentStatsOut {
+  downloads?: number
+  shares?: number
+  top?: SchemaDocumentStatTop[]
+  views?: number
+}
+
+export interface SchemaDocumentStatTop {
+  downloads?: number
+  id: number
+  shares?: number
+  title: string
+  views?: number
+}
+
+export interface SchemaDocumentVersionOut {
+  body: string
+  created_at?: string | null
+  title: string
+  version_no: number
 }
 
 /** 用现有记录试运行规则，不落库。 */
@@ -469,6 +860,41 @@ export interface SchemaEventPatch {
   title?: string | null
 }
 
+export interface SchemaExperienceCreate {
+  body?: string
+  client_uuid?: string | null
+  kind?: 'pitfall' | 'trick' | 'script' | 'template' | 'case'
+  source?: string | null
+  source_ref?: string | null
+  status?: 'active' | 'archived'
+  tags?: string | null
+  title?: string
+}
+
+export interface SchemaExperienceOut {
+  body: string
+  created_at?: string | null
+  id: number
+  kind: string
+  owner_id?: number | null
+  source?: string
+  source_ref?: string | null
+  status: string
+  tags?: string | null
+  title: string
+  updated_at?: string | null
+  version?: number
+}
+
+export interface SchemaExperiencePatch {
+  base_version?: number | null
+  body?: string | null
+  kind?: string | null
+  status?: 'active' | 'archived' | null
+  tags?: string | null
+  title?: string | null
+}
+
 /** 桥操作审计上报（§八）：detail 不含完整路径，op/result 服务层再校验一次。 */
 export interface SchemaFileAuditReport {
   code?: string | null
@@ -527,8 +953,78 @@ export interface SchemaFocusAdd {
   minutes: number
 }
 
+export interface SchemaGroupCreateIn {
+  code?: string | null
+  description?: string | null
+  leader_id?: number | null
+  name: string
+}
+
+export interface SchemaGroupMemberOut {
+  display_name?: string | null
+  role_in_group?: string
+  user_id: number
+  username?: string | null
+}
+
+export interface SchemaGroupMembersIn {
+  user_ids?: number[]
+}
+
+export interface SchemaGroupOut {
+  code?: string | null
+  description?: string | null
+  id: number
+  is_active?: boolean
+  leader_id?: number | null
+  leader_name?: string | null
+  member_count?: number
+  members?: SchemaGroupMemberOut[]
+  name: string
+}
+
+export interface SchemaGroupPatchIn {
+  code?: string | null
+  description?: string | null
+  is_active?: boolean | null
+  leader_id?: number | null
+  name?: string | null
+}
+
+export interface SchemaGroupWrapOut {
+  group: SchemaGroupOut
+}
+
 export interface SchemaHTTPValidationError {
   detail?: SchemaValidationError[]
+}
+
+export interface SchemaImportOut {
+  mode: string
+  report: Record<string, unknown>
+  totals: Record<string, unknown>
+}
+
+/** 每成员一行；数字口径全部复用 /overview 同一谓词（§5.1，不另立聚合 SQL）。 */
+export interface SchemaInsightMemberOut {
+  display_name?: string
+  done_today?: number
+  focus_min_today?: number
+  last_activity_at?: string | null
+  open_overdue?: number
+  review_submitted_today?: boolean
+  role?: string
+  user_id: number
+  username: string
+}
+
+export interface SchemaInsightMembersOut {
+  data?: SchemaInsightMemberOut[] | null
+  meta?: SchemaInsightMeta | null
+}
+
+export interface SchemaInsightMeta {
+  note?: string | null
 }
 
 export interface SchemaLogCreate {
@@ -640,6 +1136,16 @@ export interface SchemaNotificationOut {
   title: string
 }
 
+export interface SchemaNotifyScheduleIn {
+  overdue_at: string
+  review_reminder_at: string
+}
+
+export interface SchemaNotifyScheduleOut {
+  overdue_at: string
+  review_reminder_at: string
+}
+
 export interface SchemaOpError {
   code: string
   message: string
@@ -677,6 +1183,43 @@ export interface SchemaPageMeta {
   page_size?: number
   server_time?: string | null
   total?: number | null
+}
+
+/** PUT /me/preferences：三键全量（default_page 白名单与 user_prefs 一致）。 */
+export interface SchemaPreferencesIn {
+  card_order?: string[]
+  default_page?: '/overview' | '/tasks/today' | '/schedule'
+  reminder_time?: string
+}
+
+export interface SchemaPreferencesOut {
+  card_order?: string[]
+  default_page?: string
+  reminder_time?: string
+}
+
+/** GET /me/profile：档案可读面（username 只读、role/primary_group 只读）。 */
+export interface SchemaProfileOut {
+  avatar?: string | null
+  display_name?: string
+  email?: string | null
+  id: number
+  job_title?: string | null
+  last_login_at?: string | null
+  phone?: string | null
+  primary_group_id?: number | null
+  primary_group_name?: string
+  role: string
+  username: string
+}
+
+/** PATCH /me/profile：仅自助字段白名单（§七）。 */
+export interface SchemaProfilePatch {
+  avatar?: string | null
+  display_name?: string | null
+  email?: string | null
+  job_title?: string | null
+  phone?: string | null
 }
 
 export interface SchemaProjectCreate {
@@ -737,6 +1280,13 @@ export interface SchemaProjectStatsOut {
   total: number
 }
 
+export interface SchemaPublicDocumentOut {
+  author?: string | null
+  body: string
+  published_at?: string | null
+  title: string
+}
+
 /** 一条离线操作。payload 内容按 op 类型由对应 schema 校验（校验失败=该条 failed，不拒整批）。 */
 export interface SchemaPushOp {
   base_version?: number | null
@@ -767,12 +1317,59 @@ export interface SchemaPushResult {
   server_time?: string | null
 }
 
+/** 评分卡（enabled=false 时只回开关与权重，不返回分数——§七）。 */
+export interface SchemaRankingOut {
+  computed_at?: string | null
+  enabled: boolean
+  facts?: Record<string, number>
+  period: string
+  period_end?: string | null
+  period_start?: string | null
+  scores?: Record<string, number>
+  total?: number
+  weights?: Record<string, number>
+}
+
+export interface SchemaRankingSettingsOut {
+  defaults: Record<string, number>
+  enabled: boolean
+  weights: Record<string, number>
+}
+
+/** PUT /settings/ranking：两项都可缺省（只改一项）；权重合法性与合计 100 由服务层拦。 */
+export interface SchemaRankingSettingsPatch {
+  enabled?: boolean | null
+  weights?: Record<string, number> | null
+}
+
 export interface SchemaRefreshRequest {
   refresh_token: string
 }
 
+export interface SchemaRegistrationOut {
+  registration_enabled: boolean
+}
+
+export interface SchemaRegistrationToggleIn {
+  enabled: boolean
+}
+
 export interface SchemaReindexResult {
   counts?: Record<string, number>
+}
+
+export interface SchemaReportGenerate {
+  anchor?: string | null
+  kind?: 'day' | 'week' | 'month'
+}
+
+export interface SchemaReportOut {
+  has_review?: boolean
+  kind: string
+  markdown: string
+  period_end: string
+  period_start: string
+  source: string
 }
 
 export interface SchemaReportRequest {
@@ -793,6 +1390,75 @@ export interface SchemaResetPasswordOut {
 /** 冲突销账入参（B6 / §四.12 D-12）。 */
 export interface SchemaResolveRequest {
   resolution: 'local' | 'remote' | 'merged' | 'discarded'
+}
+
+export interface SchemaRestoreOut {
+  alembic_head?: string | null
+  name: string
+  pending: boolean
+  restart_required: boolean
+}
+
+export interface SchemaReviewCommentCreate {
+  body: string
+}
+
+export interface SchemaReviewCommentOut {
+  author_name?: string
+  body: string
+  created_at?: string | null
+  id: number
+  owner_id?: number | null
+  review_id: number
+}
+
+export interface SchemaReviewCreate {
+  client_uuid?: string | null
+  content?: string | null
+  kind?: 'daily' | 'weekly' | 'monthly'
+  period_end: string
+  period_start: string
+  sections?: Record<string, string> | null
+  source?: string | null
+  status?: 'draft' | 'final' | 'submitted' | 'reviewed'
+  visibility?: 'private' | 'team'
+}
+
+export interface SchemaReviewGenerate {
+  kind?: 'daily' | 'weekly' | 'monthly'
+  period_start?: string | null
+}
+
+export interface SchemaReviewOut {
+  body_visible?: boolean
+  content?: string | null
+  created_at?: string | null
+  id: number
+  kind: string
+  owner_id?: number | null
+  period_end: string
+  period_start: string
+  sections?: Record<string, string> | null
+  source?: string
+  status: string
+  submitted_at?: string | null
+  updated_at?: string | null
+  version?: number
+  visibility: string
+}
+
+export interface SchemaReviewPatch {
+  base_version?: number | null
+  content?: string | null
+  kind?: string | null
+  sections?: Record<string, string> | null
+  status?: 'draft' | 'final' | 'submitted' | 'reviewed' | null
+  visibility?: 'private' | 'team' | null
+}
+
+/** PATCH /reviews/{id}/status：仅允许 submitted → reviewed（幂等）。 */
+export interface SchemaReviewStatusPatch {
+  status: string
 }
 
 export interface SchemaRoleAssignedOut {
@@ -865,10 +1531,21 @@ export interface SchemaSearchResultOut {
   q: string
 }
 
+export interface SchemaSecretRotateOut {
+  revoked_refresh_tokens: number
+  rotated: boolean
+}
+
 /** 公开探测：开关 + 是否还需要创建首位超管（不暴露账号细节）。 */
 export interface SchemaSetupStatusOut {
   auth_enabled: boolean
   needs_bootstrap: boolean
+}
+
+export interface SchemaStorageOut {
+  backups: Record<string, unknown>
+  database: Record<string, unknown>
+  tables?: Record<string, unknown>[]
 }
 
 export interface SchemaSubtaskPatch {
@@ -1016,6 +1693,23 @@ export interface SchemaTokenPayload {
   refresh_token: string
   token_type?: string
   user: SchemaAuthUserInfo
+}
+
+/** 拒绝工具：reason 仅留档（脱敏进 tool_result，不落消息正文）。 */
+export interface SchemaToolRejectRequest {
+  reason?: string | null
+}
+
+/** 成就与用量：本人行数切片（§七「不新造聚合」）。 */
+export interface SchemaUsageCounts {
+  captures?: number
+  documents?: number
+  events?: number
+  experiences?: number
+  materials?: number
+  reviews?: number
+  tasks?: number
+  time_entries?: number
 }
 
 /** 停用 / 启用 / 解锁的通用结果。 */

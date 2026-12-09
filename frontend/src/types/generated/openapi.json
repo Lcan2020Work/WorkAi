@@ -31,6 +31,35 @@
     "title": "AdoptLocalOut",
     "type": "object"
    },
+   "AiProviderOut": {
+    "description": "GET /settings/ai：真值来自 .env，网页只读掩码（D-18：网页不写 key）。",
+    "properties": {
+     "base_url": {
+      "title": "Base Url",
+      "type": "string"
+     },
+     "configured": {
+      "title": "Configured",
+      "type": "boolean"
+     },
+     "key_masked": {
+      "default": "",
+      "title": "Key Masked",
+      "type": "string"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     }
+    },
+    "required": [
+     "configured",
+     "base_url",
+     "model"
+    ],
+    "title": "AiProviderOut",
+    "type": "object"
+   },
    "ApiResponse_AdoptLocalOut_": {
     "properties": {
      "data": {
@@ -78,6 +107,100 @@
     "title": "ApiResponse[AdoptLocalOut]",
     "type": "object"
    },
+   "ApiResponse_AiProviderOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AiProviderOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[AiProviderOut]",
+    "type": "object"
+   },
+   "ApiResponse_AuditPageOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AuditPageOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[AuditPageOut]",
+    "type": "object"
+   },
    "ApiResponse_AuthModeOut_": {
     "properties": {
      "data": {
@@ -123,6 +246,100 @@
      }
     },
     "title": "ApiResponse[AuthModeOut]",
+    "type": "object"
+   },
+   "ApiResponse_BackupListOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BackupListOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[BackupListOut]",
+    "type": "object"
+   },
+   "ApiResponse_BackupOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BackupOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[BackupOut]",
     "type": "object"
    },
    "ApiResponse_CaptureOut_": {
@@ -219,6 +436,147 @@
     "title": "ApiResponse[ChangePasswordResult]",
     "type": "object"
    },
+   "ApiResponse_DbResetOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DbResetOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[DbResetOut]",
+    "type": "object"
+   },
+   "ApiResponse_DocumentOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DocumentOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[DocumentOut]",
+    "type": "object"
+   },
+   "ApiResponse_DocumentStatsOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DocumentStatsOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[DocumentStatsOut]",
+    "type": "object"
+   },
    "ApiResponse_EventOut_": {
     "properties": {
      "data": {
@@ -266,6 +624,53 @@
     "title": "ApiResponse[EventOut]",
     "type": "object"
    },
+   "ApiResponse_ExperienceOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ExperienceOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[ExperienceOut]",
+    "type": "object"
+   },
    "ApiResponse_FileRootOut_": {
     "properties": {
      "data": {
@@ -311,6 +716,100 @@
      }
     },
     "title": "ApiResponse[FileRootOut]",
+    "type": "object"
+   },
+   "ApiResponse_GroupWrapOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GroupWrapOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[GroupWrapOut]",
+    "type": "object"
+   },
+   "ApiResponse_ImportOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ImportOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[ImportOut]",
     "type": "object"
    },
    "ApiResponse_List_CaptureOut__": {
@@ -364,6 +863,159 @@
     "title": "ApiResponse[List[CaptureOut]]",
     "type": "object"
    },
+   "ApiResponse_List_DocumentMeta__": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DocumentMeta"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Data"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[List[DocumentMeta]]",
+    "type": "object"
+   },
+   "ApiResponse_List_DocumentOut__": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DocumentOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Data"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[List[DocumentOut]]",
+    "type": "object"
+   },
+   "ApiResponse_List_DocumentVersionOut__": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DocumentVersionOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Data"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[List[DocumentVersionOut]]",
+    "type": "object"
+   },
    "ApiResponse_List_EventOut__": {
     "properties": {
      "data": {
@@ -415,6 +1067,57 @@
     "title": "ApiResponse[List[EventOut]]",
     "type": "object"
    },
+   "ApiResponse_List_ExperienceOut__": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ExperienceOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Data"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[List[ExperienceOut]]",
+    "type": "object"
+   },
    "ApiResponse_List_FileRootOut__": {
     "properties": {
      "data": {
@@ -464,6 +1167,57 @@
      }
     },
     "title": "ApiResponse[List[FileRootOut]]",
+    "type": "object"
+   },
+   "ApiResponse_List_GroupOut__": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/GroupOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Data"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[List[GroupOut]]",
     "type": "object"
    },
    "ApiResponse_List_MaterialOut__": {
@@ -566,6 +1320,108 @@
      }
     },
     "title": "ApiResponse[List[ProjectOut]]",
+    "type": "object"
+   },
+   "ApiResponse_List_ReviewCommentOut__": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ReviewCommentOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Data"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[List[ReviewCommentOut]]",
+    "type": "object"
+   },
+   "ApiResponse_List_ReviewOut__": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ReviewOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Data"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[List[ReviewOut]]",
     "type": "object"
    },
    "ApiResponse_List_TaskOut__": {
@@ -811,6 +1667,53 @@
     "title": "ApiResponse[NotificationOut]",
     "type": "object"
    },
+   "ApiResponse_NotifyScheduleOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/NotifyScheduleOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[NotifyScheduleOut]",
+    "type": "object"
+   },
    "ApiResponse_OverviewPayload_": {
     "properties": {
      "data": {
@@ -856,6 +1759,100 @@
      }
     },
     "title": "ApiResponse[OverviewPayload]",
+    "type": "object"
+   },
+   "ApiResponse_PreferencesOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PreferencesOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[PreferencesOut]",
+    "type": "object"
+   },
+   "ApiResponse_ProfileOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ProfileOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[ProfileOut]",
     "type": "object"
    },
    "ApiResponse_ProjectOut_": {
@@ -952,6 +1949,147 @@
     "title": "ApiResponse[PushResult]",
     "type": "object"
    },
+   "ApiResponse_RankingOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RankingOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[RankingOut]",
+    "type": "object"
+   },
+   "ApiResponse_RankingSettingsOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RankingSettingsOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[RankingSettingsOut]",
+    "type": "object"
+   },
+   "ApiResponse_RegistrationOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RegistrationOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[RegistrationOut]",
+    "type": "object"
+   },
    "ApiResponse_ReindexResult_": {
     "properties": {
      "data": {
@@ -999,6 +2137,53 @@
     "title": "ApiResponse[ReindexResult]",
     "type": "object"
    },
+   "ApiResponse_ReportOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ReportOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[ReportOut]",
+    "type": "object"
+   },
    "ApiResponse_ResetPasswordOut_": {
     "properties": {
      "data": {
@@ -1044,6 +2229,147 @@
      }
     },
     "title": "ApiResponse[ResetPasswordOut]",
+    "type": "object"
+   },
+   "ApiResponse_RestoreOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RestoreOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[RestoreOut]",
+    "type": "object"
+   },
+   "ApiResponse_ReviewCommentOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ReviewCommentOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[ReviewCommentOut]",
+    "type": "object"
+   },
+   "ApiResponse_ReviewOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ReviewOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[ReviewOut]",
     "type": "object"
    },
    "ApiResponse_RoleAssignedOut_": {
@@ -1140,6 +2466,53 @@
     "title": "ApiResponse[SearchResultOut]",
     "type": "object"
    },
+   "ApiResponse_SecretRotateOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SecretRotateOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[SecretRotateOut]",
+    "type": "object"
+   },
    "ApiResponse_SetupStatusOut_": {
     "properties": {
      "data": {
@@ -1185,6 +2558,53 @@
      }
     },
     "title": "ApiResponse[SetupStatusOut]",
+    "type": "object"
+   },
+   "ApiResponse_StorageOut_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StorageOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[StorageOut]",
     "type": "object"
    },
    "ApiResponse_SyncState_": {
@@ -1326,6 +2746,53 @@
      }
     },
     "title": "ApiResponse[TokenPayload]",
+    "type": "object"
+   },
+   "ApiResponse_UsageCounts_": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/UsageCounts"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ErrorBody"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ApiResponse[UsageCounts]",
     "type": "object"
    },
    "ApiResponse_UserActionResult_": {
@@ -1471,6 +2938,140 @@
     "title": "ApiResponse[dict]",
     "type": "object"
    },
+   "AuditItemOut": {
+    "properties": {
+     "action": {
+      "title": "Action",
+      "type": "string"
+     },
+     "actor_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Actor Id"
+     },
+     "actor_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Actor Name"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "ip": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ip"
+     },
+     "result": {
+      "default": "ok",
+      "title": "Result",
+      "type": "string"
+     },
+     "target_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Target Id"
+     },
+     "target_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Target Type"
+     }
+    },
+    "required": [
+     "id",
+     "action"
+    ],
+    "title": "AuditItemOut",
+    "type": "object"
+   },
+   "AuditPageOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/AuditItemOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Cursor"
+     },
+     "page_size": {
+      "default": 50,
+      "title": "Page Size",
+      "type": "integer"
+     },
+     "total": {
+      "default": 0,
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "title": "AuditPageOut",
+    "type": "object"
+   },
    "AuthModeOut": {
     "description": "登录开关公开探测（前端守卫唯一判据）：只暴露布尔值，不泄露账号信息。",
     "properties": {
@@ -1500,6 +3101,18 @@
       "title": "Must Change Password",
       "type": "boolean"
      },
+     "permissions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Permissions",
+      "type": "array"
+     },
+     "preferences": {
+      "additionalProperties": true,
+      "title": "Preferences",
+      "type": "object"
+     },
      "role": {
       "title": "Role",
       "type": "string"
@@ -1516,6 +3129,109 @@
      "must_change_password"
     ],
     "title": "AuthUserInfo",
+    "type": "object"
+   },
+   "BackupListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/BackupOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "pending": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pending"
+     }
+    },
+    "title": "BackupListOut",
+    "type": "object"
+   },
+   "BackupOut": {
+    "properties": {
+     "alembic_head": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alembic Head"
+     },
+     "app_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "App Version"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "has_manifest": {
+      "default": false,
+      "title": "Has Manifest",
+      "type": "boolean"
+     },
+     "modified_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Modified At"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "sha256": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sha256"
+     },
+     "size": {
+      "default": 0,
+      "title": "Size",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "BackupOut",
     "type": "object"
    },
    "BootstrapRequest": {
@@ -1898,6 +3614,71 @@
     "title": "ChatResponse",
     "type": "object"
    },
+   "ChatStreamRequest": {
+    "description": "SSE 对话入参（§4.2）：新会话可省略 conversation_id。",
+    "properties": {
+     "conversation_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conversation Id"
+     },
+     "query": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Query",
+      "type": "string"
+     },
+     "use_rag": {
+      "default": true,
+      "title": "Use Rag",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "title": "ChatStreamRequest",
+    "type": "object"
+   },
+   "ConversationCreateRequest": {
+    "properties": {
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     }
+    },
+    "title": "ConversationCreateRequest",
+    "type": "object"
+   },
+   "ConversationPatchRequest": {
+    "properties": {
+     "title": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "title": "ConversationPatchRequest",
+    "type": "object"
+   },
    "DayStats": {
     "properties": {
      "date": {
@@ -1924,6 +3705,415 @@
      "focus_min"
     ],
     "title": "DayStats",
+    "type": "object"
+   },
+   "DbResetIn": {
+    "properties": {
+     "confirm": {
+      "default": "",
+      "description": "必须等于当前账号用户名",
+      "title": "Confirm",
+      "type": "string"
+     }
+    },
+    "title": "DbResetIn",
+    "type": "object"
+   },
+   "DbResetOut": {
+    "properties": {
+     "cleared": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Cleared",
+      "type": "object"
+     },
+     "kept": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Kept",
+      "type": "array"
+     }
+    },
+    "required": [
+     "cleared",
+     "kept"
+    ],
+    "title": "DbResetOut",
+    "type": "object"
+   },
+   "DocumentCreate": {
+    "properties": {
+     "body": {
+      "default": "",
+      "title": "Body",
+      "type": "string"
+     },
+     "parent_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Id"
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "逗号分隔（TD-36）",
+      "title": "Tags"
+     },
+     "title": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "title": "DocumentCreate",
+    "type": "object"
+   },
+   "DocumentMeta": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "parent_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Id"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated At"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "status"
+    ],
+    "title": "DocumentMeta",
+    "type": "object"
+   },
+   "DocumentOut": {
+    "properties": {
+     "body": {
+      "title": "Body",
+      "type": "string"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "owner_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner Id"
+     },
+     "parent_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Id"
+     },
+     "published_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Published At"
+     },
+     "share_token": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share Token"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tags"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated At"
+     },
+     "version": {
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "body",
+     "status"
+    ],
+    "title": "DocumentOut",
+    "type": "object"
+   },
+   "DocumentPatch": {
+    "properties": {
+     "base_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Version"
+     },
+     "body": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Body"
+     },
+     "parent_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Id"
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tags"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     }
+    },
+    "title": "DocumentPatch",
+    "type": "object"
+   },
+   "DocumentRollback": {
+    "properties": {
+     "version_no": {
+      "title": "Version No",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "version_no"
+    ],
+    "title": "DocumentRollback",
+    "type": "object"
+   },
+   "DocumentStatTop": {
+    "properties": {
+     "downloads": {
+      "default": 0,
+      "title": "Downloads",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "shares": {
+      "default": 0,
+      "title": "Shares",
+      "type": "integer"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "views": {
+      "default": 0,
+      "title": "Views",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "title"
+    ],
+    "title": "DocumentStatTop",
+    "type": "object"
+   },
+   "DocumentStatsOut": {
+    "description": "个人计数卡（终身口径）：我的阅览 / 下载 / 分享 + Top 内容。",
+    "properties": {
+     "downloads": {
+      "default": 0,
+      "title": "Downloads",
+      "type": "integer"
+     },
+     "shares": {
+      "default": 0,
+      "title": "Shares",
+      "type": "integer"
+     },
+     "top": {
+      "items": {
+       "$ref": "#/components/schemas/DocumentStatTop"
+      },
+      "title": "Top",
+      "type": "array"
+     },
+     "views": {
+      "default": 0,
+      "title": "Views",
+      "type": "integer"
+     }
+    },
+    "title": "DocumentStatsOut",
+    "type": "object"
+   },
+   "DocumentVersionOut": {
+    "properties": {
+     "body": {
+      "title": "Body",
+      "type": "string"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "version_no": {
+      "title": "Version No",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "version_no",
+     "title",
+     "body"
+    ],
+    "title": "DocumentVersionOut",
     "type": "object"
    },
    "DryRunRequest": {
@@ -2358,6 +4548,270 @@
     "title": "EventPatch",
     "type": "object"
    },
+   "ExperienceCreate": {
+    "properties": {
+     "body": {
+      "default": "",
+      "title": "Body",
+      "type": "string"
+     },
+     "client_uuid": {
+      "anyOf": [
+       {
+        "maxLength": 36,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client Uuid"
+     },
+     "kind": {
+      "default": "pitfall",
+      "enum": [
+       "pitfall",
+       "trick",
+       "script",
+       "template",
+       "case"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "source_ref": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Ref"
+     },
+     "status": {
+      "default": "active",
+      "enum": [
+       "active",
+       "archived"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tags"
+     },
+     "title": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "title": "ExperienceCreate",
+    "type": "object"
+   },
+   "ExperienceOut": {
+    "properties": {
+     "body": {
+      "title": "Body",
+      "type": "string"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "owner_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner Id"
+     },
+     "source": {
+      "default": "manual",
+      "title": "Source",
+      "type": "string"
+     },
+     "source_ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Ref"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tags"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated At"
+     },
+     "version": {
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "title",
+     "body",
+     "status"
+    ],
+    "title": "ExperienceOut",
+    "type": "object"
+   },
+   "ExperiencePatch": {
+    "properties": {
+     "base_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Version"
+     },
+     "body": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Body"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "enum": [
+         "active",
+         "archived"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tags"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     }
+    },
+    "title": "ExperiencePatch",
+    "type": "object"
+   },
    "FileAuditReport": {
     "description": "桥操作审计上报（§八）：detail 不含完整路径，op/result 服务层再校验一次。",
     "properties": {
@@ -2692,6 +5146,257 @@
     "title": "FocusAdd",
     "type": "object"
    },
+   "GroupCreateIn": {
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Code"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "leader_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Leader Id"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "GroupCreateIn",
+    "type": "object"
+   },
+   "GroupMemberOut": {
+    "properties": {
+     "display_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Name"
+     },
+     "role_in_group": {
+      "default": "member",
+      "title": "Role In Group",
+      "type": "string"
+     },
+     "user_id": {
+      "title": "User Id",
+      "type": "integer"
+     },
+     "username": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Username"
+     }
+    },
+    "required": [
+     "user_id"
+    ],
+    "title": "GroupMemberOut",
+    "type": "object"
+   },
+   "GroupMembersIn": {
+    "properties": {
+     "user_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "User Ids",
+      "type": "array"
+     }
+    },
+    "title": "GroupMembersIn",
+    "type": "object"
+   },
+   "GroupOut": {
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Code"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "is_active": {
+      "default": true,
+      "title": "Is Active",
+      "type": "boolean"
+     },
+     "leader_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Leader Id"
+     },
+     "leader_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Leader Name"
+     },
+     "member_count": {
+      "default": 0,
+      "title": "Member Count",
+      "type": "integer"
+     },
+     "members": {
+      "items": {
+       "$ref": "#/components/schemas/GroupMemberOut"
+      },
+      "title": "Members",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "GroupOut",
+    "type": "object"
+   },
+   "GroupPatchIn": {
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Code"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "is_active": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Is Active"
+     },
+     "leader_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Leader Id"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "title": "GroupPatchIn",
+    "type": "object"
+   },
+   "GroupWrapOut": {
+    "properties": {
+     "group": {
+      "$ref": "#/components/schemas/GroupOut"
+     }
+    },
+    "required": [
+     "group"
+    ],
+    "title": "GroupWrapOut",
+    "type": "object"
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -2703,6 +5408,139 @@
      }
     },
     "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "ImportOut": {
+    "properties": {
+     "mode": {
+      "title": "Mode",
+      "type": "string"
+     },
+     "report": {
+      "additionalProperties": true,
+      "title": "Report",
+      "type": "object"
+     },
+     "totals": {
+      "additionalProperties": true,
+      "title": "Totals",
+      "type": "object"
+     }
+    },
+    "required": [
+     "mode",
+     "report",
+     "totals"
+    ],
+    "title": "ImportOut",
+    "type": "object"
+   },
+   "InsightMemberOut": {
+    "description": "每成员一行；数字口径全部复用 /overview 同一谓词（§5.1，不另立聚合 SQL）。",
+    "properties": {
+     "display_name": {
+      "default": "",
+      "title": "Display Name",
+      "type": "string"
+     },
+     "done_today": {
+      "default": 0,
+      "title": "Done Today",
+      "type": "integer"
+     },
+     "focus_min_today": {
+      "default": 0,
+      "title": "Focus Min Today",
+      "type": "integer"
+     },
+     "last_activity_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Activity At"
+     },
+     "open_overdue": {
+      "default": 0,
+      "title": "Open Overdue",
+      "type": "integer"
+     },
+     "review_submitted_today": {
+      "default": false,
+      "title": "Review Submitted Today",
+      "type": "boolean"
+     },
+     "role": {
+      "default": "member",
+      "title": "Role",
+      "type": "string"
+     },
+     "user_id": {
+      "title": "User Id",
+      "type": "integer"
+     },
+     "username": {
+      "title": "Username",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id",
+     "username"
+    ],
+    "title": "InsightMemberOut",
+    "type": "object"
+   },
+   "InsightMembersOut": {
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/InsightMemberOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Data"
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/InsightMeta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "InsightMembersOut",
+    "type": "object"
+   },
+   "InsightMeta": {
+    "properties": {
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "title": "InsightMeta",
     "type": "object"
    },
    "LogCreate": {
@@ -3510,6 +6348,44 @@
     "title": "NotificationOut",
     "type": "object"
    },
+   "NotifyScheduleIn": {
+    "properties": {
+     "overdue_at": {
+      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+      "title": "Overdue At",
+      "type": "string"
+     },
+     "review_reminder_at": {
+      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+      "title": "Review Reminder At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "overdue_at",
+     "review_reminder_at"
+    ],
+    "title": "NotifyScheduleIn",
+    "type": "object"
+   },
+   "NotifyScheduleOut": {
+    "properties": {
+     "overdue_at": {
+      "title": "Overdue At",
+      "type": "string"
+     },
+     "review_reminder_at": {
+      "title": "Review Reminder At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "overdue_at",
+     "review_reminder_at"
+    ],
+    "title": "NotifyScheduleOut",
+    "type": "object"
+   },
    "OpError": {
     "properties": {
      "code": {
@@ -3730,6 +6606,230 @@
      }
     },
     "title": "PageMeta",
+    "type": "object"
+   },
+   "PreferencesIn": {
+    "additionalProperties": false,
+    "description": "PUT /me/preferences：三键全量（default_page 白名单与 user_prefs 一致）。",
+    "properties": {
+     "card_order": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Card Order",
+      "type": "array"
+     },
+     "default_page": {
+      "default": "/overview",
+      "enum": [
+       "/overview",
+       "/tasks/today",
+       "/schedule"
+      ],
+      "title": "Default Page",
+      "type": "string"
+     },
+     "reminder_time": {
+      "default": "09:30",
+      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+      "title": "Reminder Time",
+      "type": "string"
+     }
+    },
+    "title": "PreferencesIn",
+    "type": "object"
+   },
+   "PreferencesOut": {
+    "properties": {
+     "card_order": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Card Order",
+      "type": "array"
+     },
+     "default_page": {
+      "default": "/overview",
+      "title": "Default Page",
+      "type": "string"
+     },
+     "reminder_time": {
+      "default": "09:30",
+      "title": "Reminder Time",
+      "type": "string"
+     }
+    },
+    "title": "PreferencesOut",
+    "type": "object"
+   },
+   "ProfileOut": {
+    "description": "GET /me/profile：档案可读面（username 只读、role/primary_group 只读）。",
+    "properties": {
+     "avatar": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avatar"
+     },
+     "display_name": {
+      "default": "",
+      "title": "Display Name",
+      "type": "string"
+     },
+     "email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Email"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "job_title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Job Title"
+     },
+     "last_login_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Login At"
+     },
+     "phone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Phone"
+     },
+     "primary_group_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Primary Group Id"
+     },
+     "primary_group_name": {
+      "default": "",
+      "title": "Primary Group Name",
+      "type": "string"
+     },
+     "role": {
+      "title": "Role",
+      "type": "string"
+     },
+     "username": {
+      "title": "Username",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "username",
+     "role"
+    ],
+    "title": "ProfileOut",
+    "type": "object"
+   },
+   "ProfilePatch": {
+    "additionalProperties": false,
+    "description": "PATCH /me/profile：仅自助字段白名单（§七）。",
+    "properties": {
+     "avatar": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avatar"
+     },
+     "display_name": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Name"
+     },
+     "email": {
+      "anyOf": [
+       {
+        "maxLength": 160,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Email"
+     },
+     "job_title": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Job Title"
+     },
+     "phone": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Phone"
+     }
+    },
+    "title": "ProfilePatch",
     "type": "object"
    },
    "ProjectCreate": {
@@ -4205,6 +7305,47 @@
     "title": "ProjectStatsOut",
     "type": "object"
    },
+   "PublicDocumentOut": {
+    "properties": {
+     "author": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Author"
+     },
+     "body": {
+      "title": "Body",
+      "type": "string"
+     },
+     "published_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Published At"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "body"
+    ],
+    "title": "PublicDocumentOut",
+    "type": "object"
+   },
    "PushOp": {
     "description": "一条离线操作。payload 内容按 op 类型由对应 schema 校验（校验失败=该条 failed，不拒整批）。",
     "properties": {
@@ -4406,6 +7547,148 @@
     "title": "PushResult",
     "type": "object"
    },
+   "RankingOut": {
+    "description": "评分卡（enabled=false 时只回开关与权重，不返回分数——§七）。",
+    "properties": {
+     "computed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Computed At"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "facts": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Facts",
+      "type": "object"
+     },
+     "period": {
+      "title": "Period",
+      "type": "string"
+     },
+     "period_end": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Period End"
+     },
+     "period_start": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Period Start"
+     },
+     "scores": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "title": "Scores",
+      "type": "object"
+     },
+     "total": {
+      "default": 0.0,
+      "title": "Total",
+      "type": "number"
+     },
+     "weights": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Weights",
+      "type": "object"
+     }
+    },
+    "required": [
+     "enabled",
+     "period"
+    ],
+    "title": "RankingOut",
+    "type": "object"
+   },
+   "RankingSettingsOut": {
+    "properties": {
+     "defaults": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Defaults",
+      "type": "object"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "weights": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Weights",
+      "type": "object"
+     }
+    },
+    "required": [
+     "enabled",
+     "weights",
+     "defaults"
+    ],
+    "title": "RankingSettingsOut",
+    "type": "object"
+   },
+   "RankingSettingsPatch": {
+    "description": "PUT /settings/ranking：两项都可缺省（只改一项）；权重合法性与合计 100 由服务层拦。",
+    "properties": {
+     "enabled": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Enabled"
+     },
+     "weights": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Weights"
+     }
+    },
+    "title": "RankingSettingsPatch",
+    "type": "object"
+   },
    "RefreshRequest": {
     "properties": {
      "refresh_token": {
@@ -4421,6 +7704,32 @@
     "title": "RefreshRequest",
     "type": "object"
    },
+   "RegistrationOut": {
+    "properties": {
+     "registration_enabled": {
+      "title": "Registration Enabled",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "registration_enabled"
+    ],
+    "title": "RegistrationOut",
+    "type": "object"
+   },
+   "RegistrationToggleIn": {
+    "properties": {
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "enabled"
+    ],
+    "title": "RegistrationToggleIn",
+    "type": "object"
+   },
    "ReindexResult": {
     "properties": {
      "counts": {
@@ -4432,6 +7741,74 @@
      }
     },
     "title": "ReindexResult",
+    "type": "object"
+   },
+   "ReportGenerate": {
+    "properties": {
+     "anchor": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Anchor"
+     },
+     "kind": {
+      "default": "day",
+      "enum": [
+       "day",
+       "week",
+       "month"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "title": "ReportGenerate",
+    "type": "object"
+   },
+   "ReportOut": {
+    "properties": {
+     "has_review": {
+      "default": false,
+      "title": "Has Review",
+      "type": "boolean"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "markdown": {
+      "title": "Markdown",
+      "type": "string"
+     },
+     "period_end": {
+      "format": "date",
+      "title": "Period End",
+      "type": "string"
+     },
+     "period_start": {
+      "format": "date",
+      "title": "Period Start",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "markdown",
+     "source",
+     "kind",
+     "period_start",
+     "period_end"
+    ],
+    "title": "ReportOut",
     "type": "object"
    },
    "ReportRequest": {
@@ -4511,6 +7888,460 @@
      "resolution"
     ],
     "title": "ResolveRequest",
+    "type": "object"
+   },
+   "RestoreOut": {
+    "properties": {
+     "alembic_head": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Alembic Head"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "pending": {
+      "title": "Pending",
+      "type": "boolean"
+     },
+     "restart_required": {
+      "title": "Restart Required",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "pending",
+     "restart_required",
+     "name"
+    ],
+    "title": "RestoreOut",
+    "type": "object"
+   },
+   "ReviewCommentCreate": {
+    "properties": {
+     "body": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Body",
+      "type": "string"
+     }
+    },
+    "required": [
+     "body"
+    ],
+    "title": "ReviewCommentCreate",
+    "type": "object"
+   },
+   "ReviewCommentOut": {
+    "properties": {
+     "author_name": {
+      "default": "",
+      "title": "Author Name",
+      "type": "string"
+     },
+     "body": {
+      "title": "Body",
+      "type": "string"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "owner_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner Id"
+     },
+     "review_id": {
+      "title": "Review Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "review_id",
+     "body"
+    ],
+    "title": "ReviewCommentOut",
+    "type": "object"
+   },
+   "ReviewCreate": {
+    "properties": {
+     "client_uuid": {
+      "anyOf": [
+       {
+        "maxLength": 36,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client Uuid"
+     },
+     "content": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Content"
+     },
+     "kind": {
+      "default": "daily",
+      "enum": [
+       "daily",
+       "weekly",
+       "monthly"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "period_end": {
+      "format": "date",
+      "title": "Period End",
+      "type": "string"
+     },
+     "period_start": {
+      "format": "date",
+      "title": "Period Start",
+      "type": "string"
+     },
+     "sections": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sections"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "maxLength": 16,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "status": {
+      "default": "draft",
+      "enum": [
+       "draft",
+       "final",
+       "submitted",
+       "reviewed"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "visibility": {
+      "default": "private",
+      "enum": [
+       "private",
+       "team"
+      ],
+      "title": "Visibility",
+      "type": "string"
+     }
+    },
+    "required": [
+     "period_start",
+     "period_end"
+    ],
+    "title": "ReviewCreate",
+    "type": "object"
+   },
+   "ReviewGenerate": {
+    "properties": {
+     "kind": {
+      "default": "daily",
+      "enum": [
+       "daily",
+       "weekly",
+       "monthly"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "period_start": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Period Start"
+     }
+    },
+    "title": "ReviewGenerate",
+    "type": "object"
+   },
+   "ReviewOut": {
+    "properties": {
+     "body_visible": {
+      "default": true,
+      "title": "Body Visible",
+      "type": "boolean"
+     },
+     "content": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Content"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "owner_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Owner Id"
+     },
+     "period_end": {
+      "format": "date",
+      "title": "Period End",
+      "type": "string"
+     },
+     "period_start": {
+      "format": "date",
+      "title": "Period Start",
+      "type": "string"
+     },
+     "sections": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sections"
+     },
+     "source": {
+      "default": "manual",
+      "title": "Source",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "submitted_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Submitted At"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated At"
+     },
+     "version": {
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+     },
+     "visibility": {
+      "title": "Visibility",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "period_start",
+     "period_end",
+     "visibility",
+     "status"
+    ],
+    "title": "ReviewOut",
+    "type": "object"
+   },
+   "ReviewPatch": {
+    "properties": {
+     "base_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Version"
+     },
+     "content": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Content"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
+     "sections": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sections"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "enum": [
+         "draft",
+         "final",
+         "submitted",
+         "reviewed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     },
+     "visibility": {
+      "anyOf": [
+       {
+        "enum": [
+         "private",
+         "team"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Visibility"
+     }
+    },
+    "title": "ReviewPatch",
+    "type": "object"
+   },
+   "ReviewStatusPatch": {
+    "description": "PATCH /reviews/{id}/status：仅允许 submitted → reviewed（幂等）。",
+    "properties": {
+     "status": {
+      "const": "reviewed",
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "ReviewStatusPatch",
     "type": "object"
    },
    "RoleAssignIn": {
@@ -4934,6 +8765,24 @@
     "title": "SearchResultOut",
     "type": "object"
    },
+   "SecretRotateOut": {
+    "properties": {
+     "revoked_refresh_tokens": {
+      "title": "Revoked Refresh Tokens",
+      "type": "integer"
+     },
+     "rotated": {
+      "title": "Rotated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "rotated",
+     "revoked_refresh_tokens"
+    ],
+    "title": "SecretRotateOut",
+    "type": "object"
+   },
    "SetupStatusOut": {
     "description": "公开探测：开关 + 是否还需要创建首位超管（不暴露账号细节）。",
     "properties": {
@@ -4951,6 +8800,34 @@
      "needs_bootstrap"
     ],
     "title": "SetupStatusOut",
+    "type": "object"
+   },
+   "StorageOut": {
+    "properties": {
+     "backups": {
+      "additionalProperties": true,
+      "title": "Backups",
+      "type": "object"
+     },
+     "database": {
+      "additionalProperties": true,
+      "title": "Database",
+      "type": "object"
+     },
+     "tables": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Tables",
+      "type": "array"
+     }
+    },
+    "required": [
+     "database",
+     "backups"
+    ],
+    "title": "StorageOut",
     "type": "object"
    },
    "SubtaskPatch": {
@@ -6059,6 +9936,72 @@
     "title": "TokenPayload",
     "type": "object"
    },
+   "ToolRejectRequest": {
+    "description": "拒绝工具：reason 仅留档（脱敏进 tool_result，不落消息正文）。",
+    "properties": {
+     "reason": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     }
+    },
+    "title": "ToolRejectRequest",
+    "type": "object"
+   },
+   "UsageCounts": {
+    "description": "成就与用量：本人行数切片（§七「不新造聚合」）。",
+    "properties": {
+     "captures": {
+      "default": 0,
+      "title": "Captures",
+      "type": "integer"
+     },
+     "documents": {
+      "default": 0,
+      "title": "Documents",
+      "type": "integer"
+     },
+     "events": {
+      "default": 0,
+      "title": "Events",
+      "type": "integer"
+     },
+     "experiences": {
+      "default": 0,
+      "title": "Experiences",
+      "type": "integer"
+     },
+     "materials": {
+      "default": 0,
+      "title": "Materials",
+      "type": "integer"
+     },
+     "reviews": {
+      "default": 0,
+      "title": "Reviews",
+      "type": "integer"
+     },
+     "tasks": {
+      "default": 0,
+      "title": "Tasks",
+      "type": "integer"
+     },
+     "time_entries": {
+      "default": 0,
+      "title": "Time Entries",
+      "type": "integer"
+     }
+    },
+    "title": "UsageCounts",
+    "type": "object"
+   },
    "UserActionResult": {
     "description": "停用 / 启用 / 解锁的通用结果。",
     "properties": {
@@ -6444,7 +10387,7 @@
  },
  "info": {
   "title": "WorkAi API",
-  "version": "0.7.0"
+  "version": "1.0.1"
  },
  "openapi": "3.1.0",
  "paths": {
@@ -6495,6 +10438,986 @@
     "summary": "Adopt Local Data",
     "tags": [
      "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/audit": {
+   "get": {
+    "description": "审计日志（倒序 + 游标翻页）：action 前缀、actor 模糊、result 精确、from/to 本地日。",
+    "operationId": "list_audit_api_v1_admin_audit_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "action",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Action"
+      }
+     },
+     {
+      "in": "query",
+      "name": "actor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Actor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "result",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(ok|denied|error)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Result"
+      }
+     },
+     {
+      "in": "query",
+      "name": "from",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "From"
+      }
+     },
+     {
+      "in": "query",
+      "name": "to",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "To"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page_size",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Page Size",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_AuditPageOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Audit",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/backups": {
+   "get": {
+    "description": "备份目录倒序列表 + 待应用恢复（pending）状态。",
+    "operationId": "list_backups_api_v1_admin_backups_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_BackupListOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Backups",
+    "tags": [
+     "admin-data"
+    ]
+   },
+   "post": {
+    "description": "立即备份（sqlite3 Backup API + SHA256 清单；自动按保留策略修剪）。",
+    "operationId": "create_backup_api_v1_admin_backups_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_BackupOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Backup",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/backups/{name}/restore": {
+   "post": {
+    "description": "第一段恢复：校验备份并落 pending，重启服务后自动应用（§6.2）。",
+    "operationId": "restore_backup_api_v1_admin_backups__name__restore_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_RestoreOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Restore Backup",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/db/reset": {
+   "post": {
+    "description": "清空业务数据（保留 users/refresh_tokens/audit_logs/app_settings）。",
+    "operationId": "db_reset_api_v1_admin_db_reset_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DbResetIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_DbResetOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Db Reset",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/export": {
+   "get": {
+    "description": "全量 JSON / 单表 CSV 导出。CSV 只出不进（丢类型与结构，回灌必然失真）。",
+    "operationId": "export_data_api_v1_admin_export_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "format",
+      "required": false,
+      "schema": {
+       "default": "json",
+       "pattern": "^(json|csv)$",
+       "title": "Format",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "table",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Table"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Export Data",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/groups": {
+   "get": {
+    "description": "组列表（含成员清单与组长名）。",
+    "operationId": "list_groups_api_v1_admin_groups_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_List_GroupOut__"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Groups",
+    "tags": [
+     "admin-data"
+    ]
+   },
+   "post": {
+    "description": "建组（§8.2：允许先把组落库、再 PATCH 互绑组长，避免循环依赖）。",
+    "operationId": "create_group_api_v1_admin_groups_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GroupCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_GroupWrapOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Group",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/groups/{group_id}": {
+   "patch": {
+    "description": "改组：只改显式提供的字段（exclude_unset）；leader_id 传 null = 清空组长。",
+    "operationId": "update_group_api_v1_admin_groups__group_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "group_id",
+      "required": true,
+      "schema": {
+       "title": "Group Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GroupPatchIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_GroupWrapOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Group",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/groups/{group_id}/members": {
+   "put": {
+    "description": "全量替换组成员（多退少补）。",
+    "operationId": "set_group_members_api_v1_admin_groups__group_id__members_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "group_id",
+      "required": true,
+      "schema": {
+       "title": "Group Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/GroupMembersIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_GroupWrapOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Group Members",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/import": {
+   "post": {
+    "description": "导入本系统导出的 JSON：按主键 id merge（skip）或 overwrite（整行覆盖）。",
+    "operationId": "import_data_api_v1_admin_import_post",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "mode",
+      "required": false,
+      "schema": {
+       "default": "merge",
+       "pattern": "^(merge|overwrite)$",
+       "title": "Mode",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Payload",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ImportOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import Data",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/registration": {
+   "get": {
+    "description": "注册开关当前值。",
+    "operationId": "get_registration_api_v1_admin_registration_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_RegistrationOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Registration",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/registration/toggle": {
+   "post": {
+    "description": "注册开关（默认关闭）。",
+    "operationId": "toggle_registration_api_v1_admin_registration_toggle_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RegistrationToggleIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_RegistrationOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Toggle Registration",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/secret/rotate": {
+   "post": {
+    "description": "轮换 JWT 密钥：全部会话失效，所有端需重新登录。",
+    "operationId": "rotate_secret_api_v1_admin_secret_rotate_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_SecretRotateOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rotate Secret",
+    "tags": [
+     "admin-data"
+    ]
+   }
+  },
+  "/api/v1/admin/storage": {
+   "get": {
+    "description": "库体积 / 各表行数 / 备份目录占用。",
+    "operationId": "storage_api_v1_admin_storage_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_StorageOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Storage",
+    "tags": [
+     "admin-data"
     ]
    }
   },
@@ -7134,6 +12057,561 @@
     "summary": "Suggest",
     "tags": [
      "ai"
+    ]
+   }
+  },
+  "/api/v1/assistant/chat/stream": {
+   "post": {
+    "description": "SSE 流式对话：meta → delta* / tool_call → done（心跳 15s）。",
+    "operationId": "chat_stream_api_v1_assistant_chat_stream_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChatStreamRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Chat Stream",
+    "tags": [
+     "assistant"
+    ]
+   }
+  },
+  "/api/v1/assistant/conversations": {
+   "get": {
+    "operationId": "list_conversations_api_v1_assistant_conversations_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "size",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Size",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response List Conversations Api V1 Assistant Conversations Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Conversations",
+    "tags": [
+     "assistant"
+    ]
+   },
+   "post": {
+    "operationId": "create_conversation_api_v1_assistant_conversations_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ConversationCreateRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Payload"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Create Conversation Api V1 Assistant Conversations Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Conversation",
+    "tags": [
+     "assistant"
+    ]
+   }
+  },
+  "/api/v1/assistant/conversations/{conversation_id}": {
+   "delete": {
+    "operationId": "delete_conversation_api_v1_assistant_conversations__conversation_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "conversation_id",
+      "required": true,
+      "schema": {
+       "title": "Conversation Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Delete Conversation Api V1 Assistant Conversations  Conversation Id  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Conversation",
+    "tags": [
+     "assistant"
+    ]
+   },
+   "get": {
+    "operationId": "get_conversation_api_v1_assistant_conversations__conversation_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "conversation_id",
+      "required": true,
+      "schema": {
+       "title": "Conversation Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "size",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Size",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Conversation Api V1 Assistant Conversations  Conversation Id  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Conversation",
+    "tags": [
+     "assistant"
+    ]
+   },
+   "patch": {
+    "operationId": "rename_conversation_api_v1_assistant_conversations__conversation_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "conversation_id",
+      "required": true,
+      "schema": {
+       "title": "Conversation Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ConversationPatchRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Rename Conversation Api V1 Assistant Conversations  Conversation Id  Patch",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rename Conversation",
+    "tags": [
+     "assistant"
+    ]
+   }
+  },
+  "/api/v1/assistant/tool-calls/{tool_call_id}/confirm": {
+   "post": {
+    "description": "确认并执行（幂等）：服务层自管事务与审计顺序，不用请求级 UoW。",
+    "operationId": "confirm_tool_call_api_v1_assistant_tool_calls__tool_call_id__confirm_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "tool_call_id",
+      "required": true,
+      "schema": {
+       "title": "Tool Call Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Confirm Tool Call Api V1 Assistant Tool Calls  Tool Call Id  Confirm Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Confirm Tool Call",
+    "tags": [
+     "assistant"
+    ]
+   }
+  },
+  "/api/v1/assistant/tool-calls/{tool_call_id}/reject": {
+   "post": {
+    "operationId": "reject_tool_call_api_v1_assistant_tool_calls__tool_call_id__reject_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "tool_call_id",
+      "required": true,
+      "schema": {
+       "title": "Tool Call Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ToolRejectRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Payload"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Reject Tool Call Api V1 Assistant Tool Calls  Tool Call Id  Reject Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reject Tool Call",
+    "tags": [
+     "assistant"
     ]
    }
   },
@@ -8550,6 +14028,468 @@
     ]
    }
   },
+  "/api/v1/experience": {
+   "get": {
+    "operationId": "list_experience_api_v1_experience_get",
+    "parameters": [
+     {
+      "description": "pitfall/trick/script/template/case",
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "pitfall/trick/script/template/case",
+       "title": "Kind"
+      }
+     },
+     {
+      "description": "active/archived",
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "active/archived",
+       "title": "Status"
+      }
+     },
+     {
+      "description": "标题/正文/标签关键字",
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "标题/正文/标签关键字",
+       "title": "Q"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "size",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Size",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_List_ExperienceOut__"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Experience",
+    "tags": [
+     "experience"
+    ]
+   },
+   "post": {
+    "operationId": "create_experience_api_v1_experience_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExperienceCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ExperienceOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Experience",
+    "tags": [
+     "experience"
+    ]
+   }
+  },
+  "/api/v1/experience/{experience_id}": {
+   "delete": {
+    "operationId": "delete_experience_api_v1_experience__experience_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "experience_id",
+      "required": true,
+      "schema": {
+       "title": "Experience Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Experience",
+    "tags": [
+     "experience"
+    ]
+   },
+   "get": {
+    "operationId": "get_experience_api_v1_experience__experience_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "experience_id",
+      "required": true,
+      "schema": {
+       "title": "Experience Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ExperienceOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Experience",
+    "tags": [
+     "experience"
+    ]
+   },
+   "patch": {
+    "operationId": "patch_experience_api_v1_experience__experience_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "experience_id",
+      "required": true,
+      "schema": {
+       "title": "Experience Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExperiencePatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ExperienceOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Patch Experience",
+    "tags": [
+     "experience"
+    ]
+   }
+  },
   "/api/v1/files/audit": {
    "post": {
     "description": "桥操作审计上报（best-effort，不挂 UoW：审计走独立事务）。",
@@ -8874,6 +14814,870 @@
     "summary": "Readiness",
     "tags": [
      "meta"
+    ]
+   }
+  },
+  "/api/v1/insights/members/today": {
+   "get": {
+    "operationId": "members_today_api_v1_insights_members_today_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/InsightMembersOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Members Today",
+    "tags": [
+     "insights"
+    ]
+   }
+  },
+  "/api/v1/kb": {
+   "get": {
+    "operationId": "list_documents_api_v1_kb_get",
+    "parameters": [
+     {
+      "description": "标题/正文/标签关键字",
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "标题/正文/标签关键字",
+       "title": "Q"
+      }
+     },
+     {
+      "description": "draft/published/archived",
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "draft/published/archived",
+       "title": "Status"
+      }
+     },
+     {
+      "description": "按分类节点过滤",
+      "in": "query",
+      "name": "parent_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "按分类节点过滤",
+       "title": "Parent Id"
+      }
+     },
+     {
+      "description": "只列根节点（与 parent_id 互斥，root 优先）",
+      "in": "query",
+      "name": "root",
+      "required": false,
+      "schema": {
+       "default": false,
+       "description": "只列根节点（与 parent_id 互斥，root 优先）",
+       "title": "Root",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "size",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Size",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_List_DocumentOut__"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Documents",
+    "tags": [
+     "kb"
+    ]
+   },
+   "post": {
+    "operationId": "create_document_api_v1_kb_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DocumentCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_DocumentOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Document",
+    "tags": [
+     "kb"
+    ]
+   }
+  },
+  "/api/v1/kb/stats/summary": {
+   "get": {
+    "description": "个人计数卡（M3-F）：我的阅览 / 下载 / 分享 + Top 内容（终身口径）。",
+    "operationId": "document_stats_summary_api_v1_kb_stats_summary_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_DocumentStatsOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Document Stats Summary",
+    "tags": [
+     "kb"
+    ]
+   }
+  },
+  "/api/v1/kb/tree": {
+   "get": {
+    "operationId": "document_tree_api_v1_kb_tree_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_List_DocumentMeta__"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Document Tree",
+    "tags": [
+     "kb"
+    ]
+   }
+  },
+  "/api/v1/kb/{document_id}": {
+   "delete": {
+    "operationId": "delete_document_api_v1_kb__document_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "document_id",
+      "required": true,
+      "schema": {
+       "title": "Document Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Document",
+    "tags": [
+     "kb"
+    ]
+   },
+   "get": {
+    "operationId": "get_document_api_v1_kb__document_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "document_id",
+      "required": true,
+      "schema": {
+       "title": "Document Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_DocumentOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Document",
+    "tags": [
+     "kb"
+    ]
+   },
+   "patch": {
+    "operationId": "patch_document_api_v1_kb__document_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "document_id",
+      "required": true,
+      "schema": {
+       "title": "Document Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DocumentPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_DocumentOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Patch Document",
+    "tags": [
+     "kb"
+    ]
+   }
+  },
+  "/api/v1/kb/{document_id}/publish": {
+   "post": {
+    "operationId": "publish_document_api_v1_kb__document_id__publish_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "document_id",
+      "required": true,
+      "schema": {
+       "title": "Document Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_DocumentOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Publish Document",
+    "tags": [
+     "kb"
+    ]
+   }
+  },
+  "/api/v1/kb/{document_id}/rollback": {
+   "post": {
+    "operationId": "rollback_document_api_v1_kb__document_id__rollback_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "document_id",
+      "required": true,
+      "schema": {
+       "title": "Document Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DocumentRollback"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_DocumentOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rollback Document",
+    "tags": [
+     "kb"
+    ]
+   }
+  },
+  "/api/v1/kb/{document_id}/unpublish": {
+   "post": {
+    "operationId": "unpublish_document_api_v1_kb__document_id__unpublish_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "document_id",
+      "required": true,
+      "schema": {
+       "title": "Document Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_DocumentOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Unpublish Document",
+    "tags": [
+     "kb"
+    ]
+   }
+  },
+  "/api/v1/kb/{document_id}/versions": {
+   "get": {
+    "operationId": "list_versions_api_v1_kb__document_id__versions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "document_id",
+      "required": true,
+      "schema": {
+       "title": "Document Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_List_DocumentVersionOut__"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Versions",
+    "tags": [
+     "kb"
     ]
    }
   },
@@ -10037,6 +16841,267 @@
     ]
    }
   },
+  "/api/v1/me/preferences": {
+   "get": {
+    "operationId": "get_preferences_api_v1_me_preferences_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_PreferencesOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Preferences",
+    "tags": [
+     "me"
+    ]
+   },
+   "put": {
+    "operationId": "put_preferences_api_v1_me_preferences_put",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PreferencesIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_PreferencesOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Preferences",
+    "tags": [
+     "me"
+    ]
+   }
+  },
+  "/api/v1/me/profile": {
+   "get": {
+    "operationId": "get_profile_api_v1_me_profile_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ProfileOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Profile",
+    "tags": [
+     "me"
+    ]
+   },
+   "patch": {
+    "operationId": "patch_profile_api_v1_me_profile_patch",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProfilePatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ProfileOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Patch Profile",
+    "tags": [
+     "me"
+    ]
+   }
+  },
+  "/api/v1/me/usage": {
+   "get": {
+    "operationId": "get_usage_api_v1_me_usage_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_UsageCounts_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Usage",
+    "tags": [
+     "me"
+    ]
+   }
+  },
   "/api/v1/notifications": {
    "get": {
     "operationId": "list_notifications_api_v1_notifications_get",
@@ -10727,6 +17792,1084 @@
     ]
    }
   },
+  "/api/v1/pub/{token}": {
+   "get": {
+    "description": "匿名读公开文档：只返回展示字段（title/body/published_at/author）。",
+    "operationId": "read_public_document_api_v1_pub__token__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "token",
+      "required": true,
+      "schema": {
+       "title": "Token",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PublicDocumentOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Read Public Document",
+    "tags": [
+     "pub"
+    ]
+   }
+  },
+  "/api/v1/pub/{token}/download": {
+   "get": {
+    "description": "下载原文（Markdown 附件头）；每次 +1 download（§3.3）。",
+    "operationId": "download_public_document_api_v1_pub__token__download_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "token",
+      "required": true,
+      "schema": {
+       "title": "Token",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "text/plain": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Download Public Document",
+    "tags": [
+     "pub"
+    ]
+   }
+  },
+  "/api/v1/ranking": {
+   "get": {
+    "operationId": "get_ranking_api_v1_ranking_get",
+    "parameters": [
+     {
+      "description": "week|month",
+      "in": "query",
+      "name": "period",
+      "required": false,
+      "schema": {
+       "default": "week",
+       "description": "week|month",
+       "pattern": "^(week|month)$",
+       "title": "Period",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_RankingOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Ranking",
+    "tags": [
+     "ranking"
+    ]
+   }
+  },
+  "/api/v1/ranking/recompute": {
+   "post": {
+    "operationId": "recompute_ranking_api_v1_ranking_recompute_post",
+    "parameters": [
+     {
+      "description": "week|month",
+      "in": "query",
+      "name": "period",
+      "required": false,
+      "schema": {
+       "default": "week",
+       "description": "week|month",
+       "pattern": "^(week|month)$",
+       "title": "Period",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_RankingOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Recompute Ranking",
+    "tags": [
+     "ranking"
+    ]
+   }
+  },
+  "/api/v1/reports/generate": {
+   "post": {
+    "operationId": "generate_report_api_v1_reports_generate_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReportGenerate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ReportOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Generate Report",
+    "tags": [
+     "reports"
+    ]
+   }
+  },
+  "/api/v1/reviews": {
+   "get": {
+    "operationId": "list_reviews_api_v1_reviews_get",
+    "parameters": [
+     {
+      "description": "daily/weekly/monthly",
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "daily/weekly/monthly",
+       "title": "Kind"
+      }
+     },
+     {
+      "description": "period_start 下界（含）",
+      "in": "query",
+      "name": "date_from",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "period_start 下界（含）",
+       "title": "Date From"
+      }
+     },
+     {
+      "description": "period_start 上界（含）",
+      "in": "query",
+      "name": "date_to",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "period_start 上界（含）",
+       "title": "Date To"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Cursor"
+      }
+     },
+     {
+      "in": "query",
+      "name": "size",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Size",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_List_ReviewOut__"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Reviews",
+    "tags": [
+     "reviews"
+    ]
+   },
+   "post": {
+    "operationId": "create_review_api_v1_reviews_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ReviewOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Review",
+    "tags": [
+     "reviews"
+    ]
+   }
+  },
+  "/api/v1/reviews/generate": {
+   "post": {
+    "operationId": "generate_draft_api_v1_reviews_generate_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewGenerate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ReviewOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Generate Draft",
+    "tags": [
+     "reviews"
+    ]
+   }
+  },
+  "/api/v1/reviews/{review_id}": {
+   "delete": {
+    "operationId": "delete_review_api_v1_reviews__review_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "review_id",
+      "required": true,
+      "schema": {
+       "title": "Review Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Review",
+    "tags": [
+     "reviews"
+    ]
+   },
+   "get": {
+    "operationId": "get_review_api_v1_reviews__review_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "review_id",
+      "required": true,
+      "schema": {
+       "title": "Review Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ReviewOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Review",
+    "tags": [
+     "reviews"
+    ]
+   },
+   "patch": {
+    "operationId": "patch_review_api_v1_reviews__review_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "review_id",
+      "required": true,
+      "schema": {
+       "title": "Review Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Device-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Device-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ReviewOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Patch Review",
+    "tags": [
+     "reviews"
+    ]
+   }
+  },
+  "/api/v1/reviews/{review_id}/comments": {
+   "get": {
+    "description": "线性批注流（作者 / 组内监督者 / 全局只读；正文前提 visibility='team'）。",
+    "operationId": "list_report_comments_api_v1_reviews__review_id__comments_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "review_id",
+      "required": true,
+      "schema": {
+       "title": "Review Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_List_ReviewCommentOut__"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Report Comments",
+    "tags": [
+     "reviews"
+    ]
+   },
+   "post": {
+    "description": "落批注 + 通知作者；首条批注把状态置 reviewed（§5.2）。",
+    "operationId": "add_report_comment_api_v1_reviews__review_id__comments_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "review_id",
+      "required": true,
+      "schema": {
+       "title": "Review Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewCommentCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ReviewCommentOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Add Report Comment",
+    "tags": [
+     "reviews"
+    ]
+   }
+  },
+  "/api/v1/reviews/{review_id}/status": {
+   "patch": {
+    "description": "组长标记已阅：仅 submitted → reviewed（幂等，§5.2）。",
+    "operationId": "patch_review_status_api_v1_reviews__review_id__status_patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "review_id",
+      "required": true,
+      "schema": {
+       "title": "Review Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewStatusPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ReviewOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Patch Review Status",
+    "tags": [
+     "reviews"
+    ]
+   }
+  },
+  "/api/v1/reviews/{review_id}/submit": {
+   "post": {
+    "description": "作者提交周报/月报（final → submitted）：强制 team 可见 + 通知组长。",
+    "operationId": "submit_review_api_v1_reviews__review_id__submit_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "review_id",
+      "required": true,
+      "schema": {
+       "title": "Review Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_ReviewOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Submit Review",
+    "tags": [
+     "reviews"
+    ]
+   }
+  },
   "/api/v1/search": {
    "get": {
     "operationId": "search_all_api_v1_search_get",
@@ -10744,7 +18887,7 @@
       }
      },
      {
-      "description": "逗号分隔：task,capture,material,file",
+      "description": "逗号分隔：task,capture,material,file,review,document,experience",
       "in": "query",
       "name": "types",
       "required": false,
@@ -10757,7 +18900,7 @@
          "type": "null"
         }
        ],
-       "description": "逗号分隔：task,capture,material,file",
+       "description": "逗号分隔：task,capture,material,file,review,document,experience",
        "title": "Types"
       }
      },
@@ -10853,6 +18996,267 @@
     "summary": "Reindex",
     "tags": [
      "search"
+    ]
+   }
+  },
+  "/api/v1/settings/ai": {
+   "get": {
+    "operationId": "get_ai_provider_api_v1_settings_ai_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_AiProviderOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Ai Provider",
+    "tags": [
+     "settings"
+    ]
+   }
+  },
+  "/api/v1/settings/notify": {
+   "get": {
+    "operationId": "get_notify_schedule_api_v1_settings_notify_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_NotifyScheduleOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Notify Schedule",
+    "tags": [
+     "settings"
+    ]
+   },
+   "put": {
+    "operationId": "put_notify_schedule_api_v1_settings_notify_put",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NotifyScheduleIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_NotifyScheduleOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Notify Schedule",
+    "tags": [
+     "settings"
+    ]
+   }
+  },
+  "/api/v1/settings/ranking": {
+   "get": {
+    "operationId": "get_ranking_settings_api_v1_settings_ranking_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_RankingSettingsOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Ranking Settings",
+    "tags": [
+     "settings"
+    ]
+   },
+   "put": {
+    "operationId": "put_ranking_settings_api_v1_settings_ranking_put",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RankingSettingsPatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiResponse_RankingSettingsOut_"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Ranking Settings",
+    "tags": [
+     "settings"
     ]
    }
   },
