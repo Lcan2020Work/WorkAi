@@ -339,3 +339,4 @@ vue-tsc --noEmit / eslint / vite build           ✅ 全绿
 | --- | --- | --- |
 | 2026-12-09 | 建立本文（M4b 开工）：0009 三表两列契约 + SSE/工具调用/RAG + 看板批注与作业 + 备份恢复 pending + 危险区 + 个人中心 + D-28～D-34 | MILESTONES §六、权限矩阵、FEATURE-MATRIX §五、iterations/M4.md |
 | 2026-12-09 | §5.1/§5.3 口径与代码对齐：逾期按 `work_date < 今日`（`open_until` 欠账口径）、专注按 `spent_min`（`focus_on`）、任务完成按 `COALESCE(completed_at, updated_at)`（`done_between`）——不另立聚合 SQL | M4.md「复用 /overview 同谓词」红线 |
+| 2026-12-09 | **M4b-D 交付**：§六 全部落地（Backup API + sha256 清单 / pending 两段式恢复 + 启动钩子 / 八表导出导入 / storage / 危险区三路由 / 组管理 / 审计查看）+ `/system/data` 翻真（nav `ready:true` + `roles:['admin','super_admin']`，管理写动作前端 `__noQueue`）；实现细化：备份文件名 `workai-<ts>[-seq].db`（同秒追号）、恢复版本校验「前导数字不高于代码 head、缺 alembic_version 放行」、导入白名单八表且 owner 缺失归导入者、`db:reset` 逆拓扑序删表 + 清 search_index；M-10/M-11 由 skip 转真（全量356 passed / 3 skipped） | MILESTONES §六、§六 契约 |

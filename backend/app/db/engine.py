@@ -59,6 +59,20 @@ def get_session_factory() -> sessionmaker:
     return _session_factory
 
 
+def dispose_engine() -> None:
+    """断开连接池并清空引擎单例（M4b-D 恢复应用专用）。
+
+    恢复流程要替换库文件，必须先让池内连接全部断开（Windows 上文件被占用就无法替换）；
+    下一次 get_engine() 会按同一路径重建——文件已被换成备份内容，天然读到新库。
+    """
+    global _engine, _session_factory
+    stale = _engine
+    _engine = None
+    _session_factory = None
+    if stale is not None:
+        stale.dispose()
+
+
 def new_session() -> Session:
     return get_session_factory()()
 

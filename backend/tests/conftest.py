@@ -136,3 +136,19 @@ def auth_env(monkeypatch, db_file):
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+@pytest.fixture
+def backup_env(db_file, monkeypatch, tmp_path):
+    """备份目录隔离（M4b-D）：与生产库同纪律，测试绝不写 backend/data/backups。
+
+    返回隔离后的备份目录 Path，供用例直接断言文件/清单存在性。
+    """
+    target = tmp_path / "backups"
+    monkeypatch.setenv("BACKUP_DIR", str(target))
+
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    yield target
+    get_settings.cache_clear()
