@@ -1,10 +1,8 @@
 """五角色权限矩阵用例（M4a 第 2 步建骨架，第 3/4 步逐步点亮）。
 
-真跑：M-01、M-02、M-03、M-04、M-05、M-06、M-07、M-08、M-09、M-12、M-16（查询层
-DATA_SCOPE 过滤 + 管理路由 / 角色范围 / local 接管均已落地；M-06 随 M3-A 复盘域点亮）。
+真跑：M-01、M-02、M-03、M-04、M-05、M-06、M-07、M-08、M-09、M-10、M-11、M-12、M-16（查询层
+DATA_SCOPE 过滤 + 管理路由 / 角色范围 / local 接管 / 备份恢复 / 危险区均已落地；M-06 随 M3-A 复盘域点亮）。
 M-13/14/15 的真用例在 `tests/test_auth.py`（避免双写），本文件 skip 占位。
-M-10（备份/恢复）与 M-11（db:reset 危险区）属 M4b 数据管理页 / super_admin
-危险区，保留 skip 待 M4b 实现。
 
 审计口径（§5.1 尾注）：每条用例同时断言 `audit_logs(action, result, actor_id)`——
 「越权必被拒 + 审计」是 M4 验收原文，缺审计即失败。
@@ -489,16 +487,81 @@ def test_m09_admin_cannot_grant_admin_role(auth_env, client):
     assert any(a.actor_id == root_id and a.target_id == str(member_id) for a in ok_audit)
 
 
-@pytest.mark.skip(reason="依赖备份 / 恢复动作（数据管理页属 M4b）；行数一致 + backup.restore 审计届时实现")
-def test_m10_admin_backup_and_restore(auth_env, client):
-    """M-10：admin 备份 → 恢复演练一次；行数一致；action='backup.restore' 留痕。"""
+def test_m10_admin_backup_and_restore(auth_env, backup_env, client):
+    """M-10：admin 备份 → 恢复演练一次；行数一致；action='backup.restore.applied' 留痕。"""
+    admin_id = _create_user(username="m10_admin", role="admin")
+    headers = _bearer(_login(client, "m10_admin").json()["data"]["access_token"])
+    assert (
+        client.post("/api/v1/tasks", json={"title": "备份时刻的数据"}, headers=headers).status_code
+        == 201
+    )
+
+    before = _row_counts()
+    created = client.post("/api/v1/admin/backups", headers=headers)
+    assert created.status_code == 201
+    name = created.json()["data"]["name"]
+    assert created.json()["data"]["has_manifest"] is True
+
+    # 备份之后再写一行——恢复把它冲掉，行数回到备份时点
+    assert (
+        client.post("/api/v1/tasks", json={"title": "恢复要冲掉的数据"}, headers=headers).status_code
+        == 201
+    )
+    assert _row_counts()["tasks"] == before["tasks"] + 1
+
+    prepared = client.post(f"/api/v1/admin/backups/{name}/restore", headers=headers)
+    assert prepared.status_code == 200
+    assert prepared.json()["data"]["pending"] is True
+    assert prepared.json()["data"]["restart_required"] is True
+
+    from app.services.backup_service import apply_pending_restore
+
+    outcome = apply_pending_restore()  # 模拟重启后的启动钩子（§6.2 第二段）
+    assert outcome["applied"] is True
+
+    after = _row_counts()
+    for table in BUSINESS_TABLES:
+        assert after[table] == before[table], f"恢复后 {table} 行数不一致"
+    listed = client.get("/api/v1/tasks", headers=headers)
+    assert [item["title"] for item in listed.json()["data"]] == ["备份时刻的数据"]
+
+    # 第二段审计写在恢复后的新库（第一段 backup.restore 随旧库被替换）
+    applied = _audits(action="backup.restore.applied", result="ok")
+    assert applied and applied[-1].actor_id == admin_id
 
 
-@pytest.mark.skip(
-    reason="依赖 super_admin 危险区（属 M4b）：db:reset 需前置导出 + 二次确认；admin 调用届时恒 403"
-)
-def test_m11_super_admin_dangerous_ops_need_confirm(auth_env, client):
+def test_m11_super_admin_dangerous_ops_need_confirm(auth_env, backup_env, client):
     """M-11：super_admin db:reset 不带二次确认 400 / 带确认 200 + action='db.reset'。"""
+    root_id = _create_user(username="m11_root", role="super_admin")
+    headers = _bearer(_login(client, "m11_root").json()["data"]["access_token"])
+    _make_task(root_id, "待清空")
+
+    # 当日无备份 → 409（§6.5：先有退路再动手）
+    no_backup = client.post("/api/v1/admin/db/reset", json={"confirm": "m11_root"}, headers=headers)
+    assert no_backup.status_code == 409
+
+    assert client.post("/api/v1/admin/backups", headers=headers).status_code == 201
+    missing = client.post("/api/v1/admin/db/reset", json={"confirm": ""}, headers=headers)
+    assert missing.status_code == 400
+
+    ok = client.post("/api/v1/admin/db/reset", json={"confirm": "m11_root"}, headers=headers)
+    assert ok.status_code == 200
+    assert ok.json()["data"]["cleared"].get("tasks", 0) >= 1
+    assert "users" in ok.json()["data"]["kept"]
+    assert any(
+        a.action == "db.reset" and a.result == "ok" and a.actor_id == root_id
+        for a in _audits(action="db.reset")
+    )
+
+    # admin 对照组：403 + denied（危险区仅 super_admin）
+    admin_id = _create_user(username="m11_admin", role="admin")
+    admin_headers = _bearer(_login(client, "m11_admin").json()["data"]["access_token"])
+    denied = client.post(
+        "/api/v1/admin/db/reset", json={"confirm": "m11_admin"}, headers=admin_headers
+    )
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "ACL_DENIED"
+    assert any(a.actor_id == admin_id for a in _audits(result="denied", action="db:reset"))
 
 
 @pytest.mark.skip(reason="真用例见 tests/test_auth.py::test_login_locks_after_fail_limit（M-13，防双写）")

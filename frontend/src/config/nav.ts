@@ -214,12 +214,13 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/system/data',
         label: '数据管理',
-        milestone: 'M4',
+        ready: true,
+        roles: ['admin', 'super_admin'],
         icon: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
         planned: [
-          '导出 / 导入（JSON、CSV）',
-          '手动备份 + 快照列表 + 一键恢复（需求 13）',
-          '同步状态与冲突人工处理、存储占用分析',
+          '备份 / 恢复两段式 + SHA256 清单，自动保留 14 份（M4b-D 已交付；恢复重启后生效）',
+          '导出 / 导入（JSON 八表全量、CSV 单表只出）+ 存储占用（M4b-D 已交付）',
+          '组管理（先建空组再互绑 §8.2）+ 审计日志查看；危险区（db:reset / 密钥轮换 / 注册开关）仅 super_admin（M4b-D 已交付）',
         ],
       },
       {

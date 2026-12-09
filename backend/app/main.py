@@ -26,6 +26,22 @@ logger = logging.getLogger("workai.startup")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # M4b-D（§6.2）：待应用的恢复必须最先跑——先换库文件，再建表/自愈/物化。
+    # 钩子内部自带回退与审计，任何失败都不阻挡启动。
+    try:
+        from app.services.backup_service import apply_pending_restore
+
+        restored = apply_pending_restore()
+        if restored.get("applied"):
+            logger.warning(
+                "启动恢复已应用：%s（pre-restore=%s）",
+                restored.get("name"),
+                restored.get("pre_restore_backup"),
+            )
+        elif restored.get("error"):
+            logger.error("启动恢复失败（已回退）：%s", restored.get("error"))
+    except Exception:  # noqa: BLE001 —— 恢复钩子再坏也不能挡住服务启动
+        logger.exception("启动恢复钩子异常")
     # 顺序：旧表 DDL（过渡期）→ 新模型建表 → 双写桥自愈 → 模板物化 → 就绪
     repo.init_db()
     init_models()

@@ -22,6 +22,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode, UnauthorizedError
 from app.db.models import User
+from app.db.models.setting import get_setting
 
 ACCESS_ALGORITHM = "HS256"
 
@@ -94,7 +95,18 @@ def validate_password_strength(username: str, password: str) -> None:
         )
 
 
-def _jwt_secret() -> str:
+def get_jwt_secret() -> str:
+    """JWT 签名密钥的单一读取入口（M4b-D secret:rotate）。
+
+    优先读 `app_settings['auth.jwt_secret']`（危险区轮换写入，轮换后立即生效）；
+    空则回落 backend/.env 的 JWT_SECRET；库未初始化（首启 setup 前）时直接回落。
+    """
+    try:
+        rotated = get_setting("auth.jwt_secret")
+        if isinstance(rotated, str) and rotated:
+            return rotated
+    except Exception:  # 库未建表 / 不可读：回落环境配置，绝不能因配置层故障放行空密钥
+        pass
     secret = get_settings().jwt_secret
     if not secret:
         # 空密钥签发的 token 谁都能伪造——宁可 500 报可行动错误，也不静默降级放行
@@ -112,7 +124,7 @@ def create_access_token(user: User) -> str:
         "iat": now,
         "exp": now + timedelta(minutes=get_settings().access_token_ttl_min),
     }
-    return jwt.encode(payload, _jwt_secret(), algorithm=ACCESS_ALGORITHM)
+    return jwt.encode(payload, get_jwt_secret(), algorithm=ACCESS_ALGORITHM)
 
 
 def decode_access_token(token: str) -> dict:
@@ -124,7 +136,7 @@ def decode_access_token(token: str) -> dict:
     try:
         return jwt.decode(
             token,
-            _jwt_secret(),
+            get_jwt_secret(),
             algorithms=[ACCESS_ALGORITHM],
             options={"require": ["exp", "sub"]},
         )
