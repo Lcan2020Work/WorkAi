@@ -6,22 +6,22 @@
 
 ## 一、边界与现状
 
-M0-A 只落了三个上下文的最小必要表（Identity 结构、Execution 主体、Sync 协议），其余上下文按里程碑补：
+M0-A 起步时只有三个上下文的最小必要表（Identity 结构、Execution 主体、Sync 协议）；截至 M4b（2026-12-09）全部上下文的表已落地：
 
 | 上下文 | 已就位 | 计划新增（里程碑） |
 | --- | --- | --- |
-| Identity | `users` `groups` `group_members` `audit_logs` `refresh_tokens` | `settings`（M4） |
+| Identity | `users` `groups` `group_members` `audit_logs` `refresh_tokens` `app_settings` | — |
 | Execution | `projects` `tasks` `task_subtasks` `tags` `task_tags` `time_entries` | `outcomes`（M1，或先由 `tasks.outcome_flags` 投影） |
 | Sync | `change_log` `sync_conflicts` `sync_devices` `notifications` | `backup_snapshots`（M5） |
-| Schedule | — | `events` `recurrences`（M2） |
-| Capture | — | `captures`（M2） |
-| Knowledge | — | `materials` `file_roots` `file_nodes` `documents` `document_revisions` `document_shares` `document_stats`（M2/M3/M6） |
-| Review | — | `reviews` `reports` `experiences`（M3） |
-| Assistant | — | `conversations` `messages`（M1 起，M5 完整） |
-| Automation | legacy `workflow_rules` `workflow_events` | 迁入 `jobs`（M4 引擎 v2） |
-| Workspace | `projects.root_path/open_command` | `file_roots` 白名单表（M2） |
+| Schedule | `events` | `recurrences`（M2 未单独立表：周期规则以 `events.ext` 承载） |
+| Capture | `captures` | — |
+| Knowledge | `materials` `file_roots` `file_nodes` `documents` `document_versions` `document_stats` + FTS5 `search_index*` | `document_shares`（M6，按需） |
+| Review | `reviews`（四态） `report_comments` `experience` `ranking_snapshot` | `reports`（未单独立表，周报即 `reviews.kind=weekly`） |
+| Assistant | `conversations` `assistant_messages` | — |
+| Automation | legacy `workflow_rules` `workflow_events` | 迁入作业引擎 v2（`app/services/jobs.py`，**无 `jobs` 表**，幂等键落 `app_settings`） |
+| Workspace | `projects.root_path/open_command` `file_roots` | — |
 
-当前库内共 21 张表（含 5 张 legacy：`log_entries` `subtasks` `templates` `workflow_rules` `workflow_events`）。
+当前库内共 **35 张业务表**（30 张 ORM 模型表 + 5 张 legacy），不含 `alembic_version`/`sqlite_sequence` 与 6 张 FTS5 `search_index*` 影子表；2026-12-09 真库升级至 `0010_users_ext` 后实测。5 张 legacy：`log_entries` `subtasks` `templates` `workflow_rules` `workflow_events`。
 
 ## 二、Baseline：所有业务表的统一骨架
 
@@ -79,7 +79,7 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 
 ### 3.2 身份与组织
 
-**`users`**：`username`(uniq) · `display_name` · `email` · `phone` · `password_hash` · `role`(idx) · `job_title` · `primary_group_id` · `avatar` · `is_active` · **`is_virtual`**（M0/M1 的本地占位账号 `local`，M4 换真实登录时不改表） · `last_login_at` · **`must_change_password` / `failed_count` / `locked_until`**（M4a 0006：首登强制改密与失败锁定）
+**`users`**：`username`(uniq) · `display_name` · `email` · `phone` · `password_hash` · `role`(idx) · `job_title` · `primary_group_id` · `avatar` · `is_active` · **`is_virtual`**（M0/M1 的本地占位账号 `local`，M4 换真实登录时不改表） · `last_login_at` · **`must_change_password` / `failed_count` / `locked_until`**（M4a 0006：首登强制改密与失败锁定） · **`ext`**(JSON，M4b-E 0010：个人偏好三键白名单 `default_page`/`theme`/`notify_enabled`，`user_prefs.normalize` 收敛；登录令牌 `user.preferences` 直达默认首屏)
 **`groups`**：`name`(uniq) · `code`(uniq) · `leader_id` · `description` · `is_active`
 **`group_members`**：`group_id` × `user_id`（唯一） · `role_in_group`
 **`audit_logs`**：`actor_id` · `actor_name` · `action`(idx) · `target_type` · `target_id` · `result`(`ok/denied/error`) · `detail`(≤500，**必须脱敏**：不存正文与完整本地路径) · `ip`
@@ -110,7 +110,21 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 **`notifications`**：`user_id` · `level`(`info/warn/success`) · `title` · `body` · `source_type/source_id` · `read_at`；索引 `(user_id,read_at)`
 > 这是自动化 `notify` 动作的真实落点（修 TD-07 空转）。
 
-### 3.4 legacy 表（只读共存，M6 退役）
+### 3.4 AI 助手与周报批注（M4b：0009 一迁移四件事 + M4a 0006 口径）
+
+**`conversations`**（Assistant）：`title`(120) · `last_message_at`(idx) · +Baseline（软删 = 会话删除）
+> 对话**不进 sync、不写 change_log**（在线写、离线置灰明示；防琐碎闲聊撑爆变更流，TD-38 同精神）。
+
+**`assistant_messages`**：`conversation_id`(CASCADE,idx) · `role`(`user/assistant/tool`) · `content` · `tool_calls`(JSON) · `usage`(JSON) · `seq`(会话内序号) · +TimestampMixin/OwnerMixin
+> SSE 一回合落一条 user + 一条 assistant（流完再写）；工具调用状态存 `tool_calls[].status`（proposed/executed/rejected/expired，confirm 为 CAS 幂等）。
+
+**`report_comments`**（Review）：`review_id`(CASCADE,idx) · `body`(2000) · +Baseline；线性批注流（一期不做楼中楼）
+> 首条批注把 review 置 reviewed（§5.2）；通知作者 + 审计 `report.comment`；正文前提 `reviews.visibility='team'`。
+
+**`reviews` 扩列（0009）**：`status` 扩为 `draft|final|submitted|reviewed`（应用层校验）+ `submitted_at`(DATETIME NULL；提交事实，sync 回流不可改，不在 PATCHABLE 白名单)
+> 状态迁移只走专用路由（`/reviews/{id}/submit`、`PATCH /reviews/{id}/status`）；普通 PATCH 改状态被服务层拦（`REVIEW_STATUS_ROUTE_REQUIRED`）。
+
+### 3.5 legacy 表（只读共存，M6 退役）
 
 `log_entries` · `subtasks` · `templates` · `workflow_rules` · `workflow_events`
 → 一律**只复制不删除**（ADR-006）。旧路由 `logs/stats/templates/workflow` 仍读它们，M1 起逐个切到新表，M6 转只读归档并移出主库。
@@ -206,6 +220,6 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 | --- | --- | --- |
 | `change_log` | 保留全部 create/update；定期压缩为「每实体最新全量快照 + 未同步墓碑」，压缩前必须先落快照 | ⏳ M5（TD 已登记） |
 | `sync_conflicts` | 已解决保留 90 天 | ⏳ M5 |
-| `audit_logs` | 保留 180 天，越权/危险操作类不删 | ⏳ M4 |
-| 软删数据 | 30 天后可物理清理（回收站） | ⏳ M4 |
+| `audit_logs` | 保留 180 天，越权/危险操作类不删 | ⏳ M5（M4 未实现保留策略；当前只增不删） |
+| 软删数据 | 30 天后可物理清理（回收站） | ⏳ M5（M4 未实现；软删墓碑保留） |
 | 附件/正文 | 不入 `change_log.patch`；正文只在实体表 | ✅ 约定 |

@@ -660,7 +660,7 @@ async function onRun() {
     <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 4">
       <h3 class="mt-0 text-base font-semibold">关于</h3>
       <p class="settings-desc">
-        WorkAi v0.9.0 · Vue 3 + Vite + TypeScript + Tailwind CSS v4 / FastAPI + SQLite。
+        WorkAi v1.0.0 · Vue 3 + Vite + TypeScript + Tailwind CSS v4 / FastAPI + SQLite。
         已内置：计时与专注统计、优先级与截止日、标签与链接、子任务、看板拖拽、时间轴、
         重复任务模板、自动化规则引擎（触发器 → 条件 → 动作，支持试运行与运行历史）、 AI 简报 / 建议
         / 报告、命令面板（Ctrl+K）、PWA 安装与离线同步队列、每日复盘与周报月报、

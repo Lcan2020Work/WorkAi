@@ -41,6 +41,9 @@ SMOKE_DIRS: list[str] = []
 # M3 域冒烟建的实体 id（cleanup 按此精确删，不靠标题 LIKE 兜底）
 SMOKE_REVIEW_IDS: list[int] = []
 SMOKE_DOC_IDS: list[int] = []
+# M4b 冒烟建的会话 id 与备份名（cleanup 精确删）：对话消息与备份文件不靠模式兜底
+SMOKE_CONVERSATION_IDS: list[int] = []
+SMOKE_BACKUP_NAMES: list[str] = []
 
 
 def call(method: str, url: str, body: dict | None = None, headers: dict | None = None):
@@ -73,6 +76,29 @@ def call_raw(method: str, url: str):
             return resp.status, resp.read()[:200]
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()[:200]
+
+
+def post_sse(url: str, body: dict):
+    """POST 一条 SSE 流并收齐事件帧（event, data）：响应不是 JSON，call() 用不了。"""
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST")
+    req.add_header("Content-Type", "application/json")
+    events: list[tuple[str, dict]] = []
+    with _OPENER.open(req, timeout=30) as resp:
+        ctype = resp.headers.get("Content-Type", "")
+        kind, payload = "", ""
+        for raw in resp:
+            line = raw.decode("utf-8", "replace").rstrip("\r\n")
+            if line.startswith("event: "):
+                kind = line[len("event: "):]
+            elif line.startswith("data: ") and kind:
+                payload = line[len("data: "):]
+            elif not line and kind:
+                try:
+                    events.append((kind, json.loads(payload or "{}")))
+                except json.JSONDecodeError:
+                    events.append((kind, {}))
+                kind, payload = "", ""
+    return ctype, events
 
 
 def main() -> int:
@@ -1307,7 +1333,121 @@ def main() -> int:
     st, _ = call("POST", f"{api}/ranking/recompute?period=week")
     check("POST /ranking/recompute 兜底重算 200", st == 200, f"{st}")
 
-    print("\n== 18. 旧接口回归 ==")
+    print("\n== 18. M4b：AI 流式 / 工具两段式 / 备份恢复 / 危险区 / 看板 ==")
+    # 18.1 SSE 普通对话（mock 源：无 OPENAI_API_KEY 时按打字机分块）
+    ctype, events = post_sse(
+        f"{api}/assistant/chat/stream", {"query": "给我讲讲今天适合做什么", "use_rag": False}
+    )
+    kinds = [k for k, _ in events]
+    meta_ev = next((d for k, d in events if k == "meta"), {})
+    if meta_ev.get("conversation_id"):
+        SMOKE_CONVERSATION_IDS.append(meta_ev["conversation_id"])
+    check(
+        "POST /assistant/chat/stream 返回 SSE（meta → delta* → done）",
+        ctype.startswith("text/event-stream") and kinds[:1] == ["meta"] and "done" in kinds,
+        f"ctype={ctype.split(';')[0]} kinds={kinds[:2]}..{kinds[-1:]}",
+    )
+    check("流式 delta 分块且 source=mock", "delta" in kinds and meta_ev.get("source") == "mock")
+    check("done 带 message_id", any(k == "done" and d.get("message_id") for k, d in events))
+
+    # 18.2 工具两段式（query_stats 只读，不写业务数据；写操作留痕口径同样断言）
+    _, ev2 = post_sse(f"{api}/assistant/chat/stream", {"query": "今天统计情况怎么样"})
+    tool_ev = next((d for k, d in ev2 if k == "tool_call"), None) or {}
+    conv2 = next((d.get("conversation_id") for k, d in ev2 if k == "meta"), None)
+    if conv2:
+        SMOKE_CONVERSATION_IDS.append(conv2)
+    tcid = tool_ev.get("tool_call_id")
+    check(
+        "工具提议 tool_call（query_stats/today）",
+        tool_ev.get("name") == "query_stats" and (tool_ev.get("args") or {}).get("period") == "today",
+        f"name={tool_ev.get('name')}",
+    )
+    if tcid:
+        st, confirmed = call("POST", f"{api}/assistant/tool-calls/{tcid}/confirm", {})
+        out = confirmed.get("data") or {}
+        check(
+            "confirm 执行并返回统计结果",
+            st == 200
+            and out.get("tool_status") == "executed"
+            and isinstance((out.get("result") or {}).get("done"), int),
+            f"{st} {str(out.get('result'))[:80]}",
+        )
+        st, again = call("POST", f"{api}/assistant/tool-calls/{tcid}/confirm", {})
+        check(
+            "confirm 幂等（重复确认不二次执行）",
+            st == 200 and (again.get("data") or {}).get("tool_status") == "executed",
+            f"{st}",
+        )
+        conn = sqlite3.connect(get_settings().sqlite_abspath)
+        try:
+            audit_rows = conn.execute(
+                "SELECT detail FROM audit_logs WHERE action = 'ai.tool.query_stats' AND target_id = ?",
+                (tcid,),
+            ).fetchall()
+        finally:
+            conn.close()
+        details = " ".join(r[0] or "" for r in audit_rows)
+        check(
+            "工具调用留痕（proposed + confirmed 双审计）",
+            len(audit_rows) >= 2 and "proposed" in details and "confirmed" in details,
+            f"rows={len(audit_rows)}",
+        )
+
+    # 18.3 备份 → 恢复 pending（两段式；冒烟不重启，pending 当场丢弃）
+    st, made = call("POST", f"{api}/admin/backups", {})
+    bname = (made.get("data") or {}).get("name")
+    bsha = (made.get("data") or {}).get("sha256") or ""
+    if bname:
+        SMOKE_BACKUP_NAMES.append(bname)
+    check(
+        "POST /admin/backups 快照 + sha256 清单",
+        st == 201 and bool(bname) and len(bsha) == 64,
+        f"{st} {bname}",
+    )
+    st, listed = call("GET", f"{api}/admin/backups")
+    ldata = listed.get("data") or {}
+    check(
+        "GET /admin/backups 列表含新快照且无 pending",
+        st == 200
+        and any(i.get("name") == bname for i in (ldata.get("items") or []))
+        and not ldata.get("pending"),
+        f"{st}",
+    )
+    st, restored = call("POST", f"{api}/admin/backups/{bname}/restore", {})
+    rdata = restored.get("data") or {}
+    check(
+        "restore 两段式：写 pending + 提示重启",
+        st == 200 and rdata.get("pending") is True and rdata.get("restart_required") is True,
+        f"{st}",
+    )
+    st, listed2 = call("GET", f"{api}/admin/backups")
+    pending = (listed2.get("data") or {}).get("pending") or {}
+    check("列表反映 pending 状态", st == 200 and pending.get("name") == bname, f"{pending.get('name')}")
+    db_file = get_settings().sqlite_abspath
+    for suffix in (".restore-pending", ".restore-pending.meta.json"):
+        Path(str(db_file) + suffix).unlink(missing_ok=True)
+    st, listed3 = call("GET", f"{api}/admin/backups")
+    check("pending 清理后回空", st == 200 and not (listed3.get("data") or {}).get("pending"))
+
+    # 18.4 危险区二次确认（只测否定路径：正向 db:reset 是红线，真库永不在冒烟里执行）
+    st, _ = call("POST", f"{api}/admin/db/reset", {"confirm": ""})
+    check("db:reset 空 confirm → 400", st == 400, f"{st}")
+    st, _ = call("POST", f"{api}/admin/db/reset", {"confirm": "wrong-user"})
+    check("db:reset 错误 confirm → 400", st == 400, f"{st}")
+
+    # 18.5 组长/BOSS 看板（auth off 下 local=super_admin，scope=all）
+    st, board = call("GET", f"{api}/insights/members/today")
+    members = board.get("data") or []
+    ok_fields = isinstance(members, list) and all(
+        {"user_id", "username", "done_today", "open_overdue"} <= set(m) for m in members
+    )
+    check(
+        "GET /insights/members/today 范围与字段",
+        st == 200 and ok_fields,
+        f"{st} members={len(members)}",
+    )
+
+    print("\n== 19. 旧接口回归 ==")
     st, legacy = call("GET", f"{api}/logs?limit=5")
     legacy_ok = st == 200 and (isinstance(legacy, list) or "data" in legacy or "items" in legacy)
     check("GET /logs 仍可用（旧表未受影响）", legacy_ok, f"{st} {str(legacy)[:80]}")
@@ -1315,7 +1455,7 @@ def main() -> int:
     check("OpenAPI 可生成", call("GET", f"{args.base}/openapi.json")[0] == 200)
 
     if not args.keep:
-        print("\n== 19. 清理冒烟数据 ==")
+        print("\n== 20. 清理冒烟数据 ==")
         cleanup()
         # 已经清过了，摘掉 atexit 钩子，避免退出时再扫一遍（幂等但多一次写库）
         atexit.unregister(cleanup)
@@ -1424,6 +1564,27 @@ def cleanup() -> None:
             conn.execute("DELETE FROM document_stats WHERE document_id = ?", (did,))
             conn.execute("DELETE FROM document_versions WHERE document_id = ?", (did,))
             conn.execute("DELETE FROM documents WHERE id = ?", (did,))
+        # M4b（F 收尾冒烟）：AI 会话/消息 + 工具与备份审计 + 快照文件 + pending 兜底。
+        # 对话消息不靠标题 LIKE：按本次记录的 conversation_id 精确删（会话软删后消息仍占表）。
+        for cid in SMOKE_CONVERSATION_IDS:
+            conn.execute("DELETE FROM assistant_messages WHERE conversation_id = ?", (cid,))
+            conn.execute("DELETE FROM conversations WHERE id = ?", (cid,))
+        conn.execute(
+            "DELETE FROM audit_logs WHERE action LIKE 'ai.tool.%' AND created_at >= ?",
+            (RUN_STARTED_AT,),
+        )
+        conn.execute(
+            "DELETE FROM audit_logs WHERE action IN ('backup.create', 'backup.restore') AND created_at >= ?",
+            (RUN_STARTED_AT,),
+        )
+        # pending 兜底：任何残留都必须在退出前清掉，否则下次启动会真的应用恢复
+        db_file = get_settings().sqlite_abspath
+        for suffix in (".restore-pending", ".restore-pending.meta.json"):
+            Path(str(db_file) + suffix).unlink(missing_ok=True)
+        backup_dir = get_settings().backup_abspath
+        for bname in SMOKE_BACKUP_NAMES:
+            (backup_dir / bname).unlink(missing_ok=True)
+            (backup_dir / (bname + ".sha256.json")).unlink(missing_ok=True)
         conn.commit()
         left = conn.execute(
             "SELECT COUNT(*) FROM tasks WHERE title LIKE '冒烟任务 %' OR title LIKE '冒烟桥接-%'"
@@ -1442,9 +1603,19 @@ def cleanup() -> None:
         m3_left = conn.execute(
             "SELECT COUNT(*) FROM reviews WHERE sections LIKE '%冒烟复盘%'"
         ).fetchone()[0] + conn.execute("SELECT COUNT(*) FROM documents WHERE title LIKE '冒烟文档%'").fetchone()[0]
+        chat_left = sum(
+            conn.execute("SELECT COUNT(*) FROM conversations WHERE id = ?", (cid,)).fetchone()[0]
+            for cid in SMOKE_CONVERSATION_IDS
+        )
+        audit_left = conn.execute(
+            "SELECT COUNT(*) FROM audit_logs WHERE action LIKE 'ai.tool.%' AND created_at >= ?",
+            (RUN_STARTED_AT,),
+        ).fetchone()[0]
+        pending_left = Path(str(db_file) + ".restore-pending").is_file()
         print(
             f"  已清理（冒烟 tasks {len(ids)} / 旧记录 {len(log_ids)}），"
             f"残留 tasks={left} info={info_left} files={files_left} m3={m3_left} "
+            f"chat={chat_left} audit={audit_left} pending={pending_left} "
             f"change_log={logs_left} log_entries={legacy_left}"
         )
     finally:
