@@ -580,3 +580,66 @@ def test_0008_downgrade_removes_growth_tables(alembic_cfg, db_file):
 
     left = GROWTH_TABLES & _tables(db_file)
     assert not left, f"复盘与知识域表没删干净：{sorted(left)}"
+
+
+# ══ M4b-A：0009 AI 助手域三表 + reviews.submitted_at ════════════════
+BEFORE_0009 = "0008_growth_domain"
+ASSISTANT_TABLES = {"conversations", "assistant_messages", "report_comments"}
+
+
+def _review_columns(path):
+    with sqlite3.connect(path) as conn:
+        return {r[1] for r in conn.execute("PRAGMA table_info(reviews)")}
+
+
+def test_0009_creates_assistant_tables_and_submitted_at(alembic_cfg, db_file):
+    """空库直升 head：三表 + 列就位；tool_call_id 唯一索引在 DB 层生效（CAS 底座）。"""
+    command.upgrade(alembic_cfg, HEAD)
+
+    assert ASSISTANT_TABLES <= _tables(db_file), f"缺表：{sorted(ASSISTANT_TABLES - _tables(db_file))}"
+    assert "submitted_at" in _review_columns(db_file)
+    assert "ix_assistant_messages_tool_call_id" in _indexes(db_file, "assistant_messages")
+
+    with sqlite3.connect(db_file) as conn:
+        conv_id = conn.execute(
+            "INSERT INTO conversations (title, created_at, updated_at, version)"
+            f" VALUES ('新对话', {_TS}, {_TS}, 1)"
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO assistant_messages"
+            " (conversation_id, role, content, tool_call_id, created_at, updated_at)"
+            f" VALUES ({conv_id}, 'assistant', '提案', 'tc-1', {_TS}, {_TS})"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO assistant_messages"
+                " (conversation_id, role, content, tool_call_id, created_at, updated_at)"
+                f" VALUES ({conv_id}, 'assistant', '重复', 'tc-1', {_TS}, {_TS})"
+            )
+        conn.commit()
+
+
+def test_0009_upgrades_old_db_without_tables(alembic_cfg, db_file):
+    """旧库路径：0008 时代的库没有三表也没有 submitted_at → 0009 必须补出来。"""
+    command.upgrade(alembic_cfg, BEFORE_0009)
+    with sqlite3.connect(db_file) as conn:
+        for table in ("assistant_messages", "report_comments", "conversations"):
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        if "submitted_at" in _review_columns(db_file):
+            conn.execute("ALTER TABLE reviews DROP COLUMN submitted_at")
+        conn.commit()
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    assert ASSISTANT_TABLES <= _tables(db_file), f"旧库升级后缺表：{sorted(ASSISTANT_TABLES - _tables(db_file))}"
+    assert "submitted_at" in _review_columns(db_file)
+
+
+def test_0009_downgrade_removes_assistant_tables(alembic_cfg, db_file):
+    """降级：三表消失 + reviews.submitted_at 列删除（batch_alter_table 对称）。"""
+    command.upgrade(alembic_cfg, HEAD)
+    command.downgrade(alembic_cfg, BEFORE_0009)
+
+    left = ASSISTANT_TABLES & _tables(db_file)
+    assert not left, f"AI 助手域表没删干净：{sorted(left)}"
+    assert "submitted_at" not in _review_columns(db_file)

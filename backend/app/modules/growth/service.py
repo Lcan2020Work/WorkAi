@@ -78,6 +78,8 @@ def serialize_review(row: Review, *, redacted: bool = False) -> dict:
         "visibility": row.visibility,
         "status": row.status,
         "source": row.source,
+        # M4b：提交时刻（C 批周报批注状态机消费；draft/final 恒为 None）
+        "submitted_at": row.submitted_at.isoformat() if row.submitted_at else None,
         "body_visible": not redacted,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -339,6 +341,12 @@ def _validate_review(patch: dict, *, creating: bool, row: Optional[Review] = Non
     if status is not None:
         if status not in REVIEW_STATUSES:
             raise ValidationError(f"非法状态：{status}", code="REVIEW_STATUS_INVALID")
+        if not creating and status in ("submitted", "reviewed") and (row is None or status != row.status):
+            # M4b（§5.2）：提交/批注状态只能经 /reviews/{id}/submit 等专用路由迁移
+            # （那里会同步写 submitted_at 并通知组长），普通 PATCH 一律拒绝
+            raise ValidationError(
+                "提交/已批注状态须由专用接口变更", code="REVIEW_STATUS_ROUTE_REQUIRED"
+            )
         if not creating and row is not None and status != row.status:
             if row.status == "final" and status == "draft":
                 # 状态单向 draft → final（D-27）：定稿后不回退草稿

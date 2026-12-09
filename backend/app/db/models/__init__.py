@@ -28,7 +28,16 @@ from app.db.models.review import (
     REVIEW_STATUSES,
     REVIEW_VISIBILITIES,
     RankingSnapshot,
+    ReportComment,
     Review,
+)
+from app.db.models.assistant import (
+    CONVERSATION_DEFAULT_TITLE,
+    MESSAGE_ROLES,
+    TOOL_CALL_TTL_HOURS,
+    TOOL_STATUSES,
+    AssistantMessage,
+    Conversation,
 )
 from app.db.models.schedule import EVENT_STATUSES, Event
 from app.db.models.setting import AppSetting
@@ -94,12 +103,19 @@ __all__ = [
     "EXPERIENCE_STATUSES",
     "Review",
     "RankingSnapshot",
+    "ReportComment",
     "REVIEW_KINDS",
     "REVIEW_STATUSES",
     "REVIEW_VISIBILITIES",
     "REVIEW_SOURCES",
     "REVIEW_SECTION_KEYS",
     "RANKING_PERIODS",
+    "Conversation",
+    "AssistantMessage",
+    "CONVERSATION_DEFAULT_TITLE",
+    "MESSAGE_ROLES",
+    "TOOL_STATUSES",
+    "TOOL_CALL_TTL_HOURS",
     "AppSetting",
     "Event",
     "EVENT_STATUSES",
