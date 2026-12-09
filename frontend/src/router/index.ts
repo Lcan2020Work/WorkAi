@@ -18,6 +18,7 @@ const READY_VIEWS: Record<string, RouteRecordRaw['component']> = {
   '/schedule': () => import('@/views/ScheduleView.vue'),
   '/reviews/daily': () => import('@/views/ReviewDailyView.vue'),
   '/reports': () => import('@/views/ReportsView.vue'),
+  '/insights': () => import('@/views/InsightsView.vue'),
   '/kb': () => import('@/views/KbView.vue'),
   '/experience': () => import('@/views/ExperienceView.vue'),
   '/assistant': () => import('@/views/AiView.vue'),

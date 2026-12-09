@@ -13,7 +13,7 @@ from app.core.config import get_settings
 from app.core.errors import install_error_handlers
 from app.db import repository as repo
 from app.db.engine import db_ready, init_models
-from app.services import template_runner
+from app.services import jobs, template_runner
 
 logging.basicConfig(
     level=logging.INFO,
@@ -48,13 +48,19 @@ async def lifespan(_app: FastAPI):
     # 不管刚才那次成没成都要挂兜底：失败时 `run_today` 不会留下当日桩，
     # 下一个 tick（默认 10 分钟）会自己重试，相当于启动失败也能自愈。
     keeper = asyncio.create_task(template_runner.keeper())
+    # M4b-C（D-34）：每日定点作业（09:30 逾期提醒 / 18:30 复盘提醒）——
+    # 与模板 keeper 并列，不引 APScheduler；错过时点的当天作业在巡检中补跑。
+    jobs_keeper = asyncio.create_task(jobs.keeper())
     try:
         yield
     finally:
         # 停掉兜底协程，否则关闭时会留下「Task was destroyed but it is pending」
         keeper.cancel()
+        jobs_keeper.cancel()
         with suppress(asyncio.CancelledError):
             await keeper
+        with suppress(asyncio.CancelledError):
+            await jobs_keeper
 
 
 app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)

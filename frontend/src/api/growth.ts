@@ -15,6 +15,7 @@ import client from './client'
 import { unwrapList, type ApiEnvelope, type Paged } from '@/types/api'
 import type {
   Review,
+  ReviewComment,
   ReviewCreatePayload,
   ReviewKind,
   ReviewPatchPayload,
@@ -85,4 +86,32 @@ export function updateReview(
 
 export function deleteReview(id: number, idemKey?: string): Promise<ApiEnvelope<null>> {
   return client.delete<ApiEnvelope<null>>(`/reviews/${id}`, idem(idemKey)).then((r) => r.data)
+}
+
+// ── 周报提交 / 已阅 / 批注（M4b-C，AI助手与数据管理 §5.2）────────────────
+
+/** 提交给组长：final → submitted，服务端强制 visibility='team' 并通知组长（幂等）。 */
+export function submitReview(id: number): Promise<Review | null> {
+  return client.post<ApiEnvelope<Review>>(`/reviews/${id}/submit`).then((r) => r.data.data)
+}
+
+/** 标记已阅：仅 submitted → reviewed（幂等，report:review(group) 即组长）。 */
+export function markReviewReviewed(id: number): Promise<Review | null> {
+  return client
+    .patch<ApiEnvelope<Review>>(`/reviews/${id}/status`, { status: 'reviewed' })
+    .then((r) => r.data.data)
+}
+
+/** 批注流（线性，按 id 升序；作者/组内监督者/全局只读可见）。 */
+export function listReviewComments(id: number): Promise<ReviewComment[]> {
+  return client
+    .get<ApiEnvelope<ReviewComment[]>>(`/reviews/${id}/comments`)
+    .then((r) => r.data.data ?? [])
+}
+
+/** 新增批注（report:review(group)）；首条批注服务端自动把状态置 reviewed。 */
+export function addReviewComment(id: number, body: string): Promise<ReviewComment | null> {
+  return client
+    .post<ApiEnvelope<ReviewComment>>(`/reviews/${id}/comments`, { body })
+    .then((r) => r.data.data)
 }

@@ -346,6 +346,17 @@ class TaskRepository:
             or 0
         )
 
+    def last_activity_at(self, owner_id: Optional[int]) -> Optional[datetime]:
+        """成员最后活动时刻（M4b-C 看板 §5.1）：本人未软删任务的 MAX(updated_at)。
+
+        只打 tasks 表（§八.1 同数据源纪律）；没有任何任务时返回 None，前端显示「—」。
+        作业侧「连续 2 个工作日无更新」也消费本方法——口径只有这一份。
+        """
+        stmt = select(func.max(Task.updated_at)).where(
+            Task.deleted_at.is_(None), Task.owner_id == owner_id
+        )
+        return self._session.execute(stmt).scalar_one()
+
     def status_distribution(
         self, owner_id: Optional[int], date_from: date_type, date_to: date_type
     ) -> Tuple[Dict[str, int], int]:

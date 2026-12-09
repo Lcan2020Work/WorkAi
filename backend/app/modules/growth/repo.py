@@ -86,6 +86,23 @@ class ReviewRepository(InfoRepository):
         next_cursor = rows[-1].id if len(rows) == size else None
         return rows, next_cursor, total
 
+    def owners_with_daily_final(self, owner_ids: Optional[Sequence[int]], day: date) -> set:
+        """看板用：今日 daily 复盘已「成稿」的成员集合（M4b-C §5.1）。
+
+        成稿判定 = `status ∈ final/submitted/reviewed`：定稿即视为写了复盘，
+        不必等提交（18:30 提醒与看板徽章同一口径）。范围经 `_owner_predicates`
+        一层过滤，不写第二条范围逻辑。
+        """
+        where: List[Any] = [
+            Review.deleted_at.is_(None),
+            Review.kind == "daily",
+            Review.period_start == day,
+            Review.status.in_(("final", "submitted", "reviewed")),
+        ]
+        where.extend(self._owner_predicates(owner_ids=owner_ids))
+        stmt = select(Review.owner_id).where(*where)
+        return {int(uid) for uid in self._session.execute(stmt).scalars() if uid is not None}
+
     def count_final_between(self, owner_id: Optional[int], start: date, end: date) -> int:
         """周期内定稿数（M3-F 评分项 output 的 finals；period_start 含端点）。"""
         stmt = select(func.count()).select_from(Review).where(

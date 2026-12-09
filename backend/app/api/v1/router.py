@@ -11,6 +11,7 @@ from app.api.v1.routers import (
     events,
     experience,
     files,
+    insights,
     knowledge,
     logs,
     materials,
@@ -62,6 +63,7 @@ protected.include_router(settings.router)  # M3-F 单机设置（排名权重/�
 protected.include_router(knowledge.router)  # M3-A 知识库（版本/发布/分享）
 protected.include_router(experience.router)  # M3-A 经验素材
 protected.include_router(overview.router)  # M1 首屏唯一数据源
+protected.include_router(insights.router)  # M4b-C 组长/BOSS 看板（scope 复用）
 protected.include_router(stats.router)
 protected.include_router(ai.router)
 protected.include_router(assistant.router)  # M4b-A AI v2：SSE 对话 / 会话 / 工具两段式

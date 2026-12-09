@@ -378,17 +378,16 @@ def test_ai_endpoints_switch_to_tasks_source(auth_env, client):
 
 
 def test_jobs_skeleton_idempotent(db):
-    """作业骨架：同日同名幂等（app_settings 标记），A 批返回 not_implemented。"""
+    """作业幂等：同日同名幂等（app_settings 标记）；C 批起作业体为真实实现（done）。"""
     day = date(2026, 12, 9)
     first = jobs.run("overdue_alerts", day)
-    assert first["status"] == "skipped"
-    assert first["reason"] == "not_implemented"
+    assert first["status"] == "done"  # M4b-A 骨架期是 skipped，C 批换成真实作业体
 
     again = jobs.run("overdue_alerts", day)
     assert again["status"] == "already_done"
 
     forced = jobs.run("overdue_alerts", day, force=True)
-    assert forced["status"] == "skipped"
+    assert forced["status"] == "done"
 
     # 标记真实落在 app_settings（键口径 job_done:<name>:<date>）
     conn = sqlite3.connect(get_settings().sqlite_abspath)
