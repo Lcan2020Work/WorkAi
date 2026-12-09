@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from app.api.v1.routers import (
     admin,
     ai,
+    assistant,
     auth,
     captures,
     events,
@@ -63,6 +64,7 @@ protected.include_router(experience.router)  # M3-A 经验素材
 protected.include_router(overview.router)  # M1 首屏唯一数据源
 protected.include_router(stats.router)
 protected.include_router(ai.router)
+protected.include_router(assistant.router)  # M4b-A AI v2：SSE 对话 / 会话 / 工具两段式
 protected.include_router(templates.router)
 protected.include_router(workflow.router)
 protected.include_router(sync.router)

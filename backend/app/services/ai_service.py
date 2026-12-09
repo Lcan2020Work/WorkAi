@@ -16,14 +16,22 @@ def _context_text(context_logs: list[dict[str, Any]]) -> str:
 
 
 def _model_chat(system: str, user: str) -> Optional[str]:
-    """调用 OpenAI 兼容接口；未配置或失败返回 None（由调用方回退 mock）。"""
+    """调用 OpenAI 兼容接口；未配置或失败返回 None（由调用方回退 mock）。
+
+    M4b：显式限时（`ai_timeout_sec`，默认 20s）—— SDK 默认超时是分钟级，
+    SSE 场景下会让心跳线程干等，契约要求 60s 内必须降级（§4.5）。
+    """
     settings = get_settings()
     if not settings.openai_api_key:
         return None
     try:
         from openai import OpenAI
 
-        client = OpenAI(api_key=settings.openai_api_key, base_url=settings.openai_base_url)
+        client = OpenAI(
+            api_key=settings.openai_api_key,
+            base_url=settings.openai_base_url,
+            timeout=settings.ai_timeout_sec,
+        )
         response = client.chat.completions.create(
             model=settings.openai_model,
             messages=[
@@ -52,14 +60,39 @@ def _mock_reply(query: str, context_logs: list[dict[str, Any]]) -> str:
     )
 
 
-def chat(query: str, context_logs: list[dict[str, Any]]) -> tuple[str, str]:
-    """返回 (reply, source)，source 为 model 或 mock。"""
-    prompt = (
-        "你是一个专业的工作效率助手。以下是用户最近的工作记录：\n"
-        f"{_context_text(context_logs)}\n\n"
-        f"用户的问题是：{query}\n"
-        "请根据上述记录，用简洁、专业的语气回答用户的问题，并给出建议。"
-    )
+def chat(
+    query: str,
+    context_logs: list[dict[str, Any]],
+    *,
+    extra_context: str = "",
+    history: Optional[list[dict[str, str]]] = None,
+) -> tuple[str, str]:
+    """返回 (reply, source)，source 为 model 或 mock。
+
+    `extra_context`：RAG 检索片段（§4.4，空串不注入）；
+    `history`：前几轮对话 [{"role", "content"}]（不含本轮 query）。
+    """
+    parts = [
+        "你是一个专业的工作效率助手。以下是用户最近的工作记录：",
+        _context_text(context_logs),
+    ]
+    if extra_context.strip():
+        parts += ["", "以下是知识库检索片段（可用则引用，不可用则忽略）：", extra_context.strip()]
+    if history:
+        lines = []
+        for item in history[-10:]:
+            who = "用户" if item.get("role") == "user" else "助手"
+            text = str(item.get("content") or "").strip()
+            if text:
+                lines.append(f"{who}：{text[:500]}")
+        if lines:
+            parts += ["", "近期对话：", *lines]
+    parts += [
+        "",
+        f"用户的问题是：{query}",
+        "请根据上述记录，用简洁、专业的语气回答用户的问题，并给出建议。",
+    ]
+    prompt = "\n".join(parts)
     reply = _model_chat("你是一个专业的工作效率助手。", prompt)
     if reply is not None:
         return reply, "model"

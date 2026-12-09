@@ -12,6 +12,7 @@ from typing import Optional, Type
 from sqlalchemy.orm import Session
 
 from app.db.engine import new_session
+from app.modules.assistant.repo import ConversationRepository
 from app.modules.growth.repo import (
     DocumentRepository,
     ExperienceRepository,
@@ -44,6 +45,8 @@ class UnitOfWork:
         self.documents = DocumentRepository(self.session)
         self.experience = ExperienceRepository(self.session)
         self.ranking = RankingRepository(self.session)
+        # AI 助手域（M4b-A）：对话/消息纯在线，不进 sync 不写 change_log（D-28）
+        self.conversations = ConversationRepository(self.session)
         self.changes = ChangeLogRepository(self.session)
         self.conflicts = ConflictRepository(self.session)
 
