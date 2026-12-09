@@ -16,6 +16,7 @@ import {
 } from '@/api/logs'
 import { getRankingSettings, updateRankingSettings } from '@/api/metrics'
 import { getAiProvider, getNotifySchedule, updateNotifySchedule } from '@/api/me'
+import { useAuthStore } from '@/stores/auth'
 import { useOfflineStore } from '@/stores/offline'
 import { useOverviewStore } from '@/stores/overview'
 import { useTaskStore } from '@/stores/task'
@@ -56,6 +57,7 @@ const taskStore = useTaskStore()
 const todayTotal = computed(() => cardData(ov.statusCounts ?? undefined)?.today.total ?? null)
 const toast = useToastStore()
 const offline = useOfflineStore()
+const auth = useAuthStore()
 const isCockpit = computed(() => mode.value === 'cockpit')
 
 /* 八轮：模板中心仪表语言——示波镜按默认状态分布，blip 点击=预填新建模板状态 */
@@ -273,19 +275,25 @@ const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '�
 /* 十三轮（M4b-E）：AI provider 只读掩码（settings:read）+ 提醒时段（GET settings:read /
  * PUT settings:*）——provider 真值在 .env，网页不写 key（D-18）；时段与 jobs.run_due
  * 同源（app/services/notify_schedule.py），保存后 keeper 下一轮即生效。 */
+/* M4b-F 走查补充：按权限点预防性渲染——settings:read / settings:* 仅 admin+（ROLE_PERMISSIONS）。
+ * 无权限时不发请求、不渲染卡片，避免 403 与 denied 审计噪声；catch 兜底保留（防矩阵调整/旧会话）。 */
+const canReadSettings = computed(() => auth.can('settings:read'))
+const canWriteSettings = computed(() => auth.can('settings:*'))
 const aiProvider = ref<AiProvider | null>(null)
 const notifyTimes = ref<NotifySchedule | null>(null)
 const notifySaving = ref(false)
 
 async function refreshAiProvider() {
+  if (!canReadSettings.value) return
   try {
     aiProvider.value = await getAiProvider()
   } catch {
-    // 权限不足 / 离线：保持未加载态，区块显示「需 settings:read」提示
+    // 离线 / 会话失效：保持未加载态，区块显示加载中提示
   }
 }
 
 async function refreshNotify() {
+  if (!canReadSettings.value) return
   try {
     notifyTimes.value = await getNotifySchedule()
   } catch {
@@ -421,6 +429,7 @@ async function onRun() {
       <div class="mb-1 flex items-center justify-between">
         <h3 class="m-0 text-base font-semibold">排名与评分（运营度量）</h3>
         <button
+          v-if="canWriteSettings"
           class="btn-glow btn-sm"
           type="button"
           :disabled="rankSaving || !offline.online || !rankWeights"
@@ -436,7 +445,14 @@ async function onRun() {
       <template v-if="rankWeights">
         <div class="mb-4">
           <span class="field-label">评分开关</span>
-          <Segmented v-model="rankEnabledChoice" :options="rankEnabledOptions" />
+          <Segmented
+            v-if="canWriteSettings"
+            v-model="rankEnabledChoice"
+            :options="rankEnabledOptions"
+          />
+          <p v-else class="settings-desc m-0">
+            {{ rankEnabledChoice === 'on' ? '已启用' : '已停用' }}（只读，调整需 settings:*）
+          </p>
         </div>
         <div class="grid gap-3 md:grid-cols-4">
           <div v-for="row in RANK_WEIGHT_FIELDS" :key="row.key">
@@ -450,6 +466,7 @@ async function onRun() {
               type="number"
               min="0"
               max="100"
+              :disabled="!canWriteSettings"
             />
           </div>
         </div>
@@ -459,7 +476,12 @@ async function onRun() {
             <b :class="{ 'text-rose-400': rankWeightSum !== 100 }">{{ rankWeightSum }}</b>
             / 100
           </span>
-          <button class="btn-glow btn-ghost btn-sm" type="button" @click="onResetWeights">
+          <button
+            v-if="canWriteSettings"
+            class="btn-glow btn-ghost btn-sm"
+            type="button"
+            @click="onResetWeights"
+          >
             恢复默认
           </button>
         </div>
@@ -467,7 +489,7 @@ async function onRun() {
       <p v-else class="settings-desc">配置加载中…（离线或后端不可用时不可编辑）</p>
     </GlassCard>
 
-    <GlassCard :level="2" class="stagger-in p-6" style="--i: 2">
+    <GlassCard v-if="canReadSettings" :level="2" class="stagger-in p-6" style="--i: 2">
       <div class="mb-1 flex items-center justify-between">
         <h3 class="m-0 text-base font-semibold">AI Provider（只读）</h3>
         <span v-if="aiProvider" class="proj-chip">
@@ -495,14 +517,15 @@ async function onRun() {
         </div>
       </div>
       <p v-else class="settings-desc">
-        provider 信息加载中…（需 settings:read 权限；离线或权限不足时不可读）
+        provider 信息加载中…（离线时不可读；无 settings:read 权限的角色不渲染本卡）
       </p>
     </GlassCard>
 
-    <GlassCard :level="2" class="stagger-in p-6" style="--i: 2">
+    <GlassCard v-if="canReadSettings" :level="2" class="stagger-in p-6" style="--i: 2">
       <div class="mb-1 flex items-center justify-between">
         <h3 class="m-0 text-base font-semibold">提醒时段（每日作业）</h3>
         <button
+          v-if="canWriteSettings"
           class="btn-glow btn-sm"
           type="button"
           :disabled="notifySaving || !offline.online || !notifyTimes"
@@ -538,7 +561,7 @@ async function onRun() {
         </div>
         <p class="settings-desc">默认 09:30 / 18:30；非法时刻由服务端收敛回默认。</p>
       </template>
-      <p v-else class="settings-desc">时段配置加载中…（需 settings:read 权限）</p>
+      <p v-else class="settings-desc">时段配置加载中…（离线时不可读；无 settings:read 权限的角色不渲染本卡）</p>
     </GlassCard>
 
     <GlassCard :level="2" class="stagger-in p-6 lg:col-span-2" style="--i: 2">

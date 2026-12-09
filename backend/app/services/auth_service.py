@@ -18,6 +18,7 @@ from sqlalchemy import select, update
 
 from app.core.config import get_settings
 from app.core.errors import ErrorCode, UnauthorizedError
+from app.core.policies import ROLE_PERMISSIONS
 from app.core.security import (
     create_access_token,
     hash_password,
@@ -44,6 +45,9 @@ def _user_payload(user: User) -> dict:
         # M4b-E：登录即带个人偏好（users.ext 三键白名单，user_prefs 唯一真源），
         # 前端据 default_page 直达默认首屏
         "preferences": user_prefs.normalize(user.ext),
+        # M4b-F 走查补充：权限点原样下发（含 `x:*` 通配，不展开）——前端 can() 同构
+        # policies.has_permission 做预防性渲染；本地篡改只影响 UI，后端 require 仍强制
+        "permissions": sorted(ROLE_PERMISSIONS.get(str(user.role), frozenset())),
     }
 
 

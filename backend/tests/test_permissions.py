@@ -630,3 +630,30 @@ def test_m16_takeover_local_data(auth_env, client):
     assert forbidden.status_code == 403
     assert forbidden.json()["error"]["code"] == "ACL_DENIED"
     assert any(a.actor_id == admin_id for a in _audits(result="denied", action="user:adopt_local"))
+
+
+def test_m17_login_payload_carries_permissions(auth_env, client):
+    """M-17（M4b-F 走查补充）：登录载荷下发权限点原样集（含 `x:*` 通配）。
+
+    前端 can() 与后端 has_permission 同构做预防性渲染（隐藏无权限卡片、免发注定 403 的
+    请求）；权限真源仍是 ROLE_PERMISSIONS，后端 require 是唯一安全边界。
+    """
+    _create_user(username="m17_leader", role="leader")
+    _create_user(username="m17_admin", role="admin")
+
+    leader = _login(client, "m17_leader").json()["data"]
+    leader_perms = leader["user"]["permissions"]
+    assert "task:assign(group)" in leader_perms  # leader 点集在列
+    assert "settings:*" not in leader_perms
+    assert "settings:read" not in leader_perms
+
+    admin = _login(client, "m17_admin").json()["data"]
+    admin_perms = admin["user"]["permissions"]
+    assert "settings:*" in admin_perms  # 通配原样下发，不展开
+    assert "role:assign(all)" not in admin_perms  # 条件②：仅超管持有
+
+    # 后端边界不受前端渲染影响：leader 直访设置接口仍 403 + denied 审计
+    headers = _bearer(leader["access_token"])
+    denied = client.get("/api/v1/settings/ai", headers=headers)
+    assert denied.status_code == 403
+    assert any(a.actor_name == "m17_leader" for a in _audits(result="denied", action="settings:read"))
