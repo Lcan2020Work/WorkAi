@@ -238,12 +238,12 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/me',
         label: '我的档案与偏好',
-        milestone: 'M4',
+        ready: true,
         icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c0-3.6 3.6-6 8-6s8 2.4 8 6',
         planned: [
-          '档案（头像 / 职位 / 所在组）',
-          '偏好（默认首屏、卡片排序、提醒时段）',
-          '我的成就与用量',
+          '档案（头像 / 职位 / 所在组）；username 与角色只读，自助字段白名单可改（M4b-E 已交付）',
+          '偏好：默认首屏 / 卡片排序 / 提醒时间写 users.ext；登录即直达默认首屏（M4b-E 已交付）',
+          '我的成就与用量：评分卡 + 计数卡 + 本人行数切片（M4b-E 已交付）',
         ],
       },
       {
@@ -263,12 +263,13 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/logout',
         label: '退出登录',
-        milestone: 'M4',
+        ready: true,
+        action: 'logout',
         icon: 'M15 12H4M11 8l4 4-4 4M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4',
         planned: [
-          '退出时撤销当前 refresh token 并回到登录页（AUTH_ENABLED=true 时生效）',
-          '退出只清理令牌与会话缓存，绝不删除 SQLite / IndexedDB（需求 13 硬约束）',
-          '提供「退出前先同步并备份」的可选动作',
+          '退出时确认框明示口径：只清理令牌与界面缓存，本地 SQLite / IndexedDB 一律保留（M4b-E 已交付）',
+          '撤销当前 refresh token 后回到登录页；单机模式（AUTH_ENABLED=false）提示无需退出（M4b-E 已交付）',
+          '退出前可选「先同步并备份」：沿用同步面板，不在退出流程里强耦合',
         ],
       },
     ],

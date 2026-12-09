@@ -2,9 +2,10 @@
 
 import enum
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     ForeignKey,
@@ -69,6 +70,9 @@ class User(Base, TimestampMixin):
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     failed_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    # 个人偏好（M4b-E，§七）：默认首屏 / 卡片排序 / 提醒时间的自由 JSON。
+    # 与全局 app_settings 刻意分离——单机 KV 语义在被多人共享时会失控。
+    ext: Mapped[Optional[Any]] = mapped_column(JSON)
 
 
 class Group(Base, TimestampMixin):

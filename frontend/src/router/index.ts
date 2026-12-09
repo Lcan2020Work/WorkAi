@@ -25,6 +25,7 @@ const READY_VIEWS: Record<string, RouteRecordRaw['component']> = {
   '/automation': () => import('@/views/AutomationView.vue'),
   '/system/data': () => import('@/views/DataManageView.vue'),
   '/settings': () => import('@/views/SettingsView.vue'),
+  '/me': () => import('@/views/MeView.vue'),
 }
 
 /** v0.5.0 的旧地址一律保留，升级到新 IA 后老链接和书签照样能用。 */
@@ -116,11 +117,11 @@ router.beforeEach(async (to) => {
   // 不登录不进主界面；探测失败（后端离线）不拦，保住离线优先。
   await auth.ensureBootstrapChecked()
   if (auth.setupNeeded) return to.path === '/setup' ? true : '/setup'
-  if (to.path === '/setup') return auth.isAuthed ? '/overview' : '/login'
+  if (to.path === '/setup') return auth.isAuthed ? auth.homePath : '/login'
 
   if (to.path === '/login') {
     if (!auth.isAuthed) return true
-    return auth.mustChangePassword ? '/change-password' : '/overview'
+    return auth.mustChangePassword ? '/change-password' : auth.homePath
   }
   if (!auth.isAuthed) {
     return { path: '/login', query: { redirect: to.fullPath } }

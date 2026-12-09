@@ -16,7 +16,7 @@
 
 import asyncio
 import logging
-from datetime import date, datetime, time
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Set
 
 from sqlalchemy import select
@@ -25,16 +25,15 @@ from app.core import clock
 from app.db.models import Group, GroupMember, Notification, User
 from app.db.models.setting import get_setting, put_setting
 from app.db.uow import UnitOfWork
+from app.services import notify_schedule
 
 logger = logging.getLogger("workai.jobs")
 
 JOB_NAMES = ("overdue_alerts", "review_reminder")
 
-# 到点时刻（本地时区 HH:MM）：与 /settings/notify 的默认值同源（§七）
-JOB_SCHEDULE = {
-    "overdue_alerts": time(9, 30),
-    "review_reminder": time(18, 30),
-}
+# 到点时刻（本地时区 HH:MM）自 M4b-E 起由 notify_schedule 统一托管
+# （app_settings['notify.schedule']，与 /settings/notify 同源，§七）：run_due
+# 每轮读取，设置页改完 keeper 下一轮即生效，不再有第二份常量。
 KEEPER_INTERVAL_SEC = 60
 
 
@@ -201,9 +200,10 @@ def run_due(now: Optional[datetime] = None) -> List[Dict[str, Any]]:
     if local_now.tzinfo is None:
         local_now = local_now.replace(tzinfo=clock.local_tz())
     day = local_now.date()
+    schedule = notify_schedule.job_times()
     results: List[Dict[str, Any]] = []
     for name in JOB_NAMES:
-        if local_now.time() < JOB_SCHEDULE[name] or is_done(name, day):
+        if local_now.time() < schedule[name] or is_done(name, day):
             continue
         try:
             results.append(run(name, day))

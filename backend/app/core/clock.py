@@ -11,6 +11,7 @@
 第一个生产消费者是 M1 的 overview 服务；本模块先以单测锁死口径。
 """
 
+import re
 from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -68,3 +69,13 @@ def day_bounds_utc(day: date) -> tuple[datetime, datetime]:
 def week_start(day: date) -> date:
     """本周起点 = 周一（D-1：weekday() 口径，周日属上周末尾）。"""
     return day - timedelta(days=day.weekday())
+
+
+# ── 本地时钟 HH:MM（M4b-E）：个人偏好提醒时间与 /settings/notify 共用校验 ──
+HHMM_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"
+_HHMM_RE = re.compile(HHMM_PATTERN)
+
+
+def is_hhmm(value: object) -> bool:
+    """value 是否为合法 HH:MM（00:00-23:59，本地时钟口径）。"""
+    return isinstance(value, str) and bool(_HHMM_RE.fullmatch(value))
