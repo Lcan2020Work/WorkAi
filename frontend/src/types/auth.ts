@@ -16,6 +16,8 @@ export interface AuthUser {
   must_change_password: boolean
   /** users.ext 三键白名单（后端 normalize 后总是齐全；老会话可缺省）。 */
   preferences?: Preferences
+  /** 角色权限点原样集（后端 ROLE_PERMISSIONS，含 `x:*` 通配；老会话可缺省）。 */
+  permissions?: string[]
 }
 
 /** 登录 / 刷新响应（TokenPayload）。 */

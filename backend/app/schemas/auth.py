@@ -48,6 +48,9 @@ class AuthUserInfo(BaseModel):
     must_change_password: bool
     # M4b-E：登录即带个人偏好（users.ext 三键白名单；前端据此直达默认首屏）
     preferences: dict = Field(default_factory=dict)
+    # M4b-F 走查补充：权限点原样集（ROLE_PERMISSIONS，含 `x:*` 通配），前端 can() 据此
+    # 预防性渲染（隐藏无权限卡片与请求）；后端 require 仍是唯一安全边界。
+    permissions: list[str] = Field(default_factory=list)
 
 
 class TokenPayload(BaseModel):

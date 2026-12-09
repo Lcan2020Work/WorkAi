@@ -17,6 +17,7 @@ from datetime import timedelta
 from sqlalchemy import select, update
 
 from app.core import security
+from app.core.policies import ROLE_PERMISSIONS
 from app.db.engine import session_scope
 from app.db.models import AuditLog, RefreshToken, User
 from app.db.models.base import now_utc
@@ -113,6 +114,8 @@ def test_login_success_issues_tokens(auth_env, client):
             "card_order": [],
             "reminder_time": "09:30",
         },
+        # M4b-F：登录载荷下发权限点（原样集，含 `x:*` 通配；期望值取真源不复制）
+        "permissions": sorted(ROLE_PERMISSIONS["member"]),
     }
     assert data["access_token"].count(".") == 2  # JWT 三段
 

@@ -44,6 +44,18 @@ export const useAuthStore = defineStore('auth', () => {
     return page === '/tasks/today' || page === '/schedule' ? page : '/overview'
   })
 
+  /**
+   * 权限点判定（与 app/core/policies.has_permission 同构：整点命中或 `x:*` 前缀通配）。
+   *
+   * 仅用于前端预防性渲染（隐藏无权限入口、免发注定 403 的请求）；
+   * 安全边界仍由后端 require 强制——本地篡改 permissions 最多多露几个入口。
+   */
+  function can(permission: string): boolean {
+    const perms = session.value?.user.permissions ?? []
+    if (perms.includes(permission)) return true
+    return perms.some((item) => item.endsWith(':*') && permission.startsWith(item.slice(0, -1)))
+  }
+
   /** main.ts 调用一次：把 authSession 模块的会话变化同步进响应式状态。 */
   function init() {
     subscribeSession((next) => {
@@ -150,6 +162,7 @@ export const useAuthStore = defineStore('auth', () => {
     mustChangePassword,
     displayName,
     homePath,
+    can,
     init,
     ensureModeLoaded,
     ensureBootstrapChecked,
