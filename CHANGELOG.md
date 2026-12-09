@@ -2,14 +2,13 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## v1.0.1（M4b-F+ / F++ 收尾补丁 · ✅ 2026-12-10 · tag `v1.0.1`）
+## v1.0.1（走查脚本入库 + 发布工程 · ✅ 2026-12-10 · tag `v1.0.1`）
 
-> 补丁版：把 v1.0.0 之后的三个提交正式纳入发布快照——权限点下发与设置页按权限渲染（`888cf87`）、单机形态 `can()` 审查修复（`ca7cc60`）、单机设置页走查脚本入库（`2a61516`）。**无破坏性变更，无数据迁移**，HTTP 契约与库结构同 v1.0.0。
-> `v1.0.0` 快照本身未被改写，仍指向 `ca7cc60` 的父提交链上原打标点；本版 tag 打在含本条目的提交上，符合 RELEASE 步骤 4（CHANGELOG）→ 8（打标）的先后顺序。
+> 补丁版：相对 `v1.0.0` 只新增**一项功能提交**——单机设置页走查脚本入库（`2a61516`）；其余为发布工程（版本号 8 处 bump + 本条目 + RELEASE 当前版本口径）。**无破坏性变更，无数据迁移**，HTTP 契约与库结构同 v1.0.0。
+> 权限点下发与 `can()` 审查修复（`888cf87` / `ca7cc60`）**已包含在 `v1.0.0` 的 tag 点内**（tag `v1.0.0` 现指向 `ca7cc60`），下表仅作追溯索引，**不重复计入本版新增**；`v1.0.1` tag 打在含本条目的提交上，符合 RELEASE 步骤 4（CHANGELOG）→ 8（打标）的先后顺序。
 
-- **权限点下发与按权限渲染（`888cf87`，M4b-F+）**：登录载荷新增 `permissions`（`ROLE_PERMISSIONS` 原样集，含 `settings:*` 通配；`AuthUserInfo.permissions` + `_user_payload` 唯一出口，登录 / refresh / 引导共用）；前端 `auth.can()` 与后端 `has_permission` 同构做预防性渲染——设置页 AI Provider / 提醒时段系统区对无 `settings:read` 角色隐藏且不发请求，评分权重卡对无 `settings:*` 转只读；leader 视角 `settings/ai|notify` 零请求、`settings:read denied` 审计归零（改前每轮 2 条）；pytest **363 passed / 3 skipped**（新增 M-17 载荷权限断言），隔离环境浏览器走查 **27/27 PASS**
-- **审查修复（`ca7cc60`，M4b-F++）**：`can()` 对 `mode!=='on'` 放行（单机形态原本恒 false → 系统区被误隐藏）、提醒时段输入只读化、旧会话权限补全后 `watch` 回拉、refresh 载荷权限断言
-- **单机设置页走查脚本入库（`2a61516`）**：新增 `frontend/scripts/verify-solo-settings.mjs`（S1~S16：无会话渲染、AI Provider 基址/模型可见、提醒时段可编辑、评分区写入口、PUT 200、全程无 403、刷新后落库回显），与既有 `verify-cockpit-keys` / `verify-empty-cta` / `verify-offline-queue` 同族，前置条件与运行方式写在文件头；截图产物仍由 `.gitignore` 的 `frontend/scripts/.verify-shots/` 拦截，不入库
+- **溯源索引（已含于 v1.0.0 快照，非本版新增）**：M4b-F+ 权限渲染（`888cf87`：`permissions` 载荷下发 + `auth.can()` 与 `has_permission` 同构，pytest 363 passed / 3 skipped、走查 27/27、`settings:read denied` 归零）与 M4b-F++ 审查修复（`ca7cc60`：`can()` 对 `mode!=='on'` 放行、提醒时段输入只读化、旧会话权限回拉、refresh 载荷断言）
+- **单机设置页走查脚本入库（`2a61516`，本版唯一功能提交）**：新增 `frontend/scripts/verify-solo-settings.mjs`（S1~S16：无会话渲染、AI Provider 基址/模型可见、提醒时段可编辑、评分区写入口、PUT 200、全程无 403、刷新后落库回显），与既有 `verify-cockpit-keys` / `verify-empty-cta` / `verify-offline-queue` 同族，前置条件与运行方式写在文件头；截图产物仍由 `.gitignore` 的 `frontend/scripts/.verify-shots/` 拦截，不入库
 - **发布动作**：版本号 8 处落点 bump **1.0.1**（真源 `backend/app/core/config.py:app_version` + 两端 `package.json` + `docker-compose.yml` 双 image tag + `DefaultLayout` / `SettingsView` / `BootSequence` 三处展示位，两端 `package-lock.json` 根版本同步）；CHANGELOG 增本条 + [docs/RELEASE.md](docs/RELEASE.md) 当前版本口径更新；`v1.0.0` / `v1.0.1` 均已推送至 `origin`
 
 ## v1.0.0（M4 AI 助手 v2 + 多用户 RBAC · ✅ 2026-12-09 收工 · tag `v1.0.0`，已 push）
