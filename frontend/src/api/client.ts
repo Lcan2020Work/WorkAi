@@ -65,7 +65,8 @@ export function setDeviceId(id: string): void {
 /** 401 单飞刷新：并发请求同时 401 时只换一次令牌，其余等同一个 Promise 后重放。 */
 let rotateInFlight: Promise<boolean> | null = null
 
-async function rotateSession(): Promise<boolean> {
+/** SSE 走 fetch 绕过 axios 拦截器（api/assistant.ts），401 时复用这同一份单飞刷新。 */
+export async function rotateSession(): Promise<boolean> {
   if (rotateInFlight) return rotateInFlight
   const refreshToken = loadSession()?.refreshToken
   if (!refreshToken) return false
