@@ -188,6 +188,8 @@ def test_refresh_rotates_and_replay_revokes_all(auth_env, client):
     assert rotated.status_code == 200
     second = rotated.json()["data"]
     assert second["refresh_token"] != first["refresh_token"]
+    # M4b-F+：refresh 载荷与登录同源（_user_payload）——权限点必须一并下发，前端 can() 依赖
+    assert second["user"]["permissions"] == sorted(ROLE_PERMISSIONS["member"])
 
     replay = client.post("/api/v1/auth/refresh", json={"refresh_token": first["refresh_token"]})
     assert replay.status_code == 401

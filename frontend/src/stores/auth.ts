@@ -51,6 +51,10 @@ export const useAuthStore = defineStore('auth', () => {
    * 安全边界仍由后端 require 强制——本地篡改 permissions 最多多露几个入口。
    */
   function can(permission: string): boolean {
+    // 单机形态（AUTH off）与开关未探测（后端离线）下无登录会话：后端按本机
+    // super_admin 放行，前端不做预判（与守卫「仅明确 on 时启用鉴权」同哲学），
+    // 否则默认单机形态会把设置页系统区全部误隐藏。
+    if (mode.value !== 'on') return true
     const perms = session.value?.user.permissions ?? []
     if (perms.includes(permission)) return true
     return perms.some((item) => item.endsWith(':*') && permission.startsWith(item.slice(0, -1)))

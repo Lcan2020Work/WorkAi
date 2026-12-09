@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import GlassCard from '@/components/ui/GlassCard.vue'
 import HudSysbar from '@/components/ui/HudSysbar.vue'
@@ -301,6 +301,15 @@ async function refreshNotify() {
   }
 }
 
+// 旧会话（升级前登录，session 无 permissions 字段）在 401 单飞刷新后权限补全：
+// 卡片从隐藏翻为渲染时补拉数据，避免停在「加载中…」直到手动刷新页面。
+watch(canReadSettings, (ok) => {
+  if (ok) {
+    void refreshAiProvider()
+    void refreshNotify()
+  }
+})
+
 async function onSaveNotify() {
   if (!notifyTimes.value || notifySaving.value || !offline.online) return
   notifySaving.value = true
@@ -547,6 +556,7 @@ async function onRun() {
               v-model="notifyTimes.overdue_at"
               class="field-input"
               type="time"
+              :disabled="!canWriteSettings"
             />
           </div>
           <div>
@@ -556,6 +566,7 @@ async function onRun() {
               v-model="notifyTimes.review_reminder_at"
               class="field-input"
               type="time"
+              :disabled="!canWriteSettings"
             />
           </div>
         </div>
