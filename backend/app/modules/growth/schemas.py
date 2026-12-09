@@ -13,7 +13,9 @@ from pydantic import BaseModel, Field
 from app.schemas.common import ApiResponse
 
 ReviewKind = Literal["daily", "weekly", "monthly"]
-ReviewStatus = Literal["draft", "final"]
+# M4b（§5.2）：扩四态；submitted/reviewed 的迁移只走专用路由
+# （growth/service.py 的 REVIEW_STATUS_ROUTE_REQUIRED 守卫拦截普通 PATCH）
+ReviewStatus = Literal["draft", "final", "submitted", "reviewed"]
 ReviewVisibility = Literal["private", "team"]
 ExperienceKind = Literal["pitfall", "trick", "script", "template", "case"]
 ExperienceStatus = Literal["active", "archived"]
@@ -59,6 +61,8 @@ class ReviewOut(BaseModel):
     visibility: str
     status: str
     source: str = "manual"
+    # M4b：提交时刻（draft/final 恒为 None；C 批状态机消费）
+    submitted_at: Optional[datetime] = None
     body_visible: bool = True
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -67,6 +71,30 @@ class ReviewOut(BaseModel):
 
 ReviewItem = ApiResponse[ReviewOut]
 ReviewListOut = ApiResponse[List[ReviewOut]]
+
+
+# ── 周报提交与批注（M4b-C，AI助手与数据管理 §5.2 / D-33）───────────
+class ReviewStatusPatch(BaseModel):
+    """PATCH /reviews/{id}/status：仅允许 submitted → reviewed（幂等）。"""
+
+    status: Literal["reviewed"]
+
+
+class ReviewCommentCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+
+class ReviewCommentOut(BaseModel):
+    id: int
+    review_id: int
+    owner_id: Optional[int] = None
+    author_name: str = ""
+    body: str
+    created_at: Optional[datetime] = None
+
+
+ReviewCommentItem = ApiResponse[ReviewCommentOut]
+ReviewCommentListOut = ApiResponse[List[ReviewCommentOut]]
 
 
 # ── documents（知识库）──────────────────────────────────────────────────

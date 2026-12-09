@@ -15,6 +15,12 @@ export interface NavItem {
   milestone?: string
   /** 该模块计划提供什么（占位页展示，也当作开发的验收清单）。 */
   planned?: string[]
+  /**
+   * 可见角色白名单（M4b-C）：登录形态按 `auth.session.user.role` 过滤；
+   * 单机/未登录形态（无 role）一律隐藏——管理面在无登录态时本就不成立。
+   * 后端仍以权限点为准（这里只是不摆出点了必 403 的菜单）。
+   */
+  roles?: string[]
   /** 不是路由而是动作：命令面板 / 生成报告 / 同步面板 / 退出登录。 */
   action?: 'palette' | 'report' | 'sync' | 'logout'
 }
@@ -150,7 +156,18 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: 'M8 3h8l4 4v14H8zM16 3v4h4M11 12h6M11 16h6',
         planned: [
           '任务事实 + 同周期复盘摘录聚合生成 Markdown（M3-C 已交付，可编辑 / 复制 / 导出）',
-          '提交给组长与批注（M4）',
+          '提交给组长与批注（M4b-C 已交付：submitted/reviewed 徽章 + 批注区）',
+        ],
+      },
+      {
+        to: '/insights',
+        label: '组内看板',
+        ready: true,
+        icon: 'M4 19V5M4 19h16M8 15l3-4 3 2 4-6',
+        roles: ['leader', 'boss', 'admin', 'super_admin'],
+        planned: [
+          '组内今日概览：完成 / 逾期 / 专注 / 复盘成稿（M4b-C 已交付，口径同 /overview）',
+          '数字点进成员任务列表（后续批次：/tasks 支持 owner 过滤）',
         ],
       },
       {

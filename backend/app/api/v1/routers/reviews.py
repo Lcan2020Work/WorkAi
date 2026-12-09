@@ -15,13 +15,17 @@ from app.core.deps import get_uow
 from app.core.policies import deny, has_permission, require, require_any, scope_owner_ids
 from app.db.models import User
 from app.db.uow import UnitOfWork
-from app.modules.growth import service
+from app.modules.growth import review_flow, service
 from app.modules.growth.schemas import (
+    ReviewCommentCreate,
+    ReviewCommentItem,
+    ReviewCommentListOut,
     ReviewCreate,
     ReviewGenerate,
     ReviewItem,
     ReviewListOut,
     ReviewPatch,
+    ReviewStatusPatch,
 )
 from app.modules.info.service import ForbiddenRead
 from app.schemas.common import decode_cursor, page_ok
@@ -145,3 +149,94 @@ def delete_review(
         uow, user.id, review_id, client_op_id=client_op_id, device_id=device_id
     )
     return {"data": None, "meta": None}
+
+
+# ── 周报提交 / 已阅 / 批注（M4b-C，AI助手与数据管理 §5.2 / D-33）────────
+@router.post("/{review_id}/submit", response_model=ReviewItem)
+def submit_review(
+    review_id: int,
+    user: User = Depends(require("report:submit")),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    """作者提交周报/月报（final → submitted）：强制 team 可见 + 通知组长。"""
+    try:
+        data = review_flow.submit_review(uow, user.id, review_id)
+    except ForbiddenRead:
+        deny(
+            user,
+            "report:submit",
+            target_type="review",
+            target_id=review_id,
+            message="只能提交自己的周报",
+            detail="提交入口仅限复盘作者本人",
+        )
+    return {"data": data, "meta": None}
+
+
+@router.patch("/{review_id}/status", response_model=ReviewItem)
+def patch_review_status(
+    review_id: int,
+    payload: ReviewStatusPatch,
+    user: User = Depends(require("report:review(group)")),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    """组长标记已阅：仅 submitted → reviewed（幂等，§5.2）。"""
+    try:
+        data = review_flow.mark_reviewed(uow, user, scope_owner_ids(user), review_id)
+    except ForbiddenRead:
+        deny(
+            user,
+            "report:review(group)",
+            target_type="review",
+            target_id=review_id,
+            message="无权审阅该周报",
+            detail="目标作者不在可审阅的数据范围内",
+        )
+    return {"data": data, "meta": None}
+
+
+@router.get("/{review_id}/comments", response_model=ReviewCommentListOut)
+def list_report_comments(
+    review_id: int,
+    user: User = Depends(
+        require_any("review:write", "report:review(group)", "report:read(all)")
+    ),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    """线性批注流（作者 / 组内监督者 / 全局只读；正文前提 visibility='team'）。"""
+    try:
+        data = review_flow.list_comments(uow, user, scope_owner_ids(user), review_id)
+    except ForbiddenRead:
+        deny(
+            user,
+            "report:read(body)",
+            target_type="review",
+            target_id=review_id,
+            message="无权查看该周报批注",
+            detail="批注仅对已提交周报的组内监督者与作者开放",
+        )
+    return {"data": data, "meta": None}
+
+
+@router.post("/{review_id}/comments", response_model=ReviewCommentItem, status_code=201)
+def add_report_comment(
+    review_id: int,
+    payload: ReviewCommentCreate,
+    user: User = Depends(require("report:review(group)")),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    """落批注 + 通知作者；首条批注把状态置 reviewed（§5.2）。"""
+    try:
+        data = review_flow.add_comment(
+            uow, user, scope_owner_ids(user), review_id, payload.body
+        )
+    except ForbiddenRead:
+        deny(
+            user,
+            "report:review(group)",
+            target_type="review",
+            target_id=review_id,
+            message="无权批注该周报",
+            detail="目标作者不在可批注的数据范围内",
+        )
+    return {"data": data, "meta": None}

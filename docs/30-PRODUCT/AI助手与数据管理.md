@@ -170,7 +170,7 @@ LLM 提议 → 入库 proposed ──前端确认卡（args 回显）──┬�
 | --- | --- |
 | 权限 | `insight:view(group)`（leader）→ 组范围；`insight:view(all)`（boss/admin/super_admin）→ 全员；member 403 + denied |
 | 范围 | `scope_owner_ids(user)` 直接复用（权限矩阵 §2.2 唯一实现），不写第二条过滤逻辑 |
-| 字段 | 每成员一行：`user_id / username / display_name / role / done_today`（`completed_at` ∈ 今日，复用 `/overview` 同一谓词）/ `open_overdue`（未完结且 `due_date < 今日`）/ `focus_min_today`（`time_entries` 聚合）/ `last_activity_at`（任务 `updated_at` 最大值）/ `review_submitted_today`（复盘中已成稿判定） |
+| 字段 | 每成员一行：`user_id / username / display_name / role / done_today`（复用 `/overview` 的 `done_between` 谓词：`COALESCE(completed_at, updated_at)` 落在今日 UTC 半开区间）/ `open_overdue`（复用 `open_until` 欠账口径：未完结且 `work_date < 今日`，不以 `due_date` 判）/ `focus_min_today`（复用 `focus_on`：当日 `SUM(tasks.spent_min)`，不聚合 `time_entries`）/ `last_activity_at`（本人在 `tasks` 表的 `MAX(updated_at)`）/ `review_submitted_today`（今日 `daily` 复盘 `status ∈ final/submitted/reviewed`，定稿即算已写） |
 | 空态 | 无组可依时返回空列表 + `meta.note='no_group'`（不 500，不退化成全员） |
 
 - 前端 `/insights` 新页（nav 增设 `roles` 字段按权限点过滤可见性）：leader 见组内卡片列表，boss/admin 见全员；数字点进去落到成员任务列表（`task:read(group)` 拦截）。
@@ -198,7 +198,7 @@ draft → final → submit(submitted) → 首条批注自动 reviewed
 - 作业：`overdue_alerts`（09:30：成员有逾期任务 → 通知本人 + 组长摘要）、`review_reminder`（18:30：今日未写复盘名单 → 通知本人 + 组长汇总）。
 - 手动兜底：新增 `backend/scripts/run_job.py --name overdue_alerts|review_reminder [--date]`，与 keeper 共用同一服务函数（L-03 / L-04 走查用）。
 - 一键提醒（L-04）：`POST /notifications/send`（`notify:send(group)`，body `{user_id, message}`，scope 校验）——只发站内信，不弹窗、不外发。
-- 阈值（2026-12-09 拍板）：逾期 = 未完结且 `due_date < 今日`；「无进展」= 连续 **2 个工作日**无任务更新（可调）。
+- 阈值（2026-12-09 拍板，实施时与 `/overview` 谓词对齐）：逾期 = 未完结且 `work_date < 今日`（欠账口径，同 `open_until`）；「无进展」= 连续 **2 个工作日**无任务更新（按 `last_activity_at` 判，可调）；「今日未写复盘」= 无 `daily` 复盘或 `status ∈ draft`。
 
 ## 六、数据管理与危险区
 
@@ -338,3 +338,4 @@ vue-tsc --noEmit / eslint / vite build           ✅ 全绿
 | 日期 | 变更 | 依据 |
 | --- | --- | --- |
 | 2026-12-09 | 建立本文（M4b 开工）：0009 三表两列契约 + SSE/工具调用/RAG + 看板批注与作业 + 备份恢复 pending + 危险区 + 个人中心 + D-28～D-34 | MILESTONES §六、权限矩阵、FEATURE-MATRIX §五、iterations/M4.md |
+| 2026-12-09 | §5.1/§5.3 口径与代码对齐：逾期按 `work_date < 今日`（`open_until` 欠账口径）、专注按 `spent_min`（`focus_on`）、任务完成按 `COALESCE(completed_at, updated_at)`（`done_between`）——不另立聚合 SQL | M4.md「复用 /overview 同谓词」红线 |

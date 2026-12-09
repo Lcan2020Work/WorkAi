@@ -62,7 +62,14 @@ const backendLabel = computed(
       offline: '离线模式（数据仍在本机）',
     })[backendState.value],
 )
-const sections = NAV_SECTIONS
+// M4b-C：按登录角色过滤导航（item.roles 白名单；单机/未登录形态一律隐藏管理面）
+const sections = computed(() => {
+  const role = auth.session?.user.role ?? ''
+  return NAV_SECTIONS.map((s) => ({
+    ...s,
+    items: s.items.filter((i) => !i.roles || (role !== '' && i.roles.includes(role))),
+  })).filter((s) => s.items.length > 0)
+})
 
 /* 开机自检：驾驶舱每会话首启一次；off 级不挂载（组件内亦无动画依赖） */
 const booted = ref(sessionStorage.getItem('workai:booted') === '1')
@@ -196,7 +203,7 @@ watch(
   () => route.path,
   (path) => {
     // 命令面板等入口可能跳进折叠组：自动展开所在分组
-    const sec = sections.find((s) => s.items.some((i) => i.to === path))
+    const sec = sections.value.find((s) => s.items.some((i) => i.to === path))
     if (sec && isCollapsed(sec.key)) {
       collapsed.value = collapsed.value.filter((k) => k !== sec.key)
       persistCollapsed()
