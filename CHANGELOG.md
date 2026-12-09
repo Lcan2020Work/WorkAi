@@ -2,7 +2,17 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## v1.0.0（M4 AI 助手 v2 + 多用户 RBAC · ✅ 2026-12-09 收工 · tag `v1.0.0`，未 push）
+## v1.0.1（M4b-F+ / F++ 收尾补丁 · ✅ 2026-12-10 · tag `v1.0.1`）
+
+> 补丁版：把 v1.0.0 之后的三个提交正式纳入发布快照——权限点下发与设置页按权限渲染（`888cf87`）、单机形态 `can()` 审查修复（`ca7cc60`）、单机设置页走查脚本入库（`2a61516`）。**无破坏性变更，无数据迁移**，HTTP 契约与库结构同 v1.0.0。
+> `v1.0.0` 快照本身未被改写，仍指向 `ca7cc60` 的父提交链上原打标点；本版 tag 打在含本条目的提交上，符合 RELEASE 步骤 4（CHANGELOG）→ 8（打标）的先后顺序。
+
+- **权限点下发与按权限渲染（`888cf87`，M4b-F+）**：登录载荷新增 `permissions`（`ROLE_PERMISSIONS` 原样集，含 `settings:*` 通配；`AuthUserInfo.permissions` + `_user_payload` 唯一出口，登录 / refresh / 引导共用）；前端 `auth.can()` 与后端 `has_permission` 同构做预防性渲染——设置页 AI Provider / 提醒时段系统区对无 `settings:read` 角色隐藏且不发请求，评分权重卡对无 `settings:*` 转只读；leader 视角 `settings/ai|notify` 零请求、`settings:read denied` 审计归零（改前每轮 2 条）；pytest **363 passed / 3 skipped**（新增 M-17 载荷权限断言），隔离环境浏览器走查 **27/27 PASS**
+- **审查修复（`ca7cc60`，M4b-F++）**：`can()` 对 `mode!=='on'` 放行（单机形态原本恒 false → 系统区被误隐藏）、提醒时段输入只读化、旧会话权限补全后 `watch` 回拉、refresh 载荷权限断言
+- **单机设置页走查脚本入库（`2a61516`）**：新增 `frontend/scripts/verify-solo-settings.mjs`（S1~S16：无会话渲染、AI Provider 基址/模型可见、提醒时段可编辑、评分区写入口、PUT 200、全程无 403、刷新后落库回显），与既有 `verify-cockpit-keys` / `verify-empty-cta` / `verify-offline-queue` 同族，前置条件与运行方式写在文件头；截图产物仍由 `.gitignore` 的 `frontend/scripts/.verify-shots/` 拦截，不入库
+- **发布动作**：版本号 8 处落点 bump **1.0.1**（真源 `backend/app/core/config.py:app_version` + 两端 `package.json` + `docker-compose.yml` 双 image tag + `DefaultLayout` / `SettingsView` / `BootSequence` 三处展示位，两端 `package-lock.json` 根版本同步）；CHANGELOG 增本条 + [docs/RELEASE.md](docs/RELEASE.md) 当前版本口径更新；`v1.0.0` / `v1.0.1` 均已推送至 `origin`
+
+## v1.0.0（M4 AI 助手 v2 + 多用户 RBAC · ✅ 2026-12-09 收工 · tag `v1.0.0`，已 push）
 
 > 收工总览（2026-12-09）：M4 两段收口——**M4a（12-03）身份与权限最小闭环**：真实登录（Argon2id + JWT + refresh 轮换/重放检测）、五角色权限点与数据范围（`core/policies.py` 唯一真源）、首位超管引导与 local 数据接管；**M4b（12-09）管理面与 AI v2**：AI 助手 SSE 流式 + 对话持久化 + 工具调用两段式（写操作需确认且 100% 留痕）+ FTS5 RAG、组长/BOSS 看板与 09:30/18:30 提醒作业、周报提交/批注状态机、数据管理页（备份/恢复 pending/导入导出/危险区）、个人中心与设置补齐、`/logout` 翻真。
 > **破坏性变更**：`AUTH_ENABLED=false`（默认，单机 local 虚拟用户）与 `true`（真实登录）双形态；新增路由组 `/auth/*`、`/setup/*`、`/admin/*`（用户/备份/危险区/组/审计）、`/assistant/*`、`/insights/members/today`、`/me/*`、`/settings/ai|notify`、`/reviews/{id}/submit|status|comments`；所有业务路由挂 `authenticate` + 权限点；版本号 8 处落点 bump 1.0.0。
