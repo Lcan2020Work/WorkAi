@@ -2,6 +2,21 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
+## v1.0.0（M4 AI 助手 v2 + 多用户 RBAC · ✅ 2026-12-09 收工 · tag `v1.0.0`，未 push）
+
+> 收工总览（2026-12-09）：M4 两段收口——**M4a（12-03）身份与权限最小闭环**：真实登录（Argon2id + JWT + refresh 轮换/重放检测）、五角色权限点与数据范围（`core/policies.py` 唯一真源）、首位超管引导与 local 数据接管；**M4b（12-09）管理面与 AI v2**：AI 助手 SSE 流式 + 对话持久化 + 工具调用两段式（写操作需确认且 100% 留痕）+ FTS5 RAG、组长/BOSS 看板与 09:30/18:30 提醒作业、周报提交/批注状态机、数据管理页（备份/恢复 pending/导入导出/危险区）、个人中心与设置补齐、`/logout` 翻真。
+> **破坏性变更**：`AUTH_ENABLED=false`（默认，单机 local 虚拟用户）与 `true`（真实登录）双形态；新增路由组 `/auth/*`、`/setup/*`、`/admin/*`（用户/备份/危险区/组/审计）、`/assistant/*`、`/insights/members/today`、`/me/*`、`/settings/ai|notify`、`/reviews/{id}/submit|status|comments`；所有业务路由挂 `authenticate` + 权限点；版本号 8 处落点 bump 1.0.0。
+> **数据迁移**：`0006_login_refresh_tokens`（refresh_tokens 表 + users 登录三列）→ `0007_info_domain` → `0008_growth_domain` → `0009_assistant_reviews`（conversations/assistant_messages/report_comments 三表 + reviews 两列）→ `0010_users_ext`（个人偏好 JSON）。真库以 `workai-20261209-224027.db` 三件套备份 + `--sql` 预览后 0006→0010 升级，数据零变化。
+> 详见迭代纪要 [iterations/M4.md](docs/iterations/M4.md)；开工文档：[权限矩阵.md](docs/30-PRODUCT/权限矩阵.md) + [AI助手与数据管理.md](docs/30-PRODUCT/AI助手与数据管理.md)。
+
+- **M4a 认证与权限闭环（2026-12-03，六步）**：0006 迁移 + `deps.py` ContextVar 重写（TD-11 销）；登录闭环（`/auth/login|refresh|logout`，refresh 轮换与重放检测全撤销）；改密闭环 + `seed_roles_demo.py` 七账号（生产库拒 seed）+ M-01～M-16 骨架；`policies.py` 权限点唯一真源 + 三层 scope（self/group/all）+ 越权 denied 审计；管理路由（用户 CRUD/重置/停用/解锁/条件②防提权/`user:adopt_local` 接管）；前端登录对接（`/auth/mode` 探测 + Bearer 注入 + 401 单飞刷新 + 403 改密跳转 + 路由守卫）；首位超管引导（`/setup/status` + `POST /setup/superadmin` + `/setup` 强制向导，空库浏览器 8/8）；闸门 210 passed / 6 skipped
+- **M4b-A AI v2 数据层与流式通路（`b17f0dd`）**：0009 三表两列 + `modules/assistant` 域（SSE `POST /assistant/chat/stream`：delta/tool_call/done/error）；工具调用五件套两段式（propose→confirm/reject，CAS 幂等，执行走既有 service 层，`audit_logs(ai.tool.*)` 全留痕）；RAG 一期 FTS5（documents 本人+已发布 / experience 本人，bm25 top-8，无向量库）；`/ai/*` 数据源切 `/tasks` + `/overview` 新口径
+- **M4b-B AI 助手前端 v2（`dd8821c`）**：AiView 流式渲染（fetch ReadableStream）+ 对话历史侧栏 + 工具确认卡（参数回显/确认/拒绝）+ RAG 引用展示 + 离线置灰
+- **M4b-C 组长/BOSS 看板与周报批注（`459c60b`）**：`GET /insights/members/today`（scope=group|all，复用 /overview 同谓词，成员含组长本人）；reviews 四态状态机（draft→final→submitted→reviewed，提交强制 team 可见并通知组长）；`report_comments` 批注流（首条批注置 reviewed，通知作者 + `report.comment` 审计，private 非作者正文不可见 + `review:read(body)` denied 审计）；每日作业（overdue_alerts 09:30 / review_reminder 18:30，keeper 扩展 + `app_settings` 幂等键 + `run_job.py --name --force` 手动兜底，站内信直发不弹窗）
+- **M4b-D 数据管理页与危险区**：SQLite Backup API 备份（sha256 清单，保留 14 份，TD-24 销）+ 两段式 pending 恢复（quick_check + 版本锚点校验 → 重启钩子应用，应用前自动 pre-restore 备份）；八表 JSON 导出/导入（CSV 一期只导出）；危险区三路由（`db:reset` 只清业务表保留 users/refresh_tokens/audit_logs/app_settings、`secret:rotate`、`registration:toggle`，`confirm=<username>` 二次确认 + 强制审计）；组管理 + 审计查看；M-10 / M-11 由 skip 转真；闸门 356 passed / 3 skipped
+- **M4b-E 个人中心 / 退出 / 设置补齐**：0010 `users.ext`（偏好三键白名单）+ `/me/profile|preferences|usage` + `/settings/ai`（key 只读掩码）+ `/settings/notify`（与 jobs 同源）+ 登录令牌带 preferences 直达默认首屏 + MeView 三卡 + SettingsView 两卡 + `/logout` 确认明示（clearSession 只删 localStorage 会话键，不碰 IndexedDB/SQLite，M-12 锁定）；闸门 362 passed / 3 skipped
+- **M4b-F 走查与收尾（本版）**：真库迁移 0006→0010（备份 `workai-20261209-224027.db` + `--sql` 预览）；冒烟新增 M4b 段全量 **169/169**；L-00～L-12 **全量 13 条真跑 76/76 PASS**（隔离临时库 + seed 七账号，覆盖 M-15 强制改密、两作业 `--force` 通知差集、周报批注闭环、跨组/降权/危险区越权审计、退出登录行数与游标不变；语义差异 5 条已回写权限矩阵 §六，记录见 [iterations/M4.md §九](docs/iterations/M4.md)）；文档回写 SECURITY / DOMAIN-MODEL / SYSTEM（TD-38～45）/ MILESTONES；`quality_gate.py --release` **10/10 全绿（exit 0）**；版本号 8 处 bump 1.0.0 + tag `v1.0.0`（本地不 push）
+
 ## v0.9.0（M3 复盘成长 + 知识库 + 运营度量 · ✅ 2026-12-08 收工 · tag `v0.9.0`，未 push）
 
 > 收工总览（2026-12-08）：M3 六批 A→F 两日收口——**M3-A 复盘与知识域数据层**（`0008` 七表 + reviews/documents/experience 三域 + sync 扩 review/experience + search 扩三实体 + M-06 权限用例点亮）、**M3-B 每日复盘**（`/reviews/daily` 草稿生成 + 四栏编辑 + 定稿单向 D-27 + sync 离线入队）、**M3-C 报告**（`/reports/generate` 按任务事实 + 复盘摘录出 Markdown，不落库；`/reports` 真页三档 + ReportModal 切换）、**M3-D 知识库**（`/kb` 分类树 + 版本历史/回滚 + 发布短链 + `/pub/:token` 匿名页与 view 去重计数）、**M3-E 经验素材库**（五类 + FTS + 复盘/资料一键转素材 + 离线入队）、**M3-F 运营度量与收尾**（个人计数卡 + 自看评分卡与快照 + 权重可配可关 + 排名算法公示与实现对齐 + 冒烟 §16/§17）。

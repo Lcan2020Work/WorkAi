@@ -2,7 +2,7 @@
 
 > 对应需求 9（五类账户与组长视角）与需求 14（安全红线）。
 > 原则版本见 [PRINCIPLES.md §二](../00-CHARTER/PRINCIPLES.md)；本文是**可实现的权限模型与安全设计**。
-> 现状：M0–M3 为单用户本地形态（数据归属虚拟用户 `local`，`is_virtual=True` / `role=super_admin`），**当前无登录与鉴权开关**；但**表结构与判定逻辑从第一天就按本文设计**（ADR-007），M4 只换身份来源（引入 `AUTH_ENABLED` + JWT），不改 `get_current_user_id()` 签名。
+> 现状（M4 已交付，2026-12-09）：双形态已落地——`AUTH_ENABLED=false` 维持单机 local 虚拟用户（`is_virtual=True` / `role=super_admin`）；`true` 时 JWT + refresh 轮换 + 五角色权限点全量生效（0006 三列 + 0010 `users.ext`）。表结构与判定逻辑自第一天按本文设计（ADR-007），`get_current_user_id()` 签名未变（请求级 ContextVar 承载身份，ADR-007 兑现）。
 
 ## 一、三层模型：平台角色 × 数据范围 × 权限点
 
@@ -19,33 +19,31 @@ data_scope ∈ { self, group, all }     决定同一条查询能看到谁的 own
 
 | 角色 | 数据范围 | 代表权限点 | 明确不能做 |
 | --- | --- | --- | --- |
-| `member` 普通用户 | self | `task:*` `material:*` `capture:*` `kb:write` `review:write` `outcome:read` `ai:use` | 看他人数据、改组织、改系统配置 |
+| `member` 普通用户 | self | `task:*` `material:*` `capture:*` `kb:write` `review:write` `report:submit` `outcome:read` `ai:use` | 看他人数据、改组织、改系统配置 |
 | `leader` 组长 | group | member 的全部 + `member:read(group)` `task:read(group)` `task:assign(group)` `report:review(group)` `kb:read(group)` `insight:view(group)` `notify:send(group)` | 跨组访问、删库、角色分配、AI 全局配置 |
-| `boss` BOSS | all（只读为主） | `*:read(all)` `ranking:view` `ops:dashboard` `report:read(all)` `kb:read(published)` `insight:view(all)` | 编辑他人任务、任何系统写操作 |
-| `admin` | all（管理面） | `user:manage` `group:manage` `role:assign` `backup:*` `settings:*` `audit:read` `rule:manage` | 物理删库、超管专属（密钥轮换 / 注册开关 / VM 编排） |
+| `boss` BOSS | all（只读为主） | `*:read(all)` `ranking:view` `ops:dashboard` `report:read(all)` `kb:read(published)` `insight:view(all)` | 编辑他人任务、任何系统写操作、**任何 private 复盘正文**（隐私优先，读事实用 `review:read(fact)`） |
+| `admin` | all（管理面） | `user:manage` `group:manage` `role:assign` `backup:*` `settings:*` `audit:read` `rule:manage` | 物理删库、超管专属（密钥轮换 / 注册开关 / VM 编排）、**给他人授予 admin/super_admin**（条件②：仅 super_admin 持 `role:assign(all)`） |
 | `super_admin` | all + 危险 | 以上全部 + `db:reset` `secret:rotate` `registration:toggle` `vm:provision` | 无，但危险操作需**二次确认 + 强制审计 + （M5 起）双人复核** |
 
-落地位置（M4）：`app/modules/identity/{policies.py, deps.py}` 提供
-`require(permission)` 依赖 + `scope_owner_ids(user) -> list[int] | None`（None = all）。
-M0 阶段 `get_current_user_id()` 已存在于 `app/core/deps.py`，签名不变即可扩展为返回 user 对象。
+落地位置（M4 实际，2026-12-09 回写）：`app/core/security.py`（密码 Argon2id / JWT 原语）+ `app/core/policies.py`（`ROLE_PERMISSIONS` 权限点唯一真源、`require` / `require_any`、`scope_owner_ids(user) -> list[int] | None`（None = all）、`deny` 统一拒绝审计）+ `app/core/deps.py`（`authenticate` 请求级鉴权：每请求查库核对 `is_active` 与 `ver`）+ `app/services/audit.py`（独立短事务审计）。§二原设计位置 `app/modules/identity/*` 未采用——仓库无该包，以代码为准（差异见 [权限矩阵 §七](../30-PRODUCT/权限矩阵.md) #1）。
 
 ## 三、组长视角具体功能化（需求 9 后半句）
 
 > **排期口径（2026-11-30 用户拍板 3-A）**：下表六项**整体保持在 M4（其中组内贡献榜归 M6），不提前实现**。
-> M0-C 只在导航里把「个人中心 / 退出登录」标为 M4，让用户在界面上看得见方向；未写任何组内看板、聚合与权限判定代码。
+> **交付现状（M4b，2026-12-09）**：M4 范围四项已交付——今日完成概览（`GET /insights/members/today`）、09:30 逾期提醒（overdue_alerts）、18:30 复盘提醒（review_reminder）、周报审阅与批注；负载不均衡提示留 P1、贡献榜留 M6。
 
 「管理组内成员每日任务完成情况、工作记录分析、动态提示建议」不是模糊描述，落成六项：
 
 | 功能 | 触发/频率 | 呈现与依赖 | 里程碑 |
 | --- | --- | --- | --- |
-| 组内今日完成概览 | 实时（`GET /group/members/today`） | 成员卡片：完成率、逾期数、专注时长、最后活动时间；数据来自 `tasks` + `time_entries` 聚合 | M4 |
-| 逾期/无进展预警 | 每日 09:30 定时作业 | 写 `notifications`（不弹窗骚扰），如「张三 3 项逾期 / 李四 2 天未更新任务」 | M4 |
+| 组内今日完成概览 | 实时（`GET /insights/members/today`） | 成员卡片：完成率、逾期数、专注时长、最后活动时间；数据来自 `tasks` + `time_entries` 聚合 | M4 ✅ |
+| 逾期/无进展预警 | 每日 09:30 定时作业（overdue_alerts，keeper 与 `run_job.py` 同源） | 写 `notifications`（不弹窗骚扰），如「你有 3 项逾期任务」+ 组长摘要「组内逾期提醒：n 人」 | M4 ✅ |
 | 负载不均衡提示 | 每周 | 任务分布对比 + AI 建议「可把 X 转给 Y」；只建议不自动改归属 | M4/M5 |
-| 未写复盘/日报提醒 | 每日 18:30 | 组内名单 + 一键温和提醒（站内信） | M4 |
-| 组员周报审阅与批注 | 提交时 | 批注流；标记亮点可一键入经验库 | M3/M4 |
+| 未写复盘/日报提醒 | 每日 18:30（review_reminder 作业**直发站内信**，无独立「一键提醒」按钮） | 组内名单汇总给组长 + 本人提醒；成稿判定 = daily 复盘 `status∈final/submitted/reviewed` | M4 ✅ |
+| 组员周报审阅与批注 | 提交时 | 批注流（reviews 状态机 submitted→reviewed + `report_comments`）；「标记亮点一键入经验库」留后续 | M4 ✅（批注流） |
 | 组内贡献榜 | 每周 | 完成量 / 沉淀量 / 资料共享量三维，权重可配可关闭 | M6 |
 
-**隐私边界（重要，且写进验收）**：组长看到的是组员的**工作事实**（任务状态、时长、是否逾期、已提交的周报），**看不到**标记为 `private` 的复盘正文与个人笔记（`visibility` 字段）。这既符合「记录分析」而非「监控窥私」的定位，也降低公司内部合规风险。
+**隐私边界（重要，且写进验收）**：组长看到的是组员的**工作事实**（任务状态、时长、是否逾期、已提交的周报），**看不到**标记为 `private` 的复盘正文与个人笔记（`visibility` 字段）。这既符合「记录分析」而非「监控窥私」的定位，也降低公司内部合规风险。实现口径（M4b）：列表对非作者 private 置空正文（`body_visible=false`），单条详情 403 + `audit_logs(action='review:read(body)', result='denied')`；M-06 用例 + L-07 真跑双保险。
 
 ## 四、退出登录语义（需求 13 的直接约束）
 
@@ -57,7 +55,7 @@ M0 阶段 `get_current_user_id()` 已存在于 `app/core/deps.py`，签名不变
 理由：断网/误退出后用户数据必须仍在，重新登录即继续同步。旧实现里「退出即 reset 本地状态」的路径必须禁止复活，并在 M4 用自动化用例锁定（退出前后行数与游标不变）。
 可选动作：退出前「先同步并备份」，失败**不阻塞退出**（只提示）。
 
-**现状（M0-C）**：`/logout` 已作为一级导航项 + 占位页入 IA；[config/nav.ts](../../frontend/src/config/nav.ts) 导出的 `LOGOUT_HINT` 就是本节口径的文本形式（退出只清理令牌与界面缓存，本地 SQLite 与 IndexedDB 一律保留），占位页与以后的真实退出按钮共用这一个常量；当前无登录体系，真正的退出逻辑与「退出前后行数与游标不变」的自动化用例在 M4 锁定。
+**现状（M4b-E/F，2026-12-09 已交付）**：`/logout` 已翻真——前端 `DefaultLayout.handleLogout` 先弹 [config/nav.ts](../../frontend/src/config/nav.ts) 的 `LOGOUT_HINT` 确认，调 `auth.logout()` 撤销 refresh token 后 `clearSession()` **只删** `localStorage['workai:auth:session']`，代码级不触碰 IndexedDB / SQLite（`api/authSession.ts` 红线注释），随后回登录页并 toast「本地数据完整保留」；后端 `POST /auth/logout` 只撤销当前 refresh token（幂等），不删任何业务数据。锁定证据：M-12 自动化用例（业务表行数不变 + 仅 token 撤销）+ L-11 真跑（退出→重登，6 张业务表行数与 `/sync/state` 游标不变，旧 refresh 再用 401）。
 
 ## 五、本地工作区桥的安全设计（需求 2 + 需求 14 的交叉点）
 
@@ -95,9 +93,9 @@ M0 阶段 `get_current_user_id()` 已存在于 `app/core/deps.py`，签名不变
 | `backend/data/worklog_data.db`（真实工作记录）被 Git 跟踪并已推到 GitHub | **高** | 🟡 **用户拍板 1-A（2026-11-30）已执行**：`.gitignore` 取消注释 + `git rm --cached` 移出跟踪（提交待确认）。**残留风险：历史提交与 GitHub 远端仍含真实库**；`filter-repo` + 强推属破坏操作，**仍需单独授权** |
 | `backend/.env` 是否入库 | 已核查 | ✅ **未入库**：根 `.gitignore` 有 `.env`（对子目录同样生效），仓库内只有 `backend/.env.example` |
 | `backend/data/*.db*` 的忽略规则被注释 | 高 | ✅ **已处理**（1-A）：根 `.gitignore` 取消注释并保留 `backend/data/.gitkeep` 占位 |
-| 无认证即全量读写（本地形态） | 中（阶段可接受） | M4 上 JWT + 权限点；本地阶段靠只绑回环降低暴露面 |
+| 无认证即全量读写（本地形态） | 中 | ✅ **M4 已处置**：`AUTH_ENABLED=true` 时 JWT + 五角色权限点全量生效（越权 403 + denied 审计）；单机形态仍靠只绑回环降低暴露面 |
 | 冲突/审计记录含业务正文 | 中 | `sync_conflicts.server_snapshot` 保留正文（用户自有数据，需要可还原），`audit_logs.detail` 强制脱敏 |
-| 备份文件与主库同盘 | 中 | M5 做异地/云副本（3-2-1），本地阶段至少每日快照 + `sha256` 清单 |
+| 备份文件与主库同盘 | 中 | ✅ **本地已落地（M4b-D）**：独立备份目录 + SQLite Backup API + `sha256` 清单 + 保留 14 份；异地/云副本（3-2-1）M5 |
 
 ## 九、评审卡点（代码审查时逐条问）
 
