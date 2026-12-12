@@ -13,6 +13,7 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.common import ApiResponse
+from app.shared.tags import TagListCompat
 
 CaptureKind = Literal["text", "link"]
 CaptureStatus = Literal["pending", "filed", "discarded"]
@@ -76,19 +77,20 @@ CaptureListOut = ApiResponse[List[CaptureOut]]
 
 
 # ── materials ───────────────────────────────────────────────────────────
-class MaterialCreate(BaseModel):
+class MaterialCreate(TagListCompat, BaseModel):
     kind: MaterialKind = "note"
     title: str = Field(default="", max_length=300)
     url: Optional[str] = Field(default=None, max_length=1000)
     file_root_id: Optional[int] = None
     rel_path: Optional[str] = Field(default=None, max_length=1000)
     body: Optional[str] = None
-    tags: Optional[str] = Field(default=None, max_length=200, description="逗号分隔（TD-36 legacy 口径）")
+    # TD-36：List[str]（关联表）；legacy 逗号串由 TagListCompat 拆解
+    tags: Optional[List[str]] = Field(default=None, description="标签列表；None=不设、[]=清空（PATCH）")
     source: Optional[str] = Field(default=None, max_length=16)
     client_uuid: Optional[str] = Field(default=None, max_length=36)
 
 
-class MaterialPatch(BaseModel):
+class MaterialPatch(TagListCompat, BaseModel):
     # kind 不在 patchable 白名单（D-22）：换类型 = 新建 + 归档旧行。
     # 声明到 schema 只为让服务层回 MATERIAL_KIND_IMMUTABLE（否则被 pydantic 静默忽略）
     kind: Optional[str] = None
@@ -97,7 +99,7 @@ class MaterialPatch(BaseModel):
     file_root_id: Optional[int] = None
     rel_path: Optional[str] = Field(default=None, max_length=1000)
     body: Optional[str] = None
-    tags: Optional[str] = Field(default=None, max_length=200)
+    tags: Optional[List[str]] = None  # None=不动、[]=清空（与任务域同口径）
     status: Optional[MaterialStatus] = None
     base_version: Optional[int] = None
 
@@ -113,7 +115,7 @@ class MaterialOut(BaseModel):
     file_root_id: Optional[int] = None
     rel_path: Optional[str] = None
     body: Optional[str] = None
-    tags: Optional[str] = None
+    tags: List[str] = Field(default_factory=list)
     source: str = "manual"
     status: str
     created_at: Optional[datetime] = None

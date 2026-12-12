@@ -18,6 +18,7 @@ import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
 import type { Document, DocumentMeta, DocumentVersion } from '@/types/knowledge'
 import { prettyDateTime } from '@/utils/date'
+import { inputToTags, tagsToInput } from '@/utils/tags'
 
 /**
  * 个人知识库（M3-D，知识库与度量 §三.2 / §六）。
@@ -115,7 +116,7 @@ const dirty = computed(
     Boolean(doc.value) &&
     (title.value !== doc.value?.title ||
       body.value !== doc.value?.body ||
-      (tags.value ?? '') !== (doc.value?.tags ?? '') ||
+      tags.value !== tagsToInput(doc.value?.tags) ||
       parentId.value !== doc.value?.parent_id),
 )
 const isPublished = computed(() => doc.value?.status === 'published')
@@ -147,7 +148,7 @@ function applyDoc(row: Document) {
   doc.value = row
   title.value = row.title
   body.value = row.body
-  tags.value = row.tags ?? ''
+  tags.value = tagsToInput(row.tags)
   parentId.value = row.parent_id
 }
 
@@ -230,7 +231,7 @@ async function save() {
     const row = await updateDocument(doc.value.id, {
       title: nextTitle,
       body: body.value,
-      tags: tags.value.trim() || null,
+      tags: inputToTags(tags.value),
       parent_id: parentId.value,
       base_version: doc.value.version,
     })

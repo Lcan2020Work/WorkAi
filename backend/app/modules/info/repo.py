@@ -8,7 +8,10 @@
 - materials 同理；
 - events 例外，按 start_at 正序走时间轴（游标仍用 id，见 `list_events` 注释）。
 
-契约见 docs/30-PRODUCT/信息管理.md §三。
+TD-36 标签并轨：materials 的 tags 不再是列，写路径先弹 tags 再经 `material_tags`
+关联表落盘（`sync_tags`），关键字 LIKE 的 tags 走标签表 EXISTS 子查询。
+
+契约见 docs/30-PRODUCT/信息管理.md §三、§十。
 """
 
 from datetime import date, datetime
@@ -17,20 +20,29 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Capture, Event, Material, Recurrence
+from app.db.models import Capture, Event, Material, MaterialTag, Recurrence, Tag
 from app.db.models.base import apply_patch, now_utc
+from app.shared.tags import sync_row_tags
 
 # 查询范围哨兵：区分「没传」与「明确传 None=不过滤」
 _UNSET: Any = object()
 
 
 class InfoRepository:
-    """信息域通用仓储。子类只声明 model / 白名单 / LIKE 列。"""
+    """信息域通用仓储。子类只声明 model / 白名单 / LIKE 列。
+
+    TD-36：带标签的子类额外声明三个钩子（tag_link_cls/tag_link_attr/tag_fk_attr），
+    create/patch 会自动把 tags 从白名单流里弹出、改走关联表同步。
+    """
 
     model: Any = None
     creatable: set = set()
     patchable: set = set()
     searchable: tuple = ()  # 关键字 LIKE 的列（title/body/tags 之类）
+    # TD-36 标签钩子：None = 该域无标签
+    tag_link_cls: Any = None  # 关联表模型（如 MaterialTag）
+    tag_link_attr: str = ""  # 实体上的 relationship 名（如 material_tags）
+    tag_fk_attr: str = ""  # 关联表中的本表 FK 列（如 material_id）
 
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -91,7 +103,24 @@ class InfoRepository:
 
     def _keyword_clause(self, keyword: str) -> Any:
         like = f"%{keyword}%"
-        return or_(*[getattr(self.model, name).like(like) for name in self.searchable])
+        clauses: List[Any] = []
+        for name in self.searchable:
+            if name == "tags" and self.tag_link_cls is not None:
+                clauses.append(self._tag_keyword_clause(like))
+                continue
+            clauses.append(getattr(self.model, name).like(like))
+        return or_(*clauses)
+
+    def _tag_keyword_clause(self, like: str) -> Any:
+        """名字命中标签的 EXISTS 子查询（TD-36：tags 已不是列，不能直接 LIKE）。"""
+        link = self.tag_link_cls
+        return (
+            select(1)
+            .select_from(link)
+            .join(Tag, Tag.id == link.tag_id)
+            .where(getattr(link, self.tag_fk_attr) == self.model.id, Tag.name.like(like))
+            .exists()
+        )
 
     def list_page(
         self,
@@ -145,18 +174,39 @@ class InfoRepository:
     # ---------------- 写 ----------------
     def create(self, owner_id: Optional[int], fields: Dict[str, Any]) -> Any:
         payload = {k: v for k, v in fields.items() if k in self.creatable and v is not None}
+        # TD-36：tags 不是列，先弹出、建行后再经关联表落盘
+        tags = payload.pop("tags", None)
         row = self.model(**payload)
         row.owner_id = owner_id
         self._session.add(row)
         self._session.flush()
+        if tags and self.tag_link_cls is not None:
+            self.sync_tags(row, tags)
         return row
 
     def patch(self, row: Any, patch: Dict[str, Any]) -> Dict[str, Any]:
-        changed = apply_patch(row, patch, self.patchable)
+        data = dict(patch)
+        # 语义与任务域一致：缺省/None=不动、[]=清空（tags 单独经关联表同步）
+        tags = data.pop("tags", None)
+        changed = apply_patch(row, data, self.patchable)
+        if tags is not None and self.tag_link_cls is not None:
+            before = {
+                link.tag.name for link in getattr(row, self.tag_link_attr) if link.tag is not None
+            }
+            cleaned = self.sync_tags(row, tags)
+            if set(cleaned) != before:
+                changed["tags"] = cleaned
         if changed:
             row.version += 1
             self._session.flush()
         return changed
+
+    # ---------------- 标签（TD-36） ----------------
+    def sync_tags(self, row: Any, names: Optional[Sequence[str]]) -> List[str]:
+        """全量覆盖式同步标签：与任务域共用 `app.shared.tags` 同一实现。"""
+        return sync_row_tags(
+            self._session, row, self.tag_link_attr, self.tag_link_cls, self.tag_fk_attr, names
+        )
 
     def soft_delete(self, row: Any) -> None:
         row.deleted_at = now_utc()
@@ -174,6 +224,10 @@ class CaptureRepository(InfoRepository):
 
 class MaterialRepository(InfoRepository):
     model = Material
+    # TD-36：tags 不再是列，写路径经 material_tags 关联表（与 TaskTag 同构）
+    tag_link_cls = MaterialTag
+    tag_link_attr = "material_tags"
+    tag_fk_attr = "material_id"
     creatable = {
         "kind",
         "title",

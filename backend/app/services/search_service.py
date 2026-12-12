@@ -70,7 +70,9 @@ def _row_fields(entity: str, row: Any) -> tuple:
         first_line = content.splitlines()[0] if content else ""
         return first_line[:300], content
     if entity == "material":
-        return row.title or "", row.body or row.url or row.rel_path or ""
+        # TD-36：tags 已并入关联表，作为正文的补充参与索引（与 experience/document 同口径）
+        base = row.body or row.url or row.rel_path or ""
+        return row.title or "", " ".join([base, *(row.tags or [])]).strip()
     if entity == "review":
         # 复盘：标题用「档位 + 周期」，正文用四栏 + 成稿（private 语义由查询侧 owner 过滤保障）
         sections = row.sections or {}
@@ -78,9 +80,9 @@ def _row_fields(entity: str, row: Any) -> tuple:
         body = (body + " " + (row.content or "")).strip()
         return f"{row.kind} {row.period_start}", body
     if entity == "document":
-        return row.title or "", row.body or ""
+        return row.title or "", " ".join([row.body or "", *(row.tags or [])]).strip()
     if entity == "experience":
-        return row.title or "", f"{row.body or ''} {row.tags or ''}".strip()
+        return row.title or "", " ".join([row.body or "", *(row.tags or [])]).strip()
     return row.name or "", row.rel_path or ""  # file node：文件名 + 相对路径
 
 

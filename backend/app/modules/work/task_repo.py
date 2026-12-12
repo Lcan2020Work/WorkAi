@@ -15,11 +15,11 @@ from app.db.models import (
     OPEN_STATUSES,
     PROGRESS_EXCLUDED_STATUSES,
     WORK_STATUSES,
-    Tag,
     Task,
     TaskTag,
 )
 from app.db.models.base import apply_patch, now_utc
+from app.shared.tags import sync_row_tags
 
 # 可创建字段
 CREATABLE = {
@@ -520,30 +520,5 @@ class TaskRepository:
 
     # ---------------- 标签 ----------------
     def sync_tags(self, task: Task, names: List[str]) -> List[str]:
-        """全量覆盖式同步标签：脏名清洗 + 去重 + 上限 12。"""
-        cleaned: List[str] = []
-        for raw in names or []:
-            name = str(raw).strip()[:40]
-            if name and name not in cleaned:
-                cleaned.append(name)
-        cleaned = cleaned[:12]
-
-        current = {tt.tag.name for tt in task.task_tags if tt.tag is not None}
-        if current == set(cleaned):
-            return cleaned
-
-        for tt in list(task.task_tags):
-            task.task_tags.remove(tt)
-        self._session.flush()
-
-        for name in cleaned:
-            tag = self._session.execute(
-                select(Tag).where(Tag.name == name, Tag.owner_id == task.owner_id)
-            ).scalar_one_or_none()
-            if tag is None:
-                tag = Tag(name=name, owner_id=task.owner_id)
-                self._session.add(tag)
-                self._session.flush()
-            task.task_tags.append(TaskTag(tag_id=tag.id))
-        self._session.flush()
-        return cleaned
+        """全量覆盖式同步标签：脏名清洗 + 去重 + 上限 12（TD-36 起与信息域共用实现）。"""
+        return sync_row_tags(self._session, task, "task_tags", TaskTag, "task_id", names)

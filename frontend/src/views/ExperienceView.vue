@@ -26,13 +26,14 @@ import {
 } from '@/types/experience'
 import { prettyDateTime } from '@/utils/date'
 import { fadeEnter, fadeLeave } from '@/utils/motion'
+import { inputToTags, normalizeTags, tagsToInput } from '@/utils/tags'
 
 /**
  * 经验素材库页（M3-E，知识库与度量 §三.5 / 需求 7 `/experience`）。
  *
  * 三块能力与对应纪律：
  * 1. **五类 + 标签**：kind 创建后不可改（D-22）——编辑态只读展示类型，换类 =
- *    新建 + 归档旧行；tags 是逗号分隔字符串（TD-36）。
+ *    新建 + 归档旧行；tags 为字符串数组（TD-36 起与任务域并轨，输入框仍是逗号串）。
  * 2. **FTS 检索**：搜索框非空时切到 `/search?types=experience`（FTS5，带片段与
  *    排序）；索引是服务端派生数据（D-20），离线不可搜——输入框置灰并标注，
  *    不排队注定过期的查询。清空搜索回到列表模式。
@@ -187,7 +188,7 @@ function openEdit(row: Experience) {
     kind: row.kind,
     title: row.title,
     body: row.body ?? '',
-    tags: row.tags ?? '',
+    tags: tagsToInput(row.tags),
   }
 }
 
@@ -202,7 +203,7 @@ async function submit() {
   saving.value = true
   const title = form.value.title.trim()
   const body = form.value.body
-  const tags = form.value.tags.trim() || null
+  const tags = inputToTags(form.value.tags)
   try {
     if (formMode.value === 'edit' && editing.value) {
       const row = await updateExperience(
@@ -384,7 +385,7 @@ function sourceLabel(row: Experience): string {
           ></textarea>
         </div>
         <div>
-          <label class="field-label" for="exp-tags">标签（逗号分隔，TD-36）</label>
+          <label class="field-label" for="exp-tags">标签（逗号分隔，可选）</label>
           <input
             id="exp-tags"
             v-model="form.tags"
@@ -461,7 +462,7 @@ function sourceLabel(row: Experience): string {
                 {{ row.status === 'active' ? '在用' : '已归档' }}
               </span>
               <span class="outcome-title" :title="row.title">{{ row.title }}</span>
-              <span v-if="row.tags" class="chip due-chip">{{ row.tags }}</span>
+              <span v-for="tag in normalizeTags(row.tags)" :key="tag" class="chip due-chip">{{ tag }}</span>
               <span
                 class="chip"
                 :title="row.source_ref ? `来源回链：${row.source_ref}` : '手动创建'"

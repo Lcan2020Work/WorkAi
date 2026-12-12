@@ -28,6 +28,7 @@ import type {
 } from '@/types/info'
 import type { ChangeItem, OutboxOp } from '@/types/sync'
 import * as idb from '@/utils/idb'
+import { normalizeTags } from '@/utils/tags'
 
 export type InfoEntity = 'capture' | 'material' | 'event'
 
@@ -83,9 +84,14 @@ export const useInfoCacheStore = defineStore('infoCache', () => {
     if (hydrated.value) return
     if (!hydrateOnce) {
       hydrateOnce = (async () => {
-        rows.value = (await idb.infoAll<CachedInfoRow>()).filter(
-          (r) => r && typeof r.key === 'string' && isInfoEntity(r.entity),
-        )
+        rows.value = (await idb.infoAll<CachedInfoRow>())
+          .filter((r) => r && typeof r.key === 'string' && isInfoEntity(r.entity))
+          // TD-36：旧缓存里 material.tags 是逗号串，装载时归一为数组（幂等，无需写回）
+          .map((r) =>
+            r.entity === 'material'
+              ? { ...r, data: { ...(r.data as Material), tags: normalizeTags((r.data as Material).tags) } }
+              : r,
+          )
         hydrated.value = true
       })()
     }
@@ -129,13 +135,18 @@ export const useInfoCacheStore = defineStore('infoCache', () => {
 
   /** 服务端响应 → 缓存行。服务端权威：墓碑清掉，键换成 srv（同 entityCache.toRow）。 */
   function toRow(entity: InfoEntity, item: Capture | Material | Event, prev?: CachedInfoRow): CachedInfoRow {
+    // TD-36：历史 change_log 的 create patch 里 material.tags 可能是逗号串，落缓存时归一
+    const data =
+      entity === 'material'
+        ? { ...(item as Material), tags: normalizeTags((item as Material).tags) }
+        : { ...item }
     return {
       key: srvKey(item.id),
       entity,
       id: item.id,
       ref_uuid: prev?.ref_uuid ?? null,
       deleted_at: null,
-      data: { ...item },
+      data,
     }
   }
 
@@ -181,7 +192,7 @@ export const useInfoCacheStore = defineStore('infoCache', () => {
         file_root_id: (payload.file_root_id as number | null | undefined) ?? null,
         rel_path: (payload.rel_path as string | null | undefined) ?? null,
         body: (payload.body as string | null | undefined) ?? null,
-        tags: (payload.tags as string | null | undefined) ?? null,
+        tags: normalizeTags(payload.tags),
         source: String(payload.source ?? 'manual'),
         status: 'inbox',
         created_at: stamp,
@@ -217,6 +228,8 @@ export const useInfoCacheStore = defineStore('infoCache', () => {
     const entity = op.entity
     const payload = { ...(op.payload ?? {}) }
     delete payload.base_version
+    // TD-36：升级前入队的旧 op 里 tags 是逗号串，应用前归一
+    if (entity === 'material' && 'tags' in payload) payload.tags = normalizeTags(payload.tags)
     if (op.op === 'create') {
       const ref = op.ref_uuid ?? (payload.client_uuid as string | undefined)
       if (!ref || byRef(ref)) return
@@ -266,7 +279,10 @@ export const useInfoCacheStore = defineStore('infoCache', () => {
       return true
     }
     if (row) {
-      await put({ ...row, data: { ...row.data, ...stripId(patch), id: row.id } as Capture | Material | Event })
+      const next = { ...row.data, ...stripId(patch), id: row.id } as Capture | Material | Event
+      // TD-36：历史变更流的 patch.tags 可能是逗号串
+      if (entity === 'material' && 'tags' in patch) (next as Material).tags = normalizeTags(patch.tags)
+      await put({ ...row, data: next })
       return true
     }
     // update 打不到行：本设备没收到 create 或从未拉过该行，补取单条

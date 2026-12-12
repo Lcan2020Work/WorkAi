@@ -305,3 +305,23 @@ def test_search_indexes_three_growth_entities(client):
     assert groups["document"]["total"] >= 1
     assert groups["experience"]["total"] >= 1
     assert groups["review"]["total"] >= 1
+
+
+# ── TD-36：文档 / 经验的标签并轨 ────────────────────────────────────────
+def test_document_and_experience_tags_roundtrip(client):
+    doc = ok(client.post(KB, json={"title": "标签文档", "tags": [" 甲 ", "乙", "甲"]}))
+    assert doc["tags"] == ["甲", "乙"], "文档标签未清洗（trim/去重保序）"
+
+    replaced = ok(client.patch(f"{KB}/{doc['id']}", json={"tags": "丙, 丁"}))
+    assert replaced["tags"] == ["丙", "丁"], "legacy 逗号串 patch 未拆解"
+
+    kept = ok(client.patch(f"{KB}/{doc['id']}", json={"body": "只改正文"}))
+    assert kept["tags"] == ["丙", "丁"], "缺省 tags 被误清空"
+
+    cleared = ok(client.patch(f"{KB}/{doc['id']}", json={"tags": []}))
+    assert cleared["tags"] == []
+
+    exp = ok(client.post(EXP, json={"kind": "trick", "title": "标签经验", "tags": ["x", "x", "y"]}))
+    assert exp["tags"] == ["x", "y"]
+    listed = client.get(EXP, params={"q": "x"}).json()["data"]
+    assert [i["id"] for i in listed] == [exp["id"]], "经验列表关键字没命中标签（EXISTS 口径）"

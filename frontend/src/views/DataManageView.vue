@@ -22,6 +22,7 @@ import {
 } from '@/api/adminData'
 import GlassCard from '@/components/ui/GlassCard.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
+import { useDesktopBridge } from '@/composables/useDesktopBridge'
 import { useAuthStore } from '@/stores/auth'
 import { useOfflineStore } from '@/stores/offline'
 import { useToastStore } from '@/stores/toast'
@@ -47,6 +48,7 @@ const auth = useAuthStore()
 const offline = useOfflineStore()
 const toast = useToastStore()
 const router = useRouter()
+const { bridge, available } = useDesktopBridge()
 
 const role = computed(() => auth.session?.user.role ?? '')
 const isSuper = computed(() => role.value === 'super_admin')
@@ -411,6 +413,21 @@ async function loadRegistration() {
   }
 }
 
+/** TD-45：db:reset 后后端 file_roots 已清空，桌面端同步清本机白名单（best-effort）。
+ * 逐根 `roots:remove`，主进程一并删除该根的扫描缓存；Web/APP 形态为 no-op。 */
+async function clearBridgeRoots(): Promise<number> {
+  const b = bridge
+  if (!b) return 0
+  const listed = await b.roots.list().catch(() => null)
+  if (!listed?.ok) return 0
+  let removed = 0
+  for (const root of listed.roots) {
+    const res = await b.roots.remove(root.id).catch(() => null)
+    if (res?.ok) removed += 1
+  }
+  return removed
+}
+
 async function onDbReset() {
   if (!ensureOnline() || dangerBusy.value) return
   if (!resetArmed.value) {
@@ -430,7 +447,10 @@ async function onDbReset() {
     const envelope = await dbReset(dangerConfirm.value.trim())
     const cleared = envelope.data?.cleared ?? {}
     const rows = Object.values(cleared).reduce((sum, n) => sum + n, 0)
-    toast.push(`已清空 ${rows} 行业务数据（${Object.keys(cleared).length} 张表）`, 'success')
+    // TD-45：两侧一致——后端业务表清空后，桌面端不再指向已无副本的目录
+    const removedRoots = await clearBridgeRoots()
+    const bridgeNote = available ? `；已清桌面端目录登记 ${removedRoots} 个` : ''
+    toast.push(`已清空 ${rows} 行业务数据（${Object.keys(cleared).length} 张表）${bridgeNote}`, 'success')
     dangerConfirm.value = ''
   } catch (err) {
     toast.pushError(err, '重置失败')

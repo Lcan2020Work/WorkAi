@@ -243,3 +243,40 @@ def test_event_datetime_aware_is_normalized_to_utc(client):
     )
     assert resp.status_code == 201, resp.text[:300]
     assert resp.json()["data"]["start_at"].startswith("2026-12-03T02:00:00")
+
+
+# ── TD-36：资料标签并轨（关联表 + List[str]）───────────────────────────
+def test_material_tags_roundtrip_cleanup_and_legacy_string(client):
+    """tags 走关联表：trim/去空/去重保序/截断 40；legacy 逗号串兼容；[]=清空、缺省=不动。"""
+    created = client.post(
+        MATERIALS,
+        json={
+            "kind": "note",
+            "title": "带标签资料",
+            "tags": ["  alpha ", "beta", "alpha", "", "z" * 50],
+        },
+    )
+    assert created.status_code == 201, created.text[:300]
+    data = created.json()["data"]
+    assert data["tags"] == ["alpha", "beta", "z" * 40], "清洗口径（trim/去重/截断 40）未生效"
+    mid = data["id"]
+
+    # PATCH 缺省字段 = 不动（与任务域同口径）
+    kept = client.patch(f"{MATERIALS}/{mid}", json={"title": "只改标题"})
+    assert kept.status_code == 200
+    assert kept.json()["data"]["tags"] == ["alpha", "beta", "z" * 40]
+
+    # 关键字命中标签：list_page 的 tags 条件走关联表 EXISTS，不是列 LIKE
+    hit = client.get(MATERIALS, params={"keyword": "alpha"}).json()
+    assert [m["id"] for m in hit["data"]] == [mid]
+
+    # legacy 逗号串入参（老表单 / 升级前入队的离线 op）不 422
+    legacy = client.post(MATERIALS, json={"kind": "note", "title": "老格式", "tags": " x , y "})
+    assert legacy.status_code == 201, legacy.text[:300]
+    assert legacy.json()["data"]["tags"] == ["x", "y"]
+
+    # [] = 清空；上限 12
+    cleared = client.patch(f"{MATERIALS}/{mid}", json={"tags": []})
+    assert cleared.json()["data"]["tags"] == []
+    capped = client.patch(f"{MATERIALS}/{mid}", json={"tags": [f"t{i}" for i in range(15)]})
+    assert capped.json()["data"]["tags"] == [f"t{i}" for i in range(12)]

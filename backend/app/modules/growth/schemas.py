@@ -11,6 +11,7 @@ from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 from app.schemas.common import ApiResponse
+from app.shared.tags import TagListCompat
 
 ReviewKind = Literal["daily", "weekly", "monthly"]
 # M4b（§5.2）：扩四态；submitted/reviewed 的迁移只走专用路由
@@ -98,18 +99,19 @@ ReviewCommentListOut = ApiResponse[List[ReviewCommentOut]]
 
 
 # ── documents（知识库）──────────────────────────────────────────────────
-class DocumentCreate(BaseModel):
+class DocumentCreate(TagListCompat, BaseModel):
     title: str = Field(default="", max_length=300)
     body: str = ""
     parent_id: Optional[int] = None
-    tags: Optional[str] = Field(default=None, max_length=200, description="逗号分隔（TD-36）")
+    # TD-36：List[str]（关联表）；legacy 逗号串由 TagListCompat 拆解
+    tags: Optional[List[str]] = Field(default=None, description="标签列表；None=不设、[]=清空（PATCH）")
 
 
-class DocumentPatch(BaseModel):
+class DocumentPatch(TagListCompat, BaseModel):
     title: Optional[str] = Field(default=None, max_length=300)
     body: Optional[str] = None
     parent_id: Optional[int] = None
-    tags: Optional[str] = Field(default=None, max_length=200)
+    tags: Optional[List[str]] = None  # None=不动、[]=清空（与任务域同口径）
     base_version: Optional[int] = None
 
 
@@ -120,7 +122,7 @@ class DocumentOut(BaseModel):
     body: str
     parent_id: Optional[int] = None
     status: str
-    tags: Optional[str] = None
+    tags: List[str] = Field(default_factory=list)
     share_token: Optional[str] = None
     published_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
@@ -162,23 +164,24 @@ class PublicDocumentOut(BaseModel):
 
 
 # ── experience（经验素材）──────────────────────────────────────────────
-class ExperienceCreate(BaseModel):
+class ExperienceCreate(TagListCompat, BaseModel):
     kind: ExperienceKind = "pitfall"
     title: str = Field(default="", max_length=300)
     body: str = ""
-    tags: Optional[str] = Field(default=None, max_length=200)
+    # TD-36：List[str]（关联表）；legacy 逗号串由 TagListCompat 拆解
+    tags: Optional[List[str]] = Field(default=None, description="标签列表；None=不设、[]=清空（PATCH）")
     source: Optional[str] = Field(default=None, max_length=16)
     source_ref: Optional[str] = Field(default=None, max_length=64)
     status: ExperienceStatus = "active"
     client_uuid: Optional[str] = Field(default=None, max_length=36)
 
 
-class ExperiencePatch(BaseModel):
+class ExperiencePatch(TagListCompat, BaseModel):
     # 声明 kind 只为显式回 EXPERIENCE_KIND_IMMUTABLE（见模块 docstring）
     kind: Optional[str] = None
     title: Optional[str] = Field(default=None, max_length=300)
     body: Optional[str] = None
-    tags: Optional[str] = Field(default=None, max_length=200)
+    tags: Optional[List[str]] = None  # None=不动、[]=清空（与任务域同口径）
     status: Optional[ExperienceStatus] = None
     base_version: Optional[int] = None
 
@@ -189,7 +192,7 @@ class ExperienceOut(BaseModel):
     kind: str
     title: str
     body: str
-    tags: Optional[str] = None
+    tags: List[str] = Field(default_factory=list)
     source: str = "manual"
     source_ref: Optional[str] = None
     status: str

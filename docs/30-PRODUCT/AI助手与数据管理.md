@@ -321,7 +321,8 @@ vue-tsc --noEmit / eslint / vite build           ✅ 全绿
 | TD-24 备份只能手工复制 | **M4b-D 销账**（§6.1/§6.2） |
 | TD-21 `sync_devices` 无写入方 | 维持（M5 设备清单） |
 | TD-32 legacy `/logs` 退役 | AI 读方清零后评估，视余量入 D 或 F 前小批，不阻塞 v1.0.0 |
-| TD-34 / TD-36 | 维持（M5；本批不改模型） |
+| TD-34 | 维持（M5 设备清单） |
+| TD-36 标签双轨 | **已销（2026-12-13）**：material/document/experience 并轨关联表（迁移 0013），见 SYSTEM.md TD-36 |
 | TD-38/39/40 | 维持（TD-39 与 M5 nginx 一起处理） |
 
 **预计新登（编号在 SYSTEM.md 依次分配，实施时显式登记）**：
@@ -330,7 +331,7 @@ vue-tsc --noEmit / eslint / vite build           ✅ 全绿
 2. SSE 反代缓冲：M5 nginx 必须 `proxy_buffering off`（否则流式退化为整段）。
 3. 工具调用无频控（防刷/防误触发；P1 加限流）——**TD-43 已销（2026-12-13）**：每会话 propose / 每用户 confirm 滚动窗口，见 §4.3 频控条。
 4. `secret:rotate` 的 override 存 `app_settings`，随库备份即含密钥（内网可接受；M5 密文存储评估）。
-5. `db:reset` 不清桌面桥 `file-roots.json` 副本（重启后根显示 stale）。
+5. `db:reset` 不清桌面桥 `file-roots.json` 副本（重启后根显示 stale）。——**TD-45 已销（2026-12-13）**：reset 成功后桌面端逐根移除（含扫描缓存）+ FilesView「副本缺失」badge。
 
 **台账补录提醒**：SYSTEM.md 技术债表当前止于 TD-37，M3 登记的 TD-38～TD-40（见 [知识库与度量.md §十四](./知识库与度量.md)）尚未回录——M4b-F 收尾时一并补登，再分配新编号。
 
@@ -343,3 +344,4 @@ vue-tsc --noEmit / eslint / vite build           ✅ 全绿
 | 2026-12-09 | **M4b-D 交付**：§六 全部落地（Backup API + sha256 清单 / pending 两段式恢复 + 启动钩子 / 八表导出导入 / storage / 危险区三路由 / 组管理 / 审计查看）+ `/system/data` 翻真（nav `ready:true` + `roles:['admin','super_admin']`，管理写动作前端 `__noQueue`）；实现细化：备份文件名 `workai-<ts>[-seq].db`（同秒追号）、恢复版本校验「前导数字不高于代码 head、缺 alembic_version 放行」、导入白名单八表且 owner 缺失归导入者、`db:reset` 逆拓扑序删表 + 清 search_index；M-10/M-11 由 skip 转真（全量356 passed / 3 skipped） | MILESTONES §六、§六 契约 |
 | 2026-12-09 | **M4b-E 交付**：§七 全部落地——0010 `users.ext`（JSON，幂等迁移）+ `/me/profile`（白名单 extra=forbid，审计 `profile.update`）/`/me/preferences`（三键 users.ext，登录令牌带 preferences 直达默认首屏，白名单不含 /insights）/`/me/usage`（8 表本人行数切片）+ `/settings/ai`（`settings:read`，掩码只露尾 4 位）+ `/settings/notify`（GET `settings:read` / PUT `settings:*`，审计 `settings.notify`）；`jobs.run_due` 改读 `app_settings['notify.schedule']`（notify_schedule 单一真源，删 JOB_SCHEDULE 常量副本）；前端 MeView 三卡 + SettingsView 两卡 + `/me` 翻真 + `/logout` 翻真（action 派发 + LOGOUT_HINT 确认明示）；实现细化：`user_prefs.normalize` 收敛三键、偏好 PUT 合并保留 ext 其他键、`notify_schedule.normalize` 非法回落默认、`/settings/notify` 非法时刻 422（clock.HHMM_PATTERN 共用）；闸门 362 passed / 3 skipped + ruff + vue-tsc + eslint + build 全绿 | MILESTONES §六、§七 契约、§18～§20 |
 | 2026-12-13 | TD-43 落地回写：§4.3 增频控口径（每会话 propose / 每用户 confirm 滚动窗口、429 `TOOL_RATE_LIMITED`、`ai.tool.rate_limited` 审计、三键配置≤0 可关）；§八 审计映射补 rate_limited；§十二/§十三 登记项销账 | `backend/app/modules/assistant/service.py`、`backend/app/core/config.py`、`backend/tests/test_assistant_rate_limit.py` |
+| 2026-12-13 | TD-45 落地回写：`db:reset` 成功后桌面端逐根 `roots:remove` 清 `file-roots.json`（扫描缓存随根删除；Web/APP no-op）+ `/files` 对「副本缺失」根加中性 badge；§十二/§十三 登记项销账 | `frontend/src/views/DataManageView.vue`、`frontend/src/views/FilesView.vue`、`desktop/lib/bridge.cjs` |

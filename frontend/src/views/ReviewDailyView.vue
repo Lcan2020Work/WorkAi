@@ -449,7 +449,7 @@ async function toExperience() {
         kind: 'case',
         title: `${prettyDate(dateStr.value)} 复盘`,
         body,
-        tags: null,
+        tags: [],
         source: 'review',
         source_ref: `review:${row.id}`,
       },

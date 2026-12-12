@@ -15,8 +15,10 @@ from sqlalchemy import func, select
 from app.db.models import (
     Document,
     DocumentStat,
+    DocumentTag,
     DocumentVersion,
     Experience,
+    ExperienceTag,
     RankingSnapshot,
     Review,
 )
@@ -117,6 +119,10 @@ class ReviewRepository(InfoRepository):
 
 class DocumentRepository(InfoRepository):
     model = Document
+    # TD-36：tags 不再是列，写路径经 document_tags 关联表（与 TaskTag 同构）
+    tag_link_cls = DocumentTag
+    tag_link_attr = "document_tags"
+    tag_fk_attr = "document_id"
     # share_token / published_at / status 不走客户端白名单：发布/撤销是领域动作（服务层直写），
     # 避免 PATCH status='draft' 留下仍可枚举的 share_token 半状态
     creatable = {"title", "body", "parent_id", "tags", "ext"}
@@ -333,6 +339,10 @@ class DocumentRepository(InfoRepository):
 
 class ExperienceRepository(InfoRepository):
     model = Experience
+    # TD-36：tags 不再是列，写路径经 experience_tags 关联表（与 TaskTag 同构）
+    tag_link_cls = ExperienceTag
+    tag_link_attr = "experience_tags"
+    tag_fk_attr = "experience_id"
     creatable = {
         "kind",
         "title",

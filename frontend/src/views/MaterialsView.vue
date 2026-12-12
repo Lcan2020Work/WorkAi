@@ -23,6 +23,7 @@ import {
 } from '@/types/info'
 import { prettyDateTime } from '@/utils/date'
 import { fadeEnter, fadeLeave } from '@/utils/motion'
+import { inputToTags, normalizeTags } from '@/utils/tags'
 
 /**
  * 资料库页（M2-B，信息管理 §七 `/materials`）。
@@ -128,7 +129,7 @@ async function submit() {
       url: form.value.kind === 'link' ? form.value.url.trim() : null,
       rel_path: form.value.kind === 'file' ? form.value.rel_path.trim() : null,
       body: form.value.kind === 'note' ? form.value.body : null,
-      tags: form.value.tags.trim() || null,
+      tags: inputToTags(form.value.tags),
     })
     toast.push('已入库', 'info')
     showForm.value = false
@@ -200,7 +201,7 @@ async function toExperience(row: Material) {
         kind: 'case',
         title: row.title,
         body: materialBody(row),
-        tags: row.tags,
+        tags: normalizeTags(row.tags),
         source: 'material',
         source_ref: `material:${row.id}`,
       },
@@ -353,7 +354,7 @@ async function toExperience(row: Material) {
                 :title="row.title"
               >{{ row.title }}</a>
               <span v-else class="outcome-title" :title="row.title">{{ row.title }}</span>
-              <span v-if="row.tags" class="chip due-chip">{{ row.tags }}</span>
+              <span v-for="tag in normalizeTags(row.tags)" :key="tag" class="chip due-chip">{{ tag }}</span>
               <span v-if="info.isPending(row)" class="chip due-chip" title="在离线队列中，联网后自动补传">待同步</span>
               <span v-if="row.rel_path" class="text-xs text-[var(--text-muted)]">{{ row.rel_path }}</span>
               <span class="ml-auto text-xs text-[var(--text-muted)]">

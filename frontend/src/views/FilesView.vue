@@ -428,7 +428,10 @@ function scanTitle(root: RootView): string {
   if (!available) return '桌面端可用'
   if (!root.bridge) return '仅副本（非本机登记），本机不可启动扫描'
   if (root.stale) return '根目录已失效，请重新登记'
-  if (!root.server) return '后端副本未同步（需联网），无法提交索引'
+  if (!root.server)
+    return backendOk.value
+      ? '后端副本缺失（可能已被 db:reset 清空）：移除后重新登记'
+      : '后端副本未同步（需联网），无法提交索引'
   if (isScanning.value) return '已有扫描进行中'
   return '扫描目录并提交索引（只读文件元数据，不读内容）'
 }
@@ -524,6 +527,13 @@ function expandTitle(root: RootView): string {
                   title="其它设备登记的根：本机不可执行，此处仅展示副本"
                 >
                   仅副本
+                </span>
+                <span
+                  v-if="row.root.bridge && !row.root.server && backendOk"
+                  class="status-badge tone-slate"
+                  title="本机已登记，但后端没有对应副本（可能被 db:reset 清空）：可移除后重新登记"
+                >
+                  副本缺失
                 </span>
                 <span v-if="row.root.server" class="chip due-chip">
                   索引 {{ row.root.server.node_count }} 条

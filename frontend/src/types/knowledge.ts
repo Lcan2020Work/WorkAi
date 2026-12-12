@@ -15,7 +15,8 @@ export interface Document {
   body: string
   parent_id: number | null
   status: DocumentStatus
-  tags: string | null
+  /** 标签数组（TD-36 起与任务域并轨：Tag 关联表）。 */
+  tags: string[]
   share_token: string | null
   published_at: string | null
   created_at: string | null
@@ -51,13 +52,14 @@ export interface DocumentCreatePayload {
   title: string
   body?: string
   parent_id?: number | null
-  tags?: string | null
+  tags?: string[]
 }
 
 export interface DocumentPatchPayload {
   title?: string
   body?: string
   parent_id?: number | null
-  tags?: string | null
+  /** [] = 清空；缺省 = 不动（与任务域同语义）。 */
+  tags?: string[]
   base_version?: number
 }

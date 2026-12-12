@@ -78,8 +78,8 @@ export interface Material {
   file_root_id: number | null
   rel_path: string | null
   body: string | null
-  /** 逗号分隔（TD-36 legacy 口径，标签统一治理留 M4）。 */
-  tags: string | null
+  /** 标签数组（TD-36 起与任务域并轨：Tag 关联表；服务端清洗去重，上限 12 个）。 */
+  tags: string[]
   source: string
   status: MaterialStatus
   created_at: string | null
@@ -94,7 +94,7 @@ export interface MaterialCreatePayload {
   file_root_id?: number | null
   rel_path?: string | null
   body?: string | null
-  tags?: string | null
+  tags?: string[]
   source?: string | null
   client_uuid?: string
 }
@@ -107,7 +107,8 @@ export interface MaterialPatchPayload {
   file_root_id?: number | null
   rel_path?: string | null
   body?: string | null
-  tags?: string | null
+  /** [] = 清空；缺省 = 不动（与任务域同语义）。 */
+  tags?: string[]
   status?: MaterialStatus
   base_version?: number
 }

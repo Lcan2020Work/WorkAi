@@ -166,3 +166,24 @@ def test_replay_with_client_uuid_recovers_entity_id(client):
     again = push(client, [replay])
     assert again["duplicates"] == 1
     assert again["results"][0]["entity_id"] == cid
+
+
+# ── TD-36：material 标签的 sync 兼容 ───────────────────────────────────
+def test_material_tags_via_sync_legacy_string_and_list(client):
+    """升级前入队的离线 op 带逗号串 tags：push 必须收下并按新形态落关联表。"""
+    created = push(
+        client,
+        [op("material", payload={"kind": "note", "title": "sync-带标签", "tags": " 旧甲 ,旧乙, 旧甲"})],
+    )
+    assert (created["applied"], created["failures"]) == (1, 0), created
+    mid = created["results"][0]["entity_id"]
+    got = client.get(f"{MATERIALS}/{mid}").json()["data"]
+    assert got["tags"] == ["旧甲", "旧乙"], "legacy 逗号串未拆解/清洗"
+
+    updated = push(client, [op("material", "update", payload={"tags": ["新标签"]}, entity_id=mid)])
+    assert updated["applied"] == 1, updated
+    assert client.get(f"{MATERIALS}/{mid}").json()["data"]["tags"] == ["新标签"]
+
+    cleared = push(client, [op("material", "update", payload={"tags": []}, entity_id=mid)])
+    assert cleared["applied"] == 1, cleared
+    assert client.get(f"{MATERIALS}/{mid}").json()["data"]["tags"] == []

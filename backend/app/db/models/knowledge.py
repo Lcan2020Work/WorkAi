@@ -11,12 +11,16 @@ M3-A 四张表（知识库与度量 §三.2～§三.4）：
 - document_stats：阅览/下载/分享事件流（**派生数据**：不进 change_log）；
 - experience：经验素材库（五类 + 标签，进 sync 与 FTS）。
 
+TD-36（M5 清算）：三域的 `tags` 逗号串列已废弃，标签并轨到 `tags` 表 + 三张关联表
+（material_tags / document_tags / experience_tags，与 work.TaskTag 同构）；
+清洗与同步口径唯一实现在 app.shared.tags，实体上的 `tags` 属性改为只读 property。
+
 契约见 docs/30-PRODUCT/信息管理.md §三.2 与 docs/10-ARCHITECTURE/LOCAL-BRIDGE.md §四/§七、
 docs/30-PRODUCT/知识库与度量.md §三。
 """
 
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 
 from sqlalchemy import (
     BigInteger,
@@ -31,9 +35,11 @@ from sqlalchemy import (
     false,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.models.base import Base, Baseline, now_utc
+# 标签表跨域共享（TD-36）：work.Tag 不反向依赖 knowledge，可安全直接导入
+from app.db.models.work import Tag
 
 MATERIAL_KINDS = ("link", "file", "note")
 MATERIAL_STATUSES = ("inbox", "active", "archived")
@@ -65,7 +71,7 @@ class Material(Base, Baseline):
     )
     rel_path: Mapped[Optional[str]] = mapped_column(String(1000))
     body: Mapped[Optional[str]] = mapped_column(Text)
-    tags: Mapped[Optional[str]] = mapped_column(String(200))  # 逗号分隔，沿用 legacy 口径（TD-36）
+    # 标签并轨（TD-36）：原 tags 逗号串列已删，读写经关联表走 app.shared.tags
     source: Mapped[str] = mapped_column(
         String(16), default="manual", server_default=text("'manual'")
     )  # manual / capture
@@ -74,6 +80,14 @@ class Material(Base, Baseline):
     )
     # 前端本地 id（离线新建 → push 回来时按它回映射，与 Task.client_uuid 同口径）
     client_uuid: Mapped[Optional[str]] = mapped_column(String(36), index=True)
+
+    material_tags: Mapped[List["MaterialTag"]] = relationship(
+        back_populates="material", cascade="all, delete-orphan"
+    )
+
+    @property
+    def tags(self) -> List[str]:
+        return [link.tag.name for link in self.material_tags if link.tag is not None]
 
 
 class FileRoot(Base, Baseline):
@@ -169,9 +183,17 @@ class Document(Base, Baseline):
     status: Mapped[str] = mapped_column(
         String(16), default="draft", server_default=text("'draft'"), nullable=False
     )  # draft / published / archived
-    tags: Mapped[Optional[str]] = mapped_column(String(200))  # 逗号分隔（TD-36）
+    # 标签并轨（TD-36）：原 tags 逗号串列已删，读写经关联表走 app.shared.tags
     share_token: Mapped[Optional[str]] = mapped_column(String(64))  # token_urlsafe(16) → 22 字符
     published_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+    document_tags: Mapped[List["DocumentTag"]] = relationship(
+        back_populates="document", cascade="all, delete-orphan"
+    )
+
+    @property
+    def tags(self) -> List[str]:
+        return [link.tag.name for link in self.document_tags if link.tag is not None]
 
 
 class DocumentVersion(Base):
@@ -241,7 +263,7 @@ class Experience(Base, Baseline):
     )  # pitfall / trick / script / template / case
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
-    tags: Mapped[Optional[str]] = mapped_column(String(200))  # 逗号分隔（TD-36）
+    # 标签并轨（TD-36）：原 tags 逗号串列已删，读写经关联表走 app.shared.tags
     source: Mapped[str] = mapped_column(
         String(16), default="manual", server_default=text("'manual'")
     )  # manual / review / material
@@ -250,3 +272,54 @@ class Experience(Base, Baseline):
         String(16), default="active", server_default=text("'active'"), nullable=False
     )
     client_uuid: Mapped[Optional[str]] = mapped_column(String(36), index=True)
+
+    experience_tags: Mapped[List["ExperienceTag"]] = relationship(
+        back_populates="experience", cascade="all, delete-orphan"
+    )
+
+    @property
+    def tags(self) -> List[str]:
+        return [link.tag.name for link in self.experience_tags if link.tag is not None]
+
+
+# ── TD-36：标签关联表（与 work.TaskTag 同构；全量覆盖式同步见 app.shared.tags）──
+class MaterialTag(Base):
+    __tablename__ = "material_tags"
+
+    material_id: Mapped[int] = mapped_column(
+        ForeignKey("materials.id", ondelete="CASCADE"), primary_key=True
+    )
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    material: Mapped["Material"] = relationship(back_populates="material_tags")
+    tag: Mapped[Optional["Tag"]] = relationship()
+
+
+class DocumentTag(Base):
+    __tablename__ = "document_tags"
+
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    document: Mapped["Document"] = relationship(back_populates="document_tags")
+    tag: Mapped[Optional["Tag"]] = relationship()
+
+
+class ExperienceTag(Base):
+    __tablename__ = "experience_tags"
+
+    experience_id: Mapped[int] = mapped_column(
+        ForeignKey("experience.id", ondelete="CASCADE"), primary_key=True
+    )
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    experience: Mapped["Experience"] = relationship(back_populates="experience_tags")
+    tag: Mapped[Optional["Tag"]] = relationship()

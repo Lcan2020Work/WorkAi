@@ -817,3 +817,142 @@ def test_td22_pg_ddl_breaks_cycle_with_named_constraint():
     assert any(s.startswith(f"ALTER TABLE groups ADD CONSTRAINT {TD22_FK}") for s in alters), (
         f"leader FK 没有以命名 ALTER 出现：{alters}"
     )
+
+
+# ══ TD-36：三域 tags 并轨（0013）═════════════════════════════════════
+BEFORE_0013 = "0012_workflow_tasks_model"
+TAG_TABLES = (
+    ("materials", "material_tags", "material_id"),
+    ("documents", "document_tags", "document_id"),
+    ("experience", "experience_tags", "experience_id"),
+)
+
+
+def _simulate_pre_td36(db_file):
+    """复刻 TD-36 前的真实库：三域有 tags 逗号串列、无关联表。"""
+    with sqlite3.connect(db_file) as conn:
+        for table, link, _fk in TAG_TABLES:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN tags VARCHAR(200)")
+            conn.execute(f"DROP TABLE IF EXISTS {link}")
+        conn.execute(
+            "INSERT INTO materials (kind, title, tags, source, status, owner_id,"
+            " created_at, updated_at, version) VALUES ('note', '带标签资料', ' a, b ,,a ',"
+            " 'manual', 'inbox', 1, '2026-12-01 08:00:00', '2026-12-01 08:00:00', 1)"
+        )
+        conn.execute(
+            "INSERT INTO materials (kind, title, tags, source, status, owner_id,"
+            " created_at, updated_at, version) VALUES ('note', '空串资料', '   ',"
+            " 'manual', 'inbox', 1, '2026-12-01 08:00:00', '2026-12-01 08:00:00', 1)"
+        )
+        conn.execute(
+            "INSERT INTO documents (title, body, status, tags, owner_id, created_at,"
+            " updated_at, version) VALUES ('长标签文档', '', 'draft', ?, 1,"
+            " '2026-12-01 08:00:00', '2026-12-01 08:00:00', 1)",
+            ("z" * 60 + ",正常标签",),
+        )
+        conn.execute(
+            "INSERT INTO experience (kind, title, body, source, status, tags, owner_id,"
+            " created_at, updated_at, version) VALUES ('pitfall', '无标签经验', '',"
+            " 'manual', 'active', NULL, 1, '2026-12-01 08:00:00', '2026-12-01 08:00:00', 1)"
+        )
+        conn.commit()
+
+
+def test_0013_backfills_legacy_comma_tags_and_drops_columns(alembic_cfg, db_file):
+    """升级：旧逗号串 → 关联表（清洗/截断/去重）；旧列删除；不记 change_log。"""
+    command.upgrade(alembic_cfg, BEFORE_0013)
+    _simulate_pre_td36(db_file)
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    with sqlite3.connect(db_file) as conn:
+        for table, _link, _fk in TAG_TABLES:
+            cols = {r[1] for r in conn.execute(f"PRAGMA table_info('{table}')")}
+            assert "tags" not in cols, f"{table}.tags 没有被删掉"
+
+        names = [
+            r[0]
+            for r in conn.execute(
+                "SELECT t.name FROM material_tags l JOIN tags t ON t.id = l.tag_id"
+                " JOIN materials m ON m.id = l.material_id WHERE m.title = '带标签资料'"
+                " ORDER BY t.name"
+            )
+        ]
+        assert names == ["a", "b"], f"拆串/清洗结果不对：{names}"
+
+        reuse = conn.execute(
+            "SELECT COUNT(*) FROM tags WHERE name = 'a' AND owner_id = 1"
+        ).fetchone()[0]
+        assert reuse == 1, "同 owner 同名标签应复用 tags 行"
+
+        blank = conn.execute(
+            "SELECT COUNT(*) FROM material_tags l JOIN materials m ON m.id = l.material_id"
+            " WHERE m.title = '空串资料'"
+        ).fetchone()[0]
+        assert blank == 0, "空白标签串不该产生关联行"
+
+        doc_names = sorted(
+            r[0]
+            for r in conn.execute(
+                "SELECT t.name FROM document_tags l JOIN tags t ON t.id = l.tag_id"
+            )
+        )
+        assert doc_names == sorted(["z" * 40, "正常标签"]), f"超长标签未截断 40：{doc_names}"
+
+        exp_links = conn.execute("SELECT COUNT(*) FROM experience_tags").fetchone()[0]
+        assert exp_links == 0, "NULL 标签串不该产生关联行"
+
+        logs = conn.execute("SELECT COUNT(*) FROM change_log").fetchone()[0]
+        assert logs == 0, "存储形态治理不该记 change_log"
+
+
+def test_0013_rerun_is_idempotent(alembic_cfg, db_file):
+    """版本号拨回 0012 再升：列已删 → 回填跳过；重跑不重复写 tags/关联行。"""
+    command.upgrade(alembic_cfg, BEFORE_0013)
+    _simulate_pre_td36(db_file)
+    command.upgrade(alembic_cfg, HEAD)
+
+    with sqlite3.connect(db_file) as conn:
+        conn.execute("UPDATE alembic_version SET version_num = ?", (BEFORE_0013,))
+        conn.commit()
+    command.upgrade(alembic_cfg, HEAD)
+
+    with sqlite3.connect(db_file) as conn:
+        dup = conn.execute(
+            "SELECT COUNT(*) FROM tags WHERE name IN ('a', 'b') AND owner_id = 1"
+        ).fetchone()[0]
+        links = conn.execute("SELECT COUNT(*) FROM material_tags").fetchone()[0]
+    assert dup == 2, f"重跑多写了 tags 行：{dup}"
+    assert links == 2, f"重跑多写了关联行：{links}"
+
+
+def test_0013_downgrade_restores_comma_column(alembic_cfg, db_file):
+    """降级：重建 tags 列并从关联表拼回逗号串；再升级可从拼回的列重新回填。"""
+    command.upgrade(alembic_cfg, BEFORE_0013)
+    _simulate_pre_td36(db_file)
+    command.upgrade(alembic_cfg, HEAD)
+
+    command.downgrade(alembic_cfg, BEFORE_0013)
+
+    with sqlite3.connect(db_file) as conn:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info('materials')")}
+        assert "tags" in cols, "降级没把 tags 列加回来"
+        restored = conn.execute(
+            "SELECT tags FROM materials WHERE title = '带标签资料'"
+        ).fetchone()[0]
+        assert restored == "a,b", f"回退拼串不对：{restored!r}"
+        left = _tables(db_file)
+        assert not {"material_tags", "document_tags", "experience_tags"} & left, "降级残留关联表"
+
+    # 再升一次：整链可反复（从拼回的列重建关联行）
+    command.upgrade(alembic_cfg, HEAD)
+    with sqlite3.connect(db_file) as conn:
+        names = [
+            r[0]
+            for r in conn.execute(
+                "SELECT t.name FROM material_tags l JOIN tags t ON t.id = l.tag_id"
+                " JOIN materials m ON m.id = l.material_id WHERE m.title = '带标签资料'"
+                " ORDER BY t.name"
+            )
+        ]
+    assert names == ["a", "b"], f"往返后回填结果不对：{names}"

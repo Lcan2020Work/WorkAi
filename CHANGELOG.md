@@ -2,7 +2,11 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## 未发布（工作区 · 2026-12-13 · 依赖安全修复 + TD-18 收口 + Git 历史清洗 + TD-32 退役链 + TD-33 文件索引增量扫描 + TD-35 搜索索引闸门对账 + TD-37 日程重复规则 + TD-43 工具调用频控 + TD-22 FK 环销账，收工时并入下一版本）
+## 未发布（工作区 · 2026-12-13 · 依赖安全修复 + TD-18 收口 + Git 历史清洗 + TD-32 退役链 + TD-33 文件索引增量扫描 + TD-35 搜索索引闸门对账 + TD-37 日程重复规则 + TD-43 工具调用频控 + TD-22 FK 环销账 + TD-36 标签关联表并轨 + TD-45 db:reset 清桥根，收工时并入下一版本）
+
+- **TD-36 三域标签并轨（2026-12-13，P1 技术债销账）**：material / document / experience 的 `tags` 逗号串列退役，改 `material_tags` / `document_tags` / `experience_tags` 三张关联表（复合主键 + 双 FK CASCADE，与 `task_tags` 同构；`Tag` 表跨域共享按 owner get-or-create）；迁移 `0013` 存量回填（trim/去空/去重保序/截断 40/上限 12）后原生 DROP COLUMN，downgrade 从关联表拼回逗号串；实体 `tags` 变只读 property，API/schema 统一 `List[str]`（`TagListCompat` before-validator 兼容离线队列残留旧串；PATCH `[]`=清空 / 缺省=不动）；关键字搜索改 EXISTS 子查询、三域 tags 并入 FTS 正文；repo `sync_row_tags` 与 task 域共用清洗（`sync_tags` 委托）；前端表单逗号串输入不变（提交 split / 回填 join / 多 chip），infoCache 旧缓存与旧变更流装载归一；新增迁移/归一化/sync 兼容/搜索命中用例 7 例，pytest 391 passed / 3 skipped，ruff + vue-tsc + build 全绿
+
+- **TD-45 db:reset 两侧一致（2026-12-13，P1 技术债销账）**：`db:reset` 成功后桌面端逐根 `roots:remove` 清空主进程 `file-roots.json` 白名单（扫描缓存随根删除，toast 带清根数；Web/APP 形态 no-op），不再留下「后端已清、本机残留」的幽灵根；`/files` 对「本机已登记、后端在线却无副本」的根加「副本缺失」中性 badge 与移除重登记指引，修正扫描按钮在线场景的误导文案
 
 - **TD-22 迁 PG 前置销账（2026-12-13，P1 技术债）**：`users ↔ groups` FK 环用 `use_alter=True` + 显式约束名 `fk_groups_leader_id_users` 打穿（加在 `groups.leader_id` 侧：groups 表小、被引用关系浅，PG 建表后 `ADD CONSTRAINT` 的全表校验成本更低）。**实测修正原登记的两条错误认知**：① 「SQLite 上 use_alter 不可用」不成立——SQLite 方言会把该 FK 照常内联（约束不丢，`drop_all` 的 `Can't sort tables` 警告随之消失）；② 「迁 PG 必炸」不成立——现状 PG 也能建表，但环两侧退化为匿名 `ALTER TABLE ADD FOREIGN KEY` + 依赖排序启发式。改后 PG 路径为「先建 groups → 再建 users → 末尾命名 `ALTER TABLE groups ADD CONSTRAINT`」，顺序确定、约束可精确 DROP。**无新迁移，现有库 DDL 不变，生产库零动作**；`tests/test_migrations.py` 两条 TD-22 用例锁 SQLite 内联 + PG mock 排序/命名（PG mock 用 `to_metadata` 拷贝隔离跨方言语句缓存串扰）。
 

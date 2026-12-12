@@ -101,3 +101,20 @@ def test_reindex_repairs_writes_that_bypass_service_layer(client):
     assert second.status_code == 200
     assert second.json()["data"]["counts"] == counts
     assert _total(client, "桥接漂移丙", "task") == 1
+
+
+def test_tags_are_indexed_for_material_and_experience(client):
+    """TD-36：tags 并入 FTS 正文（与 body 同口径），只有标签也能被全局搜索命中。"""
+    mid = client.post(
+        MATERIALS, json={"kind": "note", "title": "无正文资料", "tags": ["稀有词甲"]}
+    ).json()["data"]["id"]
+    exp = client.post(
+        "/api/v1/experience",
+        json={"kind": "trick", "title": "无正文经验", "tags": ["稀有词乙"]},
+    ).json()["data"]["id"]
+
+    data = _search(client, "稀有词甲", types="material")
+    assert [i["id"] for i in data["groups"]["material"]["items"]] == [mid]
+
+    data = _search(client, "稀有词乙", types="experience")
+    assert [i["id"] for i in data["groups"]["experience"]["items"]] == [exp]

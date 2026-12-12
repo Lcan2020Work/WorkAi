@@ -4,7 +4,8 @@
  * 四个会咬人的点：
  * 1. **kind 创建后不可改**（D-22 同口径）：换类 = 新建 + 归档旧行，PATCH 带 kind
  *    会被服务端 422 EXPERIENCE_KIND_IMMUTABLE——界面不提供「改类型」入口。
- * 2. **tags 是逗号分隔字符串**（TD-36），不是数组；服务端按 LIKE 匹配。
+ * 2. **tags 是字符串数组**（TD-36 起与任务域并轨：Tag 关联表；逗号串输入只存在于
+ *    表单层，服务端按 EXISTS 子查询匹配）。
  * 3. **source/source_ref 是回链**：从复盘 / 资料一键转存时写 `review:{id}` /
  *    `material:{id}`；`source_ref` 创建后不可改（仓储白名单不含它）。
  * 4. **进离线协议**（与 documents 不同）：/experience 与 /experience/{id} 的
@@ -49,7 +50,7 @@ export interface Experience {
   kind: ExperienceKind
   title: string
   body: string
-  tags: string | null
+  tags: string[]
   source: ExperienceSource
   source_ref: string | null
   status: ExperienceStatus
@@ -63,7 +64,7 @@ export interface ExperienceCreatePayload {
   kind: ExperienceKind
   title: string
   body?: string
-  tags?: string | null
+  tags?: string[]
   source?: ExperienceSource
   source_ref?: string | null
   status?: ExperienceStatus
@@ -73,7 +74,8 @@ export interface ExperienceCreatePayload {
 export interface ExperiencePatchPayload {
   title?: string
   body?: string
-  tags?: string | null
+  /** [] = 清空；缺省 = 不动（与任务域同语义）。 */
+  tags?: string[]
   status?: ExperienceStatus
   base_version?: number
 }
