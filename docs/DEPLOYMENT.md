@@ -128,6 +128,7 @@ cd G:\WorkAi\WorkAi\backend; $env:DATABASE_PATH="G:\WorkAi\WorkAi\backend\data\w
 | nginx 启动报 `host not found in upstream "backend"` | 单独启动了 frontend。用 `docker compose up -d` 一起启动，`depends_on` 保证 backend 先起 |
 | 8080 / 8000 端口被占用 | 改 compose `ports` 的宿主侧端口，例如 `127.0.0.1:9080:80` |
 | 前端能开但接口 502 | backend 尚未就绪或已退出，看 `docker compose logs backend` |
+| `/health/ready` 返回 503 但页面能打开 | 库 `alembic_version` 落后于迁移 head（或库未被 alembic 纳管）：`cd backend; python -m alembic upgrade head`；探针实时核对，跑完免重启即恢复 200 |
 | 容器里数据是空的 | 卷是新建的。把本机 `backend/data/worklog_data.db` 拷进卷：`docker cp .\backend\data\worklog_data.db workai-backend:/app/data/` 后重启 |
 | 改了代码但容器没变化 | 需要 `docker compose up -d --build` 重新构建镜像 |
 | 桌面精灵打开是 Electron 默认欢迎页 | `npx electron` 少了应用路径，必须写 `npx electron .` 或用 `npm start` / `npm run start:dev` |

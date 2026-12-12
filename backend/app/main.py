@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.errors import install_error_handlers
 from app.db import repository as repo
 from app.db.engine import db_ready, init_models
+from app.db.migration_status import log_startup_status, schema_status
 from app.services import jobs, template_runner
 
 logging.basicConfig(
@@ -45,6 +46,13 @@ async def lifespan(_app: FastAPI):
     # 顺序：旧表 DDL（只读历史快照）→ 新模型建表 → 模板物化 → 就绪
     repo.init_db()
     init_models()
+    # 迁移自检（2026-12 事故后置）：create_all 只建缺失表、不补旧表新列，
+    # 库版本落后会让新列永远缺失、界面静默降级。只告警不挡启动；
+    # `/health/ready` 会以 503 暴露同一状态，跑完 upgrade 即恢复。
+    try:
+        log_startup_status()
+    except Exception:  # noqa: BLE001 —— 自检自身再坏也不能挡住启动
+        logger.exception("迁移自检钩子异常")
     # TD-28：模板物化从 `GET /stats/today` 移到这里——开机就能看到今天的重复任务。
     # 另挂一个跨日兜底协程：本地服务常常几天不重启，只靠启动钩子会停在「开机那天」。
     try:
@@ -97,9 +105,25 @@ def health() -> dict:
 
 @app.get("/api/v1/health/ready", tags=["meta"])
 def readiness() -> JSONResponse:
-    """就绪探针：库不可用时 503，供 Docker healthcheck / nginx 使用。"""
+    """就绪探针：库不可用或 schema 落后于迁移 head 时 503，供 Docker healthcheck / nginx 使用。
+
+    迁移状态实时核对（非缓存启动结果）：运维跑完 `alembic upgrade head` 后
+    无需重启服务即恢复就绪。未纳管库（无 alembic_version 表）同样视为未就绪——
+    create_all 兜底建出的结构与 head 无法证明一致，2026-12 的卡片降级事故
+    正是这种「看起来健康」的库。
+    """
     db = db_ready()
+    migrations = (
+        schema_status()
+        if db["ok"]
+        else {"ok": False, "managed": None, "current": None, "head": None, "detail": "数据库不可用，跳过迁移自检"}
+    )
+    ready = db["ok"] and migrations["ok"]
     return JSONResponse(
-        status_code=200 if db["ok"] else 503,
-        content={"status": "ready" if db["ok"] else "degraded", "database": db},
+        status_code=200 if ready else 503,
+        content={
+            "status": "ready" if ready else "degraded",
+            "database": db,
+            "migrations": migrations,
+        },
     )
