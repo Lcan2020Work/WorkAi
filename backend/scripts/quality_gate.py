@@ -9,7 +9,7 @@ r"""WorkAi 本地质量闸门（M0-B）——发布前必须一次跑绿。
 仓库其余运维脚本本来也都是 Python，保持一致。
 
 分层：
-    默认        ruff → pytest（独立临时库，绝不碰生产数据）→ 双写桥漂移 → 库体检（只读）
+    默认        ruff → pytest（独立临时库，绝不碰生产数据）→ 双写桥漂移 → 搜索索引对账 → 库体检（只读）
     --smoke     追加接口冒烟。**会往真实库写数据**（按前缀造数并当场清理），所以默认不跑
     --load      追加 1000 条重放压测（NFR < 15s）。跑在隔离临时库上，不碰生产数据，
                 但冷首轮要 ~12s，所以也不进默认路径；发布检查单里是必跑项
@@ -132,6 +132,9 @@ def main() -> int:
     if not args.quick:
         # 漂移不为 0 = 旧写路径漏桥（有人绕过接口改库，或还原过旧备份）
         results.append(run("双写桥漂移对账", [py, "scripts/bridge_logs.py"], BACKEND))
+        # 索引也是派生数据（D-20）：服务层钩子是唯一写入方，直写/还原会留幽灵
+        # 行或缺口——二者都是确定性错误（搜索丢结果/幽灵命中），FAIL 卡死而非 WARN
+        results.append(run("搜索索引对账（只读）", [py, "scripts/check_search_index.py"], BACKEND))
         results.append(run("库体检（只读）", [py, "scripts/check_db.py"], BACKEND))
 
     if args.smoke:
@@ -172,7 +175,7 @@ def main() -> int:
 
     skipped = []
     if args.quick:
-        skipped.append("漂移对账 / 库体检")
+        skipped.append("漂移对账 / 索引对账 / 库体检")
     if not args.smoke:
         skipped.append("接口冒烟")
     if not args.load:

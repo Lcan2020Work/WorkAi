@@ -130,7 +130,7 @@ def drop_row(uow: UnitOfWork, entity: str, entity_id: int) -> None:
 
 
 def reindex_all(uow: UnitOfWork) -> Dict[str, int]:
-    """全量重建（幂等兜底）：清空后从四张实体表重灌，返回各域条数。"""
+    """全量重建（幂等兜底）：清空后从七张实体表重灌，返回各域条数。"""
     uow.session.execute(text("DELETE FROM search_index"))
     counts: Dict[str, int] = {}
     for entity in ENTITIES:
@@ -149,6 +149,49 @@ def reindex_files(uow: UnitOfWork) -> int:
     rows = uow.session.query(FileNode).all()
     _insert_rows(uow, [("file", r.id, r.owner_id, r.name or "", r.rel_path or "") for r in rows])
     return len(rows)
+
+
+def audit(uow: UnitOfWork) -> Dict[str, Dict[str, Any]]:
+    """只读对账（TD-35）：七实体 live id 集合 vs `search_index`，返回各域差异。
+
+    missing = 实体在而索引缺（搜索丢结果，如直写库绕过服务层）；
+    orphan  = 索引在而实体已删/不存在（幽灵结果，如漏调 drop_row 的旧数据）；
+    malformed = entity_id 无法解析为整数的脏行。
+
+    表名与软删列从模型推导、不另维护映射表——`experience` 是单数表名、
+    `file_nodes` 无 `deleted_at`，这两个特例都由推导吸收（与 reindex_all 同口径）。
+    """
+    report: Dict[str, Dict[str, Any]] = {}
+    for entity in ENTITIES:
+        model = _MODELS[entity]
+        table = model.__tablename__
+        where = " WHERE deleted_at IS NULL" if "deleted_at" in model.__table__.columns else ""
+        # 表名来自模型元数据而非用户输入，f-string 拼入安全
+        expected = {int(r[0]) for r in uow.session.execute(text(f"SELECT id FROM {table}{where}"))}
+        actual: set = set()
+        malformed: List[Any] = []
+        rows = uow.session.execute(
+            text("SELECT entity_id FROM search_index WHERE entity = :entity"),
+            {"entity": entity},
+        )
+        for (raw_id,) in rows:
+            try:
+                actual.add(int(raw_id))
+            except (TypeError, ValueError):
+                malformed.append(raw_id)
+        report[entity] = {
+            "expected": len(expected),
+            "actual": len(actual) + len(malformed),
+            "missing": sorted(expected - actual),
+            "orphan": sorted(actual - expected),
+            "malformed": malformed,
+        }
+    return report
+
+
+def has_drift(report: Dict[str, Dict[str, Any]]) -> bool:
+    """对账报告是否存在任一差异域（闸门退出码与测试共用同一判定）。"""
+    return any(r["missing"] or r["orphan"] or r["malformed"] for r in report.values())
 
 
 def _hydrate(uow: UnitOfWork, entity: str, ids: List[int]) -> List[dict]:

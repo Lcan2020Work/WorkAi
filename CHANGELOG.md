@@ -2,7 +2,9 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## 未发布（工作区 · 2026-12-12 · 依赖安全修复 + TD-18 收口 + Git 历史清洗，收工时并入下一版本）
+## 未发布（工作区 · 2026-12-13 · 依赖安全修复 + TD-18 收口 + Git 历史清洗 + TD-35 搜索索引闸门对账，收工时并入下一版本）
+
+- **TD-35 搜索索引闸门对账（2026-12-13，P1 技术债销账）**：`search_index`（FTS5，D-20 派生数据）此前仅靠 `POST /search/reindex` 事后兜底。本轮新增 `search_service.audit()` id 级对账（七实体 live id 集合 vs 索引：missing=实体在索引缺→搜索丢结果 / orphan=幽灵行→幽灵命中 / malformed=脏 entity_id；表名与软删列从模型推导，`experience` 单数、`file_nodes` 无 deleted_at 两个特例自吸收）+ `scripts/check_search_index.py`（退出码 0=一致 / 2=漂移，与 bridge_logs 同口径；`--fix` 走 reindex_all 全量收敛），接入 `quality_gate.py` 默认路径（桥漂移对账之后；确定性错误 FAIL 卡死，不给 WARN）。落地当日对生产库实测：**存量 8 条幽灵**（task [8,12,15,16] / capture [1,2,3] / material [1]，missing 全空，`--fix` 后七域归零）；新增 `test_search_gate.py` 3 例（干净库 / 直写→missing→重建收敛 / 幽灵行→orphan→重建收敛），pytest **369→372 passed（+3）/ 3 skipped**；闸门默认路径 5/5 全绿
 
 - **TD-18 收口（focus/timer 明细写入：修 2 缺陷 + 补 6 例回归网）**：复核确认新 API 侧明细**已存在**——`POST /tasks/{id}/focus` 与 `timer/stop`（及 sync 同名 op，同源 `modules/work/service.py`）均插入 `time_entries`，此前台账「全后端无 `TimeEntry` 插入」系误判已更正。本次修两个真缺陷：① `add_focus` 缺 `Idempotency-Key` 幂等早退（`start_timer`/`stop_timer` 都有、唯独它没有）——前端 `FocusTimer` 每次带 UUID 键，网络超时重试的同键重放会撞 `change_log.client_op_id` 唯一约束（`uq_change_log_client_op`）直接 **500**，事务回滚又不落账，离线队列把这条永远 500 的毒药消息无限重试（退回旧写法实测精确复现）；② `day` 用裸 `date.today()` 绕过 `clock.local_today()`（TD-26 时间基准唯一入口，`stop_timer` 已用）。新增 `backend/tests/test_time_entries.py` **6 例**（HTTP focus / kind 透传 / HTTP timer stop / sync focus op / 同键重放不重复 / 软删保留明细），pytest **363→369 passed（+6）/ 3 skipped**。剩余：双写桥不补明细并入 TD-32 退役链；「专注分布」消费卡属 P1 功能
 
