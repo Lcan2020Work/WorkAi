@@ -4,12 +4,12 @@
 
 ## v1.0.1（走查脚本入库 + 发布工程 · ✅ 2026-12-10 · tag `v1.0.1`）
 
-> 补丁版：相对 `v1.0.0` 只新增**一项功能提交**——单机设置页走查脚本入库（`2a61516`）；其余为发布工程（版本号 8 处 bump + 本条目 + RELEASE 当前版本口径）。**无破坏性变更，无数据迁移**，HTTP 契约与库结构同 v1.0.0。
+> 补丁版：相对 `v1.0.0` 只新增**一项功能提交**——单机设置页走查脚本入库（`2a61516`）；其余为发布工程（版本号 8 处手写落点 bump，第 9 处 `openapi.json` 自动派生 + 本条目 + RELEASE 当前版本口径）。**无破坏性变更，无数据迁移**，HTTP 契约与库结构同 v1.0.0。
 > 权限点下发与 `can()` 审查修复（`888cf87` / `ca7cc60`）**已包含在 `v1.0.0` 的 tag 点内**（tag `v1.0.0` 现指向 `ca7cc60`），下表仅作追溯索引，**不重复计入本版新增**；`v1.0.1` tag 打在含本条目的提交上，符合 RELEASE 步骤 4（CHANGELOG）→ 8（打标）的先后顺序。
 
 - **溯源索引（已含于 v1.0.0 快照，非本版新增）**：M4b-F+ 权限渲染（`888cf87`：`permissions` 载荷下发 + `auth.can()` 与 `has_permission` 同构，pytest 363 passed / 3 skipped、走查 27/27、`settings:read denied` 归零）与 M4b-F++ 审查修复（`ca7cc60`：`can()` 对 `mode!=='on'` 放行、提醒时段输入只读化、旧会话权限回拉、refresh 载荷断言）
 - **单机设置页走查脚本入库（`2a61516`，本版唯一功能提交）**：新增 `frontend/scripts/verify-solo-settings.mjs`（S1~S16：无会话渲染、AI Provider 基址/模型可见、提醒时段可编辑、评分区写入口、PUT 200、全程无 403、刷新后落库回显），与既有 `verify-cockpit-keys` / `verify-empty-cta` / `verify-offline-queue` 同族，前置条件与运行方式写在文件头；截图产物仍由 `.gitignore` 的 `frontend/scripts/.verify-shots/` 拦截，不入库
-- **发布动作**：版本号 8 处落点 bump **1.0.1**（真源 `backend/app/core/config.py:app_version` + 两端 `package.json` + `docker-compose.yml` 双 image tag + `DefaultLayout` / `SettingsView` / `BootSequence` 三处展示位，两端 `package-lock.json` 根版本同步）；CHANGELOG 增本条 + [docs/RELEASE.md](docs/RELEASE.md) 当前版本口径更新；`v1.0.0` / `v1.0.1` 均已推送至 `origin`
+- **发布动作**：版本号 8 处手写落点 bump **1.0.1**（另有 1 处自动派生，共 9 个载体；真源 `backend/app/core/config.py:app_version` + 两端 `package.json` + `docker-compose.yml` 双 image tag + `DefaultLayout` / `SettingsView` / `BootSequence` 三处展示位，两端 `package-lock.json` 根版本同步）；CHANGELOG 增本条 + [docs/RELEASE.md](docs/RELEASE.md) 当前版本口径更新；`v1.0.0` / `v1.0.1` 均已推送至 `origin`；**两条 GitHub Release 已于 2026-12-10（UTC）发布**（id `477022843` = v1.0.1 / `477023424` = v1.0.0；正文与 `docs/releases/*.md` 字节级一致——v1.0.1 = 6379 B / `d822506e…`、v1.0.0 = 11205 B / `900b5f55…`，CRLF 均为 0，`make_latest` 归 v1.0.1）；发布方式与坑 A/B/C（immutable releases 使「草稿→PATCH」不可行 / 伪造 500 需 GET 复核 / `releases.atom` 发布前只是 tag 镜像）已固化进 RELEASE.md 步骤 9
 
 ## v1.0.0（M4 AI 助手 v2 + 多用户 RBAC · ✅ 2026-12-09 收工 · tag `v1.0.0`，已 push）
 

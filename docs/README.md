@@ -64,10 +64,10 @@ docs/
 | 加表 / 改字段 / 改同步协议 | 先改 `DOMAIN-MODEL.md`（与代码同一次提交），再写迁移 |
 | 加角色 / 改权限边界 | 改 `SECURITY.md`，并把越权用例加进冒烟或单测 |
 | 里程碑开工 | 建 `30-PRODUCT/<板块>.md`（要解决的问题、卡片数据契约、验收） |
-| 里程碑收工 | 建 `iterations/Mx.md`（用模板），刷新技术债台账，更新 `CHANGELOG.md` + tag |
+| 里程碑收工 | 建 `iterations/Mx.md`（用模板），刷新技术债台账，更新 `CHANGELOG.md` + tag + 发布 GitHub Release（按 `RELEASE.md` 步骤 9） |
 | 发现新缺陷 / 债 | **必须登记编号**（`TD-xx`）进 `SYSTEM.md §七`，不允许只写在代码注释里 |
 | 发布 | 走 `RELEASE.md` 检查单（版本号落点清单见步骤 3，真源只有 `backend/app/core/config.py`） |
-| 发 Release / 补勘误注记 | GitHub Release 正文与 `releases/vX.Y.Z.md` 保持逐字一致；已发布 tag 不回填，勘误写进正文注记 |
+| 发 Release / 补勘误注记 | 操作与发布后复核按 `RELEASE.md` 步骤 9（一次 `POST` 建成已发布 + 匿名复核）；GitHub Release 正文与 `releases/vX.Y.Z.md` 保持逐字一致；已发布 tag 不回填，勘误写进正文注记 |
 
 规则：
 

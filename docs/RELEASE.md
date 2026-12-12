@@ -37,7 +37,34 @@ WorkAi 采用 `v0.X.Y` 语义化版本：X 随路线图周迭代（W1→v0.2，W
    - 仅余项靠人眼确认：`/api/v1/health` 与 `/openapi.json` 的版本号与步骤 3 一致
 6. **多端同步**：`npm run cap:sync`（Android）；桌面端 `desktop` 生产模式启动冒烟（`WORKAI_SMOKE=1`）；若本机已装 Docker，额外跑 `docker compose up -d --build` 验证镜像可构建可启动
 7. **文档收尾**：README 架构 / 目录结构 / 功能段落与代码一致，新能力补到 [DEPLOYMENT.md](DEPLOYMENT.md) 或单独文档
-8. **打标**：`git tag v0.X.Y`（提交与推送由维护者执行）
+8. **打标**：`git tag v0.X.Y`（提交与 **tag** 推送由维护者执行）
+9. **发布 GitHub Release**（前提：tag 已推送到 `origin`——否则 GitHub 会按 `target_commitish` 另建 tag、指错提交；**自 `v1.0.0` 起每个 tag 一条**（v0.x 历史 tag 不补发，与「已发布 tag 不回填」同口径），正文取 `docs/releases/<tag>.md` 全文）：
+
+   ```powershell
+   # 凭据复用 git 已存的 GitHub OAuth（scope 含 repo）：不打印、不写进任何文件
+   $lines = "protocol=https`nhost=github.com`n`n" | git credential fill
+   $tok   = ($lines | Where-Object { $_ -like 'password=*' }) -replace '^password=', ''
+   $h     = @{ Authorization = "Bearer $tok"; Accept = "application/vnd.github+json" }
+
+   # 每次发布只需改下一行的 $tag（同时决定正文文件）；make_latest：当前版 'true'、历史版 'false'
+   $tag  = 'v1.0.1'
+   $json = @{ tag_name = $tag; name = $tag
+              body = [string](Get-Content -Raw -Encoding UTF8 "docs/releases/${tag}.md")
+              draft = $false; prerelease = $false; make_latest = 'true' } | ConvertTo-Json
+   Invoke-RestMethod -Method Post -Headers $h -ContentType 'application/json' `
+     -Body ([Text.Encoding]::UTF8.GetBytes($json)) `
+     -Uri 'https://api.github.com/repos/Lcan2020Work/WorkAi/releases'
+   ```
+
+   - `-Body` 必须传 **UTF-8 字节数组**：PowerShell 5.1 传字符串时按 Latin-1 编码，中文正文会变成 `?`
+   - `Get-Content -Raw` 的结果必须用 **`[string]` 强制转换**再放进哈希表：否则 PS 5.1 的 `ConvertTo-Json` 会把它序列化成 `{"value":…,"Count":…,"Length":…}` 对象而非字符串（实测 json 长度从 3871 涨到 5527），GitHub 收到后无法识别正文
+   - `Get-Content` 必须带 `-Encoding UTF8`（默认按 GBK 读会中文乱码）
+   - 每次发布后**必须匿名复核**（不带任何 token）：`GET /releases` 的 `count`、每条 `draft:false`、`body` 字节数与 `sha256`；`GET /releases/latest` 确认 Latest 归属；`releases.atom` 中该条目的 `<content>` 应从提交信息（几十字节）变为正文 HTML（数千字节），这是最灵敏的「已发布」判据
+   - 正文应与归档文件**字节级完全相同**（实测 v1.0.0 = 11205 B / `900b5f55…`，v1.0.1 = 6379 B / `d822506e…`，CRLF 均为 0、末尾均无 LF）
+
+   > **坑 A：本仓库启用了 immutable releases——「先建草稿再 PATCH 发布」走不通**。Release 一经发布，正文与 tag 都被锁定：对已发布对象发 `PATCH` 会被拒，返回 `422` 且错误体含 `"tag_name was used by an immutable release"`；用同 tag 再 `POST` 则返回 `422 already_exists`。因此**正文必须一次到位**，v1.0.0/v1.0.1 发布前曾按「草稿 → PATCH」尝试 20 余轮全部无效，根因即此。
+   > **坑 B：写请求可能返回伪造的 `HTTP 500` + 空对象 `{}`，但请求实际已成功**。本机流量经 TUN 代理时，`POST` 已在 GitHub 落地却收到假错误（两次发布都出现）。判别：真实响应带 `x-github-request-id` 响应头，伪造响应没有；GitHub 的 500 不会返回空 JSON。**任何非 2xx 都不能直接判失败，必须紧跟一次 `GET /releases/tags/<tag>` 复核**，对象存在即视为成功。
+   > **坑 C：`releases.atom` 在发布前只是 tag 镜像**（content 为提交信息，条目与时间戳同 `tags.atom`），不能当作「Release 已存在」的证据；真实 Release 的 tag 页必须出现 `markdown-body` 容器。
 
 ## 回滚约定
 

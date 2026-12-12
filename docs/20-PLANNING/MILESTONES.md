@@ -1,7 +1,7 @@
 # 里程碑计划（Planning · Milestones）
 
 > 对应需求 12（顺序不可颠倒：**本地 → 线上 → APP/运维/桌面精灵/内网 VM**）与需求 16（不同时机产出不同文档）。
-> 每个里程碑开工前写「设计文档」，收工时写 `docs/iterations/Mx.md` + 更新 CHANGELOG + 打 tag + **刷新技术债台账**。
+> 每个里程碑开工前写「设计文档」，收工时写 `docs/iterations/Mx.md` + 更新 CHANGELOG + 打 tag + **发布 GitHub Release**（按 [RELEASE.md](../RELEASE.md) 步骤 9）+ **刷新技术债台账**。
 > 合计约 **12 周**；每个节点独立可交付可用，任一节点可暂停不产生半成品（这是排期的硬约束）。
 
 ## 一、总览
@@ -12,7 +12,7 @@
 | **M1** | 1.5 周 | 工作中心闭环 + 总览 v2 | 3、4、10、11 | ✅ **2026-12-05 收工**（v0.7.0：`/overview` 九卡 + B1～B8 全部落地，`--release` 10/10 退出码 0，见 [iterations/M1.md](../iterations/M1.md)） |
 | **M2** | 2 周 | 信息管理 + Local Bridge | 2、5 | ✅ **2026-12-07 收工**（v0.8.0：M2-A～D 四批全部落地——0007 五表 + 三真页 + 桌面桥 + FTS5 搜索 + 提醒中心；pytest 287/6、冒烟 134/134、`--release` 10/10，见 [iterations/M2.md](../iterations/M2.md)） |
 | **M3** | 2 周 | 复盘成长 + 知识库 + 运营度量 | 6、10（经营数据） | ✅ **2026-12-08 收工**（v0.9.0：M3-A～F 六批全部落地——0008 七表 + 复盘/报告/知识库/素材库四真页 + 分享短链与计数 + 运营度量自看评分卡；pytest 318/5、冒烟 154/154、`--release` 10/10，见 [iterations/M3.md](../iterations/M3.md)） |
-| **M4** | 2 周 | AI v2 + 多用户 RBAC（→ v1.0.0） | 7、9 | 🟡 **M4a 已交付（2026-12-03，后端闭环 + 前端登录，闸门 210 passed / 6 skipped）**；**M4b 进行中（2026-12-09）：A/B/C/D/E 已交付，F 待做**（[iterations/M4.md](../iterations/M4.md) + [AI助手与数据管理.md](../30-PRODUCT/AI助手与数据管理.md)） |
+| **M4** | 2 周 | AI v2 + 多用户 RBAC（→ v1.0.0） | 7、9 | ✅ **2026-12-09 收工**（v1.0.0：M4a 认证与权限闭环 + M4b A～F 六批全部交付——AI v2 流式 + 工具两段式 + FTS5 RAG + 管理面/数据管理页 + 走查 76/76；`--release` 通过 + 版本 bump + tag `v1.0.0`。v1.0.0 / v1.0.1 两条 GitHub Release 已于 2026-12-10（UTC）发布并匿名复核，见 [iterations/M4.md](../iterations/M4.md) 与 [RELEASE.md](../RELEASE.md) 步骤 9） |
 | **M5** | 1 周 | 线上环境 | 12、13 | ⏳ |
 | **M6** | 1.5 周 | APP + 桌面精灵 + 内网 VM | 12、14 | ⏳ |
 | **M7** | 1 周 | 打磨与走查 | 11 | ⏳ |
@@ -39,7 +39,7 @@
 > 把它留在 M0 只会造成一条**永远验不了**的红线卡住收工（旧口径写「全部通过才算 M0 收工」，与它自己「M4 登录上线时锁定」的正文直接矛盾）。
 > M0-C 实际交付的是**约束已写进契约**（[config/nav.ts](../../frontend/src/config/nav.ts) 的 `LOGOUT_HINT` + `/logout` 占位页），不是用例通过——这个区别必须说清。
 
-## 三、M1 · 工作中心闭环（当前）
+## 三、M1 · 工作中心闭环（✅ 2026-12-05 收工）
 
 - **技术任务（2026-12-04 修订，与 [工作中心.md](../30-PRODUCT/工作中心.md) 对齐）**：`tasks` 全栈 CRUD（M0 已备）+ **工作总览 v2 六张 P0 卡**（`/overview` 单事务快照）+ `/projects` **只读** + 成果打标校验（`outcome_flags` 投影，不建表）；今日任务页切 `/tasks`；旧 `logs` 降级只读兼容；后端 `modules/` 收敛；TD-30 收尾。**明确移出 M1**（原稿曾列、现按范围裁决后移）：`events`/`captures`/`outcomes` 表（M2/M3）、`projects` **写**接口（M2，sync 协议只认 `entity:'task'`）、OpenAPI→TS 生成（M2，M1 用手写契约层）、日程视图（M2）。
 - **开工文档**：[docs/30-PRODUCT/工作中心.md](../30-PRODUCT/工作中心.md)（含总览卡片数据契约）—— **2026-12-02 已建立**：9 张 P0 卡片逐条定口径（M1 落 6 张，余 3 张依赖 M2 表必须 `available:false` 而非渲染 0），新登 TD-25～TD-28 四条阻塞项，M1 验收七条已可执行化。
@@ -96,7 +96,7 @@
   | **M3-E 经验素材库 `/experience` 真页** | 五类 + 标签 + FTS 检索 + 从复盘/资料一键转素材（`source_ref` 回链）+ 离线入队 | A/D | ✅ 完成（五类/标签/FTS 检索 + 复盘/资料一键转素材 + 离线入队；三件套全绿；提交 `f11d1ae`） |
   | **M3-F 运营度量与收尾** | `document_stats` 个人计数卡 + `ranking_snapshot` 计算 + 自看评分卡 + 权重配置 + **排名算法公示** + 冒烟 §16/§17 + 收工（v0.9.0） | D/E | ✅ 完成（`metrics_service` + `/ranking` 读即惰性重算 + `/settings/ranking` + `/kb/stats/summary`，`test_metrics` 5 例；前端 `GrowthMetrics` 挂总览 + 设置页权重卡；冒烟 §16/§17 全量 **154/154**；真库升 0008；`--release` 10/10） |
 
-## 六、M4 · AI 助手 v2 + 多用户 RBAC（→ v1.0.0）
+## 六、M4 · AI 助手 v2 + 多用户 RBAC（✅ 2026-12-09 收工，v1.0.0）
 
 - **技术任务**：SSE 流式 + 对话历史持久化、AI 工具调用（建任务/改状态/写复盘草稿/归档资料/查统计，**写操作需确认且全留痕**）、RAG；真实登录（JWT + refresh）、五角色权限点与数据范围、组长看板与动态提示（见 [SECURITY.md §三](../10-ARCHITECTURE/SECURITY.md)）、数据管理页（备份/恢复/导入导出/同步状态/**冲突人工处理**）、设置中心、提醒中心补齐。
 - **组长视角时间线（2026-11-30 用户拍板 3-A）**：**整体保持在 M4，不提前到 M0/M1**。M0-C 仅在导航与占位页把「我的档案与偏好 / 同步与设备 / 退出登录」标为 M4，保证用户在界面上看得见方向，不做任何提前实现。
@@ -142,6 +142,6 @@
 
 1. `docs/iterations/Mx.md`（用 [TEMPLATE.md](../iterations/TEMPLATE.md)）：目标 / 实际交付 / 缺陷与修复 / 验收结果 / 新发现的技术债 / 下一步。
 2. 更新 [SYSTEM.md §技术债台账](../10-ARCHITECTURE/SYSTEM.md)：新发现的债**必须显式登记编号**，不允许藏在代码注释里。
-3. 更新 `CHANGELOG.md` 并打 tag；版本号同步按 [RELEASE.md](../RELEASE.md) 的 **8 处落点清单**（真源只有一处：`backend/app/core/config.py`）。
+3. 更新 `CHANGELOG.md` 并打 tag，然后发布 GitHub Release（自 `v1.0.0` 起每个 tag 一条，v0.x 历史 tag 不补发，正文取 `releases/<tag>.md` 全文，按 [RELEASE.md](../RELEASE.md) 步骤 9 执行并做匿名复核）；版本号同步按 RELEASE.md 步骤 3 的 **8 处手写落点 + 1 处自动派生**（共 9 个载体，真源只有一处：`backend/app/core/config.py`）。
 4. 跑 `python backend/scripts/quality_gate.py --release`（M0-B 起的统一闸门 = `--smoke --load --crash --frontend`，依次跑 ruff / pytest / 漂移对账 / 库体检 / 冒烟 / 1000 条重放压测 / 崩溃强杀演练 / 前端三项），退出码 0 才算完。日常提交用 `--quick`，不涉同步时可用默认路径（不含写库的冒烟）。
 5. 若改变了需求理解或做了架构取舍 → 同步改 `00-CHARTER/REQUIREMENTS.md` 或新增 ADR（**不改已有 ADR 编号**）。
