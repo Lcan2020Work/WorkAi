@@ -52,6 +52,12 @@
     "@capacitor/cli": {
       "tar": "^8.1.0"
     },
+    "glob": {
+      "minimatch": "^11.0.12"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.12"
+    },
     "workbox-build": {
       "glob": "^14.0.7"
     }
