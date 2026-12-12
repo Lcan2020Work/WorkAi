@@ -10,11 +10,15 @@
 
 import json
 import sqlite3
+import warnings
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import MetaData, create_engine, create_mock_engine, text
+
+from app.db.models import Base
 
 BACKEND = Path(__file__).resolve().parents[1]
 HEAD = "head"
@@ -61,9 +65,10 @@ def test_clean_db_chain_is_repeatable(alembic_cfg, db_file):
             "唯一索引没跟上：0001 走 create_all 会带，走 0003 要补，两条路都得有"
         )
         command.downgrade(alembic_cfg, "base")
-        # 不留半成品：0001 的 downgrade 是 drop_all，而 groups↔users 存在 FK 环，
-        # SQLAlchemy 会报 “Can't sort tables for DROP” 并按不确定顺序删。
-        # 真留了表就必须显式排序，不能继续当成“能回滚”。
+        # 不留半成品：0001 的 downgrade 是 drop_all。groups↔users 的 FK 环已在 TD-22
+        # 用 use_alter + 命名约束打穿（“Can't sort tables for DROP” 警告随之消失，
+        # 文件尾部两条 TD-22 用例直接锁住双方言行为）。真留了表就必须显式排序，
+        # 不能继续当成“能回滚”。
         left = _tables(db_file) - {"alembic_version"}
         assert not left, f"downgrade base 没清干净，残留：{sorted(left)}"
 
@@ -756,3 +761,59 @@ def test_0012_downgrade_restores_legacy_words(alembic_cfg, db_file):
     assert actions[1] == {"kind": "create_log", "title": "跟进", "type": "todo"}
     assert rules["旧更新规则"][0] == "log_updated"
     assert rules["旧状态规则"][0] == "type_changed"
+
+
+# ══ TD-22：users↔groups FK 环（use_alter + 命名约束打穿）═════════════
+TD22_FK = "fk_groups_leader_id_users"
+
+
+def test_td22_leader_fk_stays_inline_on_sqlite(db_file):
+    """SQLite 路径：use_alter 的 FK 被方言照常内联（约束不丢），drop_all 也不再有环警告。
+
+    SQLAlchemy 若改变 SQLite 方言对 use_alter 的处理导致 FK 静默丢失，第二条断言立刻红。
+    """
+    engine = create_engine(f"sqlite:///{db_file.as_posix()}")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        Base.metadata.create_all(engine)
+        create_warn = [str(w.message) for w in caught if "Can't sort tables" in str(w.message)]
+    with engine.connect() as conn:
+        ddl = conn.execute(text("SELECT sql FROM sqlite_master WHERE name = 'groups'")).scalar()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        Base.metadata.drop_all(engine)
+        drop_warn = [str(w.message) for w in caught if "Can't sort tables" in str(w.message)]
+    engine.dispose()
+
+    assert not create_warn, f"建表又出现环排序警告：{create_warn}"
+    assert TD22_FK in (ddl or ""), "groups.leader_id 的 FK 在 SQLite 建表 DDL 里丢了"
+    assert not drop_warn, f"删表又出现环排序警告：{drop_warn}"
+    assert not _tables(db_file), "drop_all 后残留表"
+
+
+def test_td22_pg_ddl_breaks_cycle_with_named_constraint():
+    """PG 路径（mock）：先建 groups → 再建 users → 末尾命名 ALTER 补 leader FK。
+
+    用 to_metadata 把两表拷进独立 MetaData 做隔离：实测同进程内 PG mock 的 create_all
+    会经跨方言语句缓存串扰全局 Base.metadata（随后的 SQLite 编译沿用 PG 结果），
+    直接拿全局 metadata 跑会把同文件上面的 SQLite 用例带脏。
+    """
+    md = MetaData()
+    for name in ("groups", "users"):
+        Base.metadata.tables[name].to_metadata(md)
+    statements: list[str] = []
+
+    def executor(sql, *args, **kwargs):
+        statements.append(" ".join(str(sql.compile(dialect=engine.dialect)).split()))
+
+    engine = create_mock_engine("postgresql://", executor)
+    md.create_all(engine, checkfirst=False)
+
+    creates = [s for s in statements if s.startswith("CREATE TABLE")]
+    groups_at = next(i for i, s in enumerate(creates) if s.startswith("CREATE TABLE groups"))
+    users_at = next(i for i, s in enumerate(creates) if s.startswith("CREATE TABLE users"))
+    assert groups_at < users_at, f"环没被打穿，建表顺序不对：{creates}"
+    alters = [s for s in statements if s.startswith("ALTER TABLE")]
+    assert any(s.startswith(f"ALTER TABLE groups ADD CONSTRAINT {TD22_FK}") for s in alters), (
+        f"leader FK 没有以命名 ALTER 出现：{alters}"
+    )

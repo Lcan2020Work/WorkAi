@@ -81,7 +81,18 @@ class Group(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(80), unique=True)
     code: Mapped[Optional[str]] = mapped_column(String(32), unique=True)
-    leader_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # TD-22：与 users.primary_group_id 构成 FK 环。use_alter + 显式命名让 PG 走
+    # 「建表后 ALTER TABLE ADD CONSTRAINT」，建表顺序不再依赖环启发式且约束可精确
+    # DROP；SQLite 不支持 ALTER ADD CONSTRAINT，方言会把该 FK 照常内联，行为不变。
+    # 两侧行为由 tests/test_migrations.py 两条 TD-22 用例锁住。
+    leader_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_groups_leader_id_users",
+        )
+    )
     description: Mapped[Optional[str]] = mapped_column(String(300))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 

@@ -81,7 +81,7 @@ SQLite 落在命名卷 `workai-data`（挂载点 `/app/data`）。`docker compos
 **备份必须一次拷三个文件**。库是 `journal_mode = wal`，未 checkpoint 的改动全在 `-wal` 里，只复制主文件会得到一个落后的旧库（2026-12-01 实测：主文件停在 16:20，`-wal` 已 4 MB）。
 
 ```powershell
-cd E:\WorkAi\backend\data
+cd G:\WorkAi\WorkAi\backend\data
 Copy-Item worklog_data.db,worklog_data.db-wal,worklog_data.db-shm -Destination <备份目录> -Force
 ```
 
@@ -91,11 +91,11 @@ Copy-Item worklog_data.db,worklog_data.db-wal,worklog_data.db-shm -Destination <
 # 这几条必须写在同一行：PowerShell 的环境变量不跨命令保留，分两次敲会让 `DATABASE_PATH`
 # 落回默认值，命令就作用到生产库上（2026-12-01 就是这么误删过一次，
 # 教训写进了 `0001_baseline.downgrade` 的闸门注释）
-cd E:\WorkAi\backend; $env:DATABASE_PATH="E:\WorkAi\backend\data\worklog_data.db"; $env:ALLOW_DROP_ALL="1"; python -c "from app.core.config import get_settings as g; print('TARGET =', g().sqlite_abspath)"; python -m alembic downgrade base; python -m alembic upgrade head
+cd G:\WorkAi\WorkAi\backend; $env:DATABASE_PATH="G:\WorkAi\WorkAi\backend\data\worklog_data.db"; $env:ALLOW_DROP_ALL="1"; python -c "from app.core.config import get_settings as g; print('TARGET =', g().sqlite_abspath)"; python -m alembic downgrade base; python -m alembic upgrade head
 ```
 
 - 先打印 `TARGET` 确认命中的是哪个库，再动手。
-- `ALLOW_DROP_ALL=1` 是 `0001_baseline.downgrade` 的故意护栏：它会 `drop_all` 删掉全部模型表，不该能被一条「随手查一下」的命令触发。只想前滚结构用 `python -m alembic upgrade head`。
+- `ALLOW_DROP_ALL=1` 是 `0001_baseline.downgrade` 的故意护栏：它会 `drop_all` 删掉全部模型表，不该能被一条「随手查一下」的命令触发。只想前滚结构（日常升级）用 `cd G:\WorkAi\WorkAi\backend; python -m alembic upgrade head`——必须在 `backend/` 目录下执行（`alembic.ini` 在那里；在仓库根目录跑会报 `No 'script_location' key found in configuration`）。
 - 跑完验收：`python scripts/check_db.py`（`quick_check = ok`）、`python scripts/check_search_index.py`（退出码 0；重建后索引为空，先调一次 `POST /search/reindex` 再验）、`log_entries` 行数与重建前一致。
 - **重建后必须重启后端**：进程里的连接池与启动自愈都停在旧结构上。
 - 删除走接口而不是 SQL（`DELETE /tasks/{id}` → 软删 + `change_log` 墓碑）；legacy 五表里 `log_entries`/`subtasks` 已冻结，不要绕过接口直写；派生表的硬删会让已同步的设备留下幽灵副本。

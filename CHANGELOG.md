@@ -2,7 +2,9 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## 未发布（工作区 · 2026-12-13 · 依赖安全修复 + TD-18 收口 + Git 历史清洗 + TD-32 退役链 + TD-33 文件索引增量扫描 + TD-35 搜索索引闸门对账 + TD-37 日程重复规则 + TD-43 工具调用频控，收工时并入下一版本）
+## 未发布（工作区 · 2026-12-13 · 依赖安全修复 + TD-18 收口 + Git 历史清洗 + TD-32 退役链 + TD-33 文件索引增量扫描 + TD-35 搜索索引闸门对账 + TD-37 日程重复规则 + TD-43 工具调用频控 + TD-22 FK 环销账，收工时并入下一版本）
+
+- **TD-22 迁 PG 前置销账（2026-12-13，P1 技术债）**：`users ↔ groups` FK 环用 `use_alter=True` + 显式约束名 `fk_groups_leader_id_users` 打穿（加在 `groups.leader_id` 侧：groups 表小、被引用关系浅，PG 建表后 `ADD CONSTRAINT` 的全表校验成本更低）。**实测修正原登记的两条错误认知**：① 「SQLite 上 use_alter 不可用」不成立——SQLite 方言会把该 FK 照常内联（约束不丢，`drop_all` 的 `Can't sort tables` 警告随之消失）；② 「迁 PG 必炸」不成立——现状 PG 也能建表，但环两侧退化为匿名 `ALTER TABLE ADD FOREIGN KEY` + 依赖排序启发式。改后 PG 路径为「先建 groups → 再建 users → 末尾命名 `ALTER TABLE groups ADD CONSTRAINT`」，顺序确定、约束可精确 DROP。**无新迁移，现有库 DDL 不变，生产库零动作**；`tests/test_migrations.py` 两条 TD-22 用例锁 SQLite 内联 + PG mock 排序/命名（PG mock 用 `to_metadata` 拷贝隔离跨方言语句缓存串扰）。
 
 - **TD-32 退役链（2026-12-13，P1 技术债销账，一次销 TD-32/05/12/18/19 五债）**：legacy 写路径整体退役——① 模板物化直建 `tasks`（`template_runner` 不再经 `repo.add_log`）；② 规则引擎迁任务事件（trigger 五词 `task_created/task_updated/status_changed/timer_stopped/focus_added` + conditions `status/priority/project_contains/title_contains/tag/min_spent_min` + actions 六值；迁移 `0012` 幂等改写存量规则，降级反向）；③ `/logs` 写路由降只读（只留 GET，写 → 405/404）；④ 双写桥整体删除（`services/log_bridge.py`、`scripts/bridge_logs.py`、启动 `resync_links()`、闸门对账步骤、桥专属测试 24 例；`repository.py` 瘦身约 270 行）；⑤ 前端词表同步（`types/workflow.ts`/`AutomationView`/dry-run `task_id`）。新增 `test_logs_retired.py` 3 例退役守卫 + UTC 守卫迁 `test_workflow_engine.py`；pytest 405 → **382 passed / 3 skipped**，ruff 与前端 type-check/lint 全绿。**破坏性变更**：`POST/PATCH/DELETE /logs*` 写接口全部下线（前端 B5 后已零调用）；`workflow_rules` 存量规则词表经 0012 改写。**数据迁移**：0012（纯数据、幂等、可 downgrade）。
 
