@@ -6,7 +6,7 @@
 """
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core import clock
@@ -340,6 +340,10 @@ def add_focus(
     task = uow.tasks.get(task_id, owner_id)
     if task is None:
         raise NotFoundError("任务不存在", code="TASK_NOT_FOUND")
+    # 幂等：同键重放不得再写第二个 change_log（client_op_id 有唯一约束，重写会
+    # 直接撞成 500）——与 start_timer/stop_timer 同口径，且必须在写明细之前判。
+    if client_op_id and uow.changes.exists_op(client_op_id):
+        return serialize(task)
 
     uow.tasks.add_focus(task, minutes)
     uow.session.add(
@@ -347,7 +351,8 @@ def add_focus(
             task_id=task.id,
             kind=kind,
             minutes=minutes,
-            day=date.today(),
+            # 与 stop_timer 同口径：走 clock 唯一入口（TD-26），日界/时区由它裁定
+            day=clock.local_today(),
             owner_id=owner_id,
         )
     )
