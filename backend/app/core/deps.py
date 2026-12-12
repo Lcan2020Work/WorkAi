@@ -43,7 +43,7 @@ def clear_current_user() -> None:
 
 @contextmanager
 def acting_as(user: User) -> Iterator[User]:
-    """脚本 / 维护任务的显式身份：with acting_as(user): ...（M4a 起 bridge_logs --owner-id）。"""
+    """脚本 / 维护任务的显式身份：with acting_as(user): ...（脚本越过请求上下文造数时用）。"""
     token = _current_user.set(user)
     try:
         yield user

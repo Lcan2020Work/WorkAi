@@ -28,7 +28,7 @@ WorkAi 采用 `v0.X.Y` 语义化版本：X 随路线图周迭代（W1→v0.2，W
    > 4/6/7/8 四处理想上自动派生（前端读 `/health` 的 version），登记在 [10-ARCHITECTURE/SYSTEM.md](10-ARCHITECTURE/SYSTEM.md) 技术债台账。
 4. **CHANGELOG**：在 `CHANGELOG.md` 顶部新增条目（交付内容 + 破坏性变更 + 数据迁移说明），并把上一版的「当前」标记下移
 5. **全量验证**（M0-B 起收敛为**一条命令**；口径仍是 M0-C 的「本地脚本 + 本清单」，仓库没 `.github/`，无 CI 流水线可依赖）：
-   - `python backend/scripts/quality_gate.py --release` —— 等价 `--smoke --load --crash --frontend`，依次跑 ruff、pytest（独立临时库）、双写桥漂移对账、库体检、接口冒烟、**1000 条重放压测（TD-16 / NFR < 15s）**、**崩溃强杀演练（M0 红线 4）**、前端 type-check/lint/build，结尾给 PASS/FAIL 表并以退出码表态（`0` = 可提交/可发布）
+   - `python backend/scripts/quality_gate.py --release` —— 等价 `--smoke --load --crash --frontend`，依次跑 ruff、pytest（独立临时库）、搜索索引对账、库体检、接口冒烟、**1000 条重放压测（TD-16 / NFR < 15s）**、**崩溃强杀演练（M0 红线 4）**、前端 type-check/lint/build，结尾给 PASS/FAIL 表并以退出码表态（`0` = 可提交/可发布）
    - 日常提交用 `--quick`（ruff + pytest，秒级）；改动涉同步/写路径时用默认全量（不带 `--release`）
    - 脚本刻意**不遇错即停**：闸门要的是一次把红灯看全，而不是只看到第一个
    - `--smoke` **会往真实库** `backend/data/worklog_data.db` 按前缀造数并当场清理，因此不在默认路径里，需显式点上

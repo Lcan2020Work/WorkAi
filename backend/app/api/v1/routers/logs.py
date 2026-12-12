@@ -1,21 +1,17 @@
-"""工作记录 CRUD / 子任务 / 计时接口。"""
+"""legacy 工作记录只读接口（TD-32 退役后只剩列表读取）。
+
+写路由（POST/PATCH/DELETE、计时、专注、子任务）已全部退役：任务实体的读写
+一律走 `/tasks`（连同规则引擎与同步变更流）。这里保留 GET 只为历史数据回看
+与旧客户端降级兼容——`log_bridge` 退役后 `log_entries` 是冻结的只读快照，
+不再产生新行。
+"""
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
 from app.db import repository as repo
-from app.schemas.log import (
-    FocusAdd,
-    LogCreate,
-    LogOut,
-    LogType,
-    LogUpdate,
-    SubtaskCreate,
-    SubtaskOut,
-    SubtaskUpdate,
-)
-from app.services import workflow as workflow_engine
+from app.schemas.log import LogOut, LogType
 
 router = APIRouter(prefix="/logs", tags=["logs"])
 
@@ -37,94 +33,3 @@ def list_logs(
         limit=limit,
         offset=offset,
     )
-
-
-@router.post("", response_model=LogOut, status_code=201)
-def create_log(payload: LogCreate) -> dict:
-    log_id = repo.add_log(
-        payload.title,
-        payload.type,
-        payload.detail,
-        payload.project,
-        priority=payload.priority,
-        due_date=payload.due_date,
-        link=payload.link,
-        tags=payload.tags,
-    )
-    workflow_engine.evaluate("log_created", repo.get_log(log_id))
-    return repo.get_log(log_id)
-
-
-@router.patch("/{log_id}", response_model=LogOut)
-def update_log(log_id: int, payload: LogUpdate) -> dict:
-    before = repo.get_log(log_id)
-    if before is None:
-        raise HTTPException(status_code=404, detail="记录不存在")
-    repo.update_log(log_id, **payload.model_dump(exclude_none=True))
-    after = repo.get_log(log_id)
-    workflow_engine.evaluate("log_updated", after)
-    if before["type"] != after["type"]:
-        workflow_engine.evaluate("type_changed", after)
-    return repo.get_log(log_id)
-
-
-@router.delete("/{log_id}", status_code=204)
-def delete_log(log_id: int) -> None:
-    if not repo.delete_log(log_id):
-        raise HTTPException(status_code=404, detail="记录不存在")
-
-
-# ---------- 计时 ----------
-@router.post("/{log_id}/timer/start", response_model=LogOut)
-def start_timer(log_id: int) -> dict:
-    if not repo.start_timer(log_id):
-        raise HTTPException(status_code=404, detail="记录不存在")
-    return repo.get_log(log_id)
-
-
-@router.post("/{log_id}/timer/stop", response_model=LogOut)
-def stop_timer(log_id: int) -> dict:
-    log = repo.stop_timer(log_id)
-    if log is None:
-        raise HTTPException(status_code=400, detail="没有进行中的计时")
-    workflow_engine.evaluate("timer_stopped", log)
-    return repo.get_log(log_id)
-
-
-@router.post("/{log_id}/focus", response_model=LogOut)
-def add_focus(log_id: int, payload: FocusAdd) -> dict:
-    log = repo.add_focus(log_id, payload.minutes)
-    if log is None:
-        raise HTTPException(status_code=404, detail="记录不存在")
-    workflow_engine.evaluate("focus_added", log)
-    return repo.get_log(log_id)
-
-
-# ---------- 子任务 ----------
-@router.post("/{log_id}/subtasks", response_model=SubtaskOut, status_code=201)
-def create_subtask(log_id: int, payload: SubtaskCreate) -> dict:
-    if repo.get_log(log_id) is None:
-        raise HTTPException(status_code=404, detail="记录不存在")
-    subtask_id = repo.add_subtask(log_id, payload.title)
-    conn_log = repo.get_log(log_id)
-    return next(s for s in conn_log["subtasks"] if s["id"] == subtask_id)
-
-
-@router.patch("/subtasks/{subtask_id}", response_model=SubtaskOut)
-def update_subtask(subtask_id: int, payload: SubtaskUpdate) -> dict:
-    if not repo.update_subtask(subtask_id, **payload.model_dump(exclude_none=True)):
-        raise HTTPException(status_code=404, detail="子任务不存在")
-    from app.db.session import get_connection
-
-    conn = get_connection()
-    try:
-        row = conn.execute("SELECT * FROM subtasks WHERE id = ?", (subtask_id,)).fetchone()
-        return dict(row)
-    finally:
-        conn.close()
-
-
-@router.delete("/subtasks/{subtask_id}", status_code=204)
-def delete_subtask(subtask_id: int) -> None:
-    if not repo.delete_subtask(subtask_id):
-        raise HTTPException(status_code=404, detail="子任务不存在")

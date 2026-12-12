@@ -54,12 +54,12 @@ python -m uvicorn app.main:app --reload --port 8000
 接口前缀 `/api/v1`：
 - **新规范（M0-A 起，M0-C 接完同步链路）**：`/tasks`（CRUD + 游标分页 + 幂等 + 乐观锁 + focus / restore）、`/sync/push`（批量变更集补传，逐条独立事务）、`/sync/state`（游标 + 待处理冲突）、`/sync/changes`（增量拉取）、`/sync/conflicts`（冲突列表 / 裁决）、`/health`、`/health/ready`
 - **旧接口（保留兼容，M1 起逐个切走）**：`/logs`、`/stats/today|week`、`/templates`、`/workflow`、`/ai/chat`
-  - 旧接口的**写路径已挂双写桥**（`services/log_bridge.py`）：`/logs` 及其计时/专注/子任务写入会同步产出 `tasks` + `change_log`，映射键 `tasks.client_uuid = "legacy:<log_id>"`，因此跨设备能看到每天真实写的那部分数据
+  - 旧 `/logs` 写路径已随 TD-32 退役（2026-12-13）：写路由全部下线（只留 `GET /logs` 只读快照）、双写桥删除，新写入只走 `/tasks`；`/templates`（配置面）与 `/workflow`（规则引擎挂任务事件）仍在用
 - 尚未实现（**文档里出现≠已有接口**）：`/sync/devices`——`sync_devices` 表已建但全仓无写入方，设备登记随 M1 多用户一起做
 
-交互式文档：http://localhost:8000/docs · **一条命令跑完全部验证**：`python backend/scripts/quality_gate.py --release`（**10 项**：ruff / pytest **131 例** / 漂移对账 / 库体检 / 冒烟 / 重放压测 / 崩溃演练 / 前端三项，退出码 `0` = 可发布；日常提交用 `--quick`）
+交互式文档：http://localhost:8000/docs · **一条命令跑完全部验证**：`python backend/scripts/quality_gate.py --release`（**10 项**：ruff / pytest **385 例** / 搜索索引对账 / 库体检 / 冒烟 / 重放压测 / 崩溃演练 / 前端三项，退出码 `0` = 可发布；日常提交用 `--quick`）
 
-单跑入口：冒烟回归 `python scripts/smoke_api.py`（**51 项断言**，含双写桥一节；**会写真实库**并自清理）· 库体检 `python scripts/check_db.py` · 桥接对账 `python scripts/bridge_logs.py` · 示例数据 `python scripts/seed_demo.py`（默认干跑）
+单跑入口：冒烟回归 `python scripts/smoke_api.py`（含批量 push 与退役守卫；**会写真实库**并自清理）· 库体检 `python scripts/check_db.py` · 搜索索引对账 `python scripts/check_search_index.py` · 示例数据 `python scripts/seed_demo.py`（默认干跑）
 
 ### 2. 前端（端口 5173，已代理 /api → 8000）
 
@@ -153,15 +153,15 @@ netsh interface ipv4 show excludedportrange protocol=tcp
 
 | 环节 | 可选项 |
 | --- | --- |
-| 触发器 | 记录创建时 / 记录更新时 / 状态流转时 / 计时结束时 / 专注写入时 |
+| 触发器 | 任务创建时 / 任务更新时 / 状态流转时 / 计时结束时 / 专注写入时 |
 | 条件（AND，留空即不限） | 状态 / 优先级 / 标题包含 / 项目包含 / 含标签 / 专注不少于 N 分钟 |
-| 动作（按顺序执行） | 设置状态 / 设置优先级 / 添加标签 / 添加子任务 / 创建新记录 / 发送提醒 |
+| 动作（按顺序执行） | 设置状态 / 设置优先级 / 添加标签 / 添加子任务 / 创建新任务 / 发送提醒 |
 
 例子：「标题含 bug 的新记录 → 自动打 `auto-bug` 标签 + 发提醒」、「状态转为已完成 → 自动加一条『写复盘笔记』子任务」。
 
 - 规则由后端在业务节点同步评估并直接落库，命中后累计 `run_count` / `last_run_at` 并写入运行历史（页面可查可清空）
 - 保存前可点「试运行」：拿现有记录跑一遍条件与动作，**不写数据库**
-- `create_log` 动作直接走仓储层，不会再次触发引擎，因此不存在递归风暴
+- `create_task` 动作直接走任务服务层，不会再次触发引擎，因此不存在递归风暴
 - 规则与历史存在 `workflow_rules` / `workflow_events` 两张新表，旧表结构未变，升级无需数据迁移
 
 ## 目录结构
@@ -177,8 +177,8 @@ WorkAi/
 │   │   ├── schemas/    # Pydantic 模型（含 ApiResponse 包裹与游标分页）
 │   │   ├── services/   # task / sync / ai provider / 工作流规则引擎 / 模板物化触发点
 │   │   └── main.py     # 入口
-│   ├── scripts/        # quality_gate（本地闸门）/ check_db / smoke_api / bridge_logs / seed_demo / load_replay / crash_drill / ddl_dump / sqlq（迁移用 python -m alembic）
-│   ├── tests/          # pytest（131 例）：配置单源 / 任务分页 / 双写桥 / 同步协议 / 项目仓储（去重+进度分母）/ 模板物化（GET 只读+启动钩子）/ 迁移链 / 时间基准（本地时区+DST）/ 计时器 UTC——全部跑临时库，不碰生产数据
+│   ├── scripts/        # quality_gate（本地闸门）/ check_db / check_search_index / smoke_api / seed_demo / load_replay / crash_drill / ddl_dump / sqlq（迁移用 python -m alembic）
+│   ├── tests/          # pytest（385 例）：配置单源 / 任务分页 / 规则引擎 / 同步协议 / 项目仓储（去重+进度分母）/ 模板物化（GET 只读+启动钩子）/ 迁移链 / 时间基准（本地时区+DST）/ 旧写路由退役守卫——全部跑临时库，不碰生产数据
 │   ├── data/           # worklog_data.db（**已不再被 Git 跟踪**：.gitignore + git rm --cached，仅留 .gitkeep）
 │   ├── Dockerfile
 │   └── .env.example

@@ -48,7 +48,7 @@ def run_templates() -> dict:
     """立即按规则生成今日缺失的模板任务。
 
     TD-28 后这是**显式写入口**（前端「立即生成」按钮），所以 `force=True`：跳过
-    「本进程今天已跑过」的日期桩。底层按 `(source_template_id, date)` 幂等，
-    强制重跑只会多查一轮，不会造出重复任务。
+    「本进程今天已跑过」的日期桩。底层按 `(source='template', source_ref, work_date)`
+    幂等，强制重跑只会多查一轮，不会造出重复任务。
     """
     return {"created": template_runner.run_today(force=True)}

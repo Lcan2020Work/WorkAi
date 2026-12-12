@@ -130,8 +130,6 @@ def main() -> int:
 
     # 故意不「遇错就停」：闸门要的是这一次把红灯看全，而不是只看到第一个
     if not args.quick:
-        # 漂移不为 0 = 旧写路径漏桥（有人绕过接口改库，或还原过旧备份）
-        results.append(run("双写桥漂移对账", [py, "scripts/bridge_logs.py"], BACKEND))
         # 索引也是派生数据（D-20）：服务层钩子是唯一写入方，直写/还原会留幽灵
         # 行或缺口——二者都是确定性错误（搜索丢结果/幽灵命中），FAIL 卡死而非 WARN
         results.append(run("搜索索引对账（只读）", [py, "scripts/check_search_index.py"], BACKEND))
@@ -175,7 +173,7 @@ def main() -> int:
 
     skipped = []
     if args.quick:
-        skipped.append("漂移对账 / 索引对账 / 库体检")
+        skipped.append("索引对账 / 库体检")
     if not args.smoke:
         skipped.append("接口冒烟")
     if not args.load:

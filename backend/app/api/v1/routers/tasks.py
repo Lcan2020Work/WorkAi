@@ -25,6 +25,7 @@ from app.modules.work.schemas import (
     TimerMark,
 )
 from app.schemas.common import ApiResponse, decode_cursor, page_ok
+from app.services import workflow as workflow_engine
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -85,7 +86,12 @@ def create_task(
         client_op_id=client_op_id,
         device_id=device_id,
     )
-    return {"data": task, "meta": None}
+    # TD-32：规则引擎挂载点（同一 UoW）——动作可能再改任务，返回前重读
+    workflow_engine.evaluate(
+        uow, "task_created", task, owner_id=target_owner, actor_id=user.id, device_id=device_id
+    )
+    refreshed = uow.tasks.get_any(task["id"])
+    return {"data": task_service.serialize(refreshed) if refreshed else task, "meta": None}
 
 
 @router.get("/{task_id}", response_model=ApiResponse[TaskOut])
@@ -110,9 +116,23 @@ def patch_task(
     client_op_id: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ):
     patch = payload.model_dump(exclude_unset=True)  # 关键：保留显式 null
+    before = uow.tasks.get_any(task_id)
+    before_status = before.status if before is not None else None
     task = task_service.update_from_raw(
         uow, user.id, task_id, patch, client_op_id=client_op_id, device_id=device_id
     )
+    # TD-32：更新事件先跑，状态确实变了再补 status_changed（与旧 logs 路由同序）
+    workflow_engine.evaluate(
+        uow, "task_updated", task, owner_id=user.id, actor_id=user.id, device_id=device_id
+    )
+    refreshed = uow.tasks.get_any(task_id)
+    task = task_service.serialize(refreshed) if refreshed else task
+    if before_status is not None and before_status != task["status"]:
+        workflow_engine.evaluate(
+            uow, "status_changed", task, owner_id=user.id, actor_id=user.id, device_id=device_id
+        )
+        refreshed = uow.tasks.get_any(task_id)
+        task = task_service.serialize(refreshed) if refreshed else task
     return {"data": task, "meta": None}
 
 
@@ -159,7 +179,11 @@ def add_focus(
         client_op_id=client_op_id,
         device_id=device_id,
     )
-    return {"data": task, "meta": None}
+    workflow_engine.evaluate(
+        uow, "focus_added", task, owner_id=user.id, actor_id=user.id, device_id=device_id
+    )
+    refreshed = uow.tasks.get_any(task_id)
+    return {"data": task_service.serialize(refreshed) if refreshed else task, "meta": None}
 
 
 # ---------------- 计时 / 子任务（B5，工作中心 §四.11）----------------
@@ -204,7 +228,12 @@ def stop_task_timer(
         client_op_id=client_op_id,
         device_id=device_id,
     )
-    return {"data": task, "meta": None}
+    # TD-32：计时结束触发规则（与旧 logs 路由同名事件）
+    workflow_engine.evaluate(
+        uow, "timer_stopped", task, owner_id=user.id, actor_id=user.id, device_id=device_id
+    )
+    refreshed = uow.tasks.get_any(task_id)
+    return {"data": task_service.serialize(refreshed) if refreshed else task, "meta": None}
 
 
 @router.post("/{task_id}/subtasks", response_model=ApiResponse[TaskOut], status_code=201)

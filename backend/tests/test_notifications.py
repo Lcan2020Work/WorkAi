@@ -1,10 +1,10 @@
-"""提醒中心（M2-D，TD-07）：规则引擎 notify 落库 + 已读流转。
+"""提醒中心（M2-D，TD-07/TD-32）：规则引擎 notify 落库 + 已读流转。
 
 TD-07 修的是「notify 动作空转」：命中规则后 notifications 表必须有行，
-提醒中心才能读得到；这里锁的是落库与已读两个语义。
+提醒中心才能读得到；TD-32 把触发源从 legacy `/logs` 换到 `/tasks`。
 """
 
-LOGS = "/api/v1/logs"
+TASKS = "/api/v1/tasks"
 RULES = "/api/v1/workflow/rules"
 NOTIFIES = "/api/v1/notifications"
 
@@ -14,7 +14,7 @@ def _make_notify_rule(client, value="提醒锚点"):
         RULES,
         json={
             "name": "冒烟提醒规则",
-            "trigger": "log_created",
+            "trigger": "task_created",
             "conditions": {},
             "actions": [{"kind": "notify", "value": value}],
         },
@@ -25,7 +25,7 @@ def _make_notify_rule(client, value="提醒锚点"):
 
 def test_notify_action_writes_notification_and_read_flow(client):
     rule_id = _make_notify_rule(client)
-    created = client.post(LOGS, json={"title": "触发提醒的记录"})
+    created = client.post(TASKS, json={"title": "触发提醒的任务"})
     assert created.status_code == 201, created.text[:300]
 
     listing = client.get(NOTIFIES, params={"limit": 5})
@@ -35,7 +35,7 @@ def test_notify_action_writes_notification_and_read_flow(client):
     hit = next(item for item in data["items"] if item["source_id"] == str(rule_id))
     assert hit["source_type"] == "workflow"
     assert "提醒锚点" in hit["title"]
-    assert "触发提醒的记录" in hit["body"]
+    assert "触发提醒的任务" in hit["body"]
 
     # 单条已读：unread 递减、read_at 落时间
     marked = client.post(f"{NOTIFIES}/{hit['id']}/read")
@@ -55,9 +55,9 @@ def test_notify_action_writes_notification_and_read_flow(client):
     assert missing.json()["error"]["code"] == "NOTIFICATION_NOT_FOUND"
 
 
-def test_notify_without_value_uses_record_title(client):
+def test_notify_without_value_uses_task_title(client):
     _make_notify_rule(client, value="")
-    client.post(LOGS, json={"title": "无值提醒记录"})
+    client.post(TASKS, json={"title": "无值提醒任务"})
 
     data = client.get(NOTIFIES, params={"limit": 10}).json()["data"]
-    assert any("无值提醒记录" in item["title"] for item in data["items"])
+    assert any("无值提醒任务" in item["title"] for item in data["items"])

@@ -85,7 +85,7 @@ cd E:\WorkAi\backend\data
 Copy-Item worklog_data.db,worklog_data.db-wal,worklog_data.db-shm -Destination <备份目录> -Force
 ```
 
-只有 `log_entries` / `subtasks` / `templates` / `workflow_rules` / `workflow_events` 这五张旧表是用户数据的唯一源头，**不可重建**；`tasks` / `projects` / `change_log` 等都是它们的派生副本，随时能由 `0002_data_bridge` 重新搬出来。所以派生表出事不要慌，先备份再重建：
+`log_entries` / `subtasks` / `templates` / `workflow_rules` / `workflow_events` 是 legacy 五表。自 TD-32（2026-12-13）起 `log_entries` / `subtasks` 是**冻结只读快照**（无写入口、数据不再变化），`templates` / `workflow_rules` / `workflow_events` 仍是活表（模板/规则配置面）；**`tasks` 系列才是主数据面**，新写入全部落那里。`downgrade base` 会 drop 全部模型表，`0002_data_bridge` 只能从 legacy 快照搬回 2026-12-13 之前的历史任务——**之后新建的数据会丢**。所以重建前必须备份（第 2 节三件套），且此流程只用于结构修复，不作为日常恢复手段：
 
 ```powershell
 # 这几条必须写在同一行：PowerShell 的环境变量不跨命令保留，分两次敲会让 `DATABASE_PATH`
@@ -96,9 +96,9 @@ cd E:\WorkAi\backend; $env:DATABASE_PATH="E:\WorkAi\backend\data\worklog_data.db
 
 - 先打印 `TARGET` 确认命中的是哪个库，再动手。
 - `ALLOW_DROP_ALL=1` 是 `0001_baseline.downgrade` 的故意护栏：它会 `drop_all` 删掉全部模型表，不该能被一条「随手查一下」的命令触发。只想前滚结构用 `python -m alembic upgrade head`。
-- 跑完验收：`python scripts/check_db.py`（`quick_check = ok`）、`python scripts/bridge_logs.py`（漂移 0）、`log_entries` 行数与重建前一致。
+- 跑完验收：`python scripts/check_db.py`（`quick_check = ok`）、`python scripts/check_search_index.py`（退出码 0；重建后索引为空，先调一次 `POST /search/reindex` 再验）、`log_entries` 行数与重建前一致。
 - **重建后必须重启后端**：进程里的连接池与启动自愈都停在旧结构上。
-- 删除走接口而不是 SQL（`repository.delete_log` → 桥接软删 + `change_log` 墓碑）；派生表的硬删会让已同步的设备留下幽灵副本。
+- 删除走接口而不是 SQL（`DELETE /tasks/{id}` → 软删 + `change_log` 墓碑）；legacy 五表里 `log_entries`/`subtasks` 已冻结，不要绕过接口直写；派生表的硬删会让已同步的设备留下幽灵副本。
 
 ## 3. 安全与合规要点
 

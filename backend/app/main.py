@@ -42,19 +42,9 @@ async def lifespan(_app: FastAPI):
             logger.error("启动恢复失败（已回退）：%s", restored.get("error"))
     except Exception:  # noqa: BLE001 —— 恢复钩子再坏也不能挡住服务启动
         logger.exception("启动恢复钩子异常")
-    # 顺序：旧表 DDL（过渡期）→ 新模型建表 → 双写桥自愈 → 模板物化 → 就绪
+    # 顺序：旧表 DDL（只读历史快照）→ 新模型建表 → 模板物化 → 就绪
     repo.init_db()
     init_models()
-    # 只补结构性漂移（有 log 没 task / log 已删但桥还在），毫秒级；
-    # 内容级全量比对慢，留给 scripts/bridge_logs.py --reconcile 显式跑。
-    try:
-        from app.services.log_bridge import resync_links
-
-        fixed = resync_links()
-        if fixed["created"] or fixed["deleted"]:
-            logger.info("双写桥自愈：补桥 %s 条、墓碑 %s 条", fixed["created"], fixed["deleted"])
-    except Exception:  # noqa: BLE001 —— 自愈失败不能挡住启动
-        logger.exception("双写桥自愈失败，请稍后跑 scripts/bridge_logs.py --all")
     # TD-28：模板物化从 `GET /stats/today` 移到这里——开机就能看到今天的重复任务。
     # 另挂一个跨日兜底协程：本地服务常常几天不重启，只靠启动钩子会停在「开机那天」。
     try:

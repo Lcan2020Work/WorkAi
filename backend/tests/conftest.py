@@ -99,10 +99,10 @@ def db(db_file):
 
 @pytest.fixture
 def client(db_file):
-    """跑完整 ASGI 栈的 TestClient（含 lifespan：建表 + 双写桥启动自愈都会执行）。
+    """跑完整 ASGI 栈的 TestClient（含 lifespan：建表 + 模板物化都会执行）。
 
     用 `with TestClient(app)` 而不是 `TestClient(app)`：lifespan 里挂着
-    `init_db()` / `init_models()` / `log_bridge.resync_links()`，不进上下文管理器就不跑。
+    `init_db()` / `init_models()` / 模板物化，不进上下文管理器就不跑。
     """
     from fastapi.testclient import TestClient
 

@@ -30,7 +30,7 @@ import type {
   WorkflowEvent,
   WorkflowRule,
 } from '@/types/workflow'
-import { ACTION_KINDS, ACTION_META, TRIGGERS, TRIGGER_META, isCreateLog } from '@/types/workflow'
+import { ACTION_KINDS, ACTION_META, TRIGGERS, TRIGGER_META, isCreateTask } from '@/types/workflow'
 import { LOG_TYPE_META, PRIORITY_META } from '@/utils/logMeta'
 import { SYNC_OPEN_EVENT } from '@/utils/fx'
 import { prettyDateTime } from '@/utils/date'
@@ -48,16 +48,16 @@ const dryResult = ref<DryRunResult | null>(null)
 
 const form = reactive({
   name: '',
-  trigger: 'log_created' as TriggerType,
+  trigger: 'task_created' as TriggerType,
   conditions: {
-    type: '' as LogType | '',
+    status: '' as LogType | '',
     priority: '' as Priority | '',
     project_contains: '',
     title_contains: '',
     tag: '',
-    min_duration_min: '',
+    min_spent_min: '',
   },
-  actions: [{ kind: 'add_tag' as ActionKind, value: '', type: 'todo' as LogType }],
+  actions: [{ kind: 'add_tag' as ActionKind, value: '', status: 'todo' as LogType }],
 })
 
 const activeCount = computed(() => rules.value.filter((r) => r.active).length)
@@ -148,13 +148,13 @@ function triggerLabel(trigger: TriggerType | string): string {
 function condText(rule: WorkflowRule): string {
   const c = rule.conditions || {}
   const parts: string[] = []
-  if (c.type) parts.push(`状态=${LOG_TYPE_META[c.type]?.label ?? c.type}`)
+  if (c.status) parts.push(`状态=${LOG_TYPE_META[c.status]?.label ?? c.status}`)
   if (c.priority) parts.push(`优先级=${PRIORITY_META[c.priority]?.label ?? c.priority}`)
   if (c.title_contains) parts.push(`标题含「${c.title_contains}」`)
   if (c.project_contains) parts.push(`项目含「${c.project_contains}」`)
   if (c.tag) parts.push(`标签=${c.tag}`)
-  if (c.min_duration_min) parts.push(`专注≥${c.min_duration_min}m`)
-  return parts.length ? parts.join(' · ') : '无条件（全部记录）'
+  if (c.min_spent_min) parts.push(`专注≥${c.min_spent_min}m`)
+  return parts.length ? parts.join(' · ') : '无条件（全部任务）'
 }
 
 function actionText(action: RuleAction): string {
@@ -171,43 +171,43 @@ function resetForm() {
   editingId.value = null
   dryResult.value = null
   form.name = ''
-  form.trigger = 'log_created'
+  form.trigger = 'task_created'
   form.conditions = {
-    type: '',
+    status: '',
     priority: '',
     project_contains: '',
     title_contains: '',
     tag: '',
-    min_duration_min: '',
+    min_spent_min: '',
   }
-  form.actions = [{ kind: 'add_tag', value: '', type: 'todo' }]
+  form.actions = [{ kind: 'add_tag', value: '', status: 'todo' }]
 }
 
 function startEdit(rule: WorkflowRule) {
   editingId.value = rule.id
   dryResult.value = null
   form.name = rule.name
-  form.trigger = (rule.trigger as TriggerType) ?? 'log_created'
+  form.trigger = (rule.trigger as TriggerType) ?? 'task_created'
   const c = rule.conditions || {}
   form.conditions = {
-    type: c.type ?? '',
+    status: c.status ?? '',
     priority: c.priority ?? '',
     project_contains: c.project_contains ?? '',
     title_contains: c.title_contains ?? '',
     tag: c.tag ?? '',
-    min_duration_min: c.min_duration_min ? String(c.min_duration_min) : '',
+    min_spent_min: c.min_spent_min ? String(c.min_spent_min) : '',
   }
   form.actions = (rule.actions || []).length
     ? (rule.actions || []).map((a) => ({
         kind: a.kind,
         value: a.title || a.value || '',
-        type: (a.type as LogType) ?? 'todo',
+        status: (a.status as LogType) ?? 'todo',
       }))
-    : [{ kind: 'add_tag', value: '', type: 'todo' }]
+    : [{ kind: 'add_tag', value: '', status: 'todo' }]
 }
 
 function addAction() {
-  form.actions.push({ kind: 'notify', value: '', type: 'todo' })
+  form.actions.push({ kind: 'notify', value: '', status: 'todo' })
 }
 
 function removeAction(index: number) {
@@ -228,8 +228,8 @@ function buildPayload(): RulePayload | null {
   }
   const actions = form.actions.filter(actionValid).map((a) => {
     const value = a.value.trim()
-    return isCreateLog(a.kind)
-      ? { kind: a.kind, title: value, type: a.type }
+    return isCreateTask(a.kind)
+      ? { kind: a.kind, title: value, status: a.status }
       : { kind: a.kind, value }
   })
   if (!actions.length) {
@@ -238,14 +238,14 @@ function buildPayload(): RulePayload | null {
   }
   const conditions: RuleConditions = {}
   const c = form.conditions
-  if (c.type) conditions.type = c.type
+  if (c.status) conditions.status = c.status
   if (c.priority) conditions.priority = c.priority
   if (c.title_contains.trim()) conditions.title_contains = c.title_contains.trim()
   if (c.project_contains.trim()) conditions.project_contains = c.project_contains.trim()
   if (c.tag.trim()) conditions.tag = c.tag.trim()
-  const minutes = Number(c.min_duration_min)
-  if (c.min_duration_min && Number.isFinite(minutes) && minutes > 0)
-    conditions.min_duration_min = minutes
+  const minutes = Number(c.min_spent_min)
+  if (c.min_spent_min && Number.isFinite(minutes) && minutes > 0)
+    conditions.min_spent_min = minutes
   return { name, trigger: form.trigger, conditions, actions }
 }
 
@@ -285,7 +285,7 @@ async function onDryRun() {
   if (!payload) return
   try {
     dryResult.value = await dryRunRule(payload)
-    if (!dryResult.value.matched) toast.push('试运行未命中样本记录', 'info')
+    if (!dryResult.value.matched) toast.push('试运行未命中样本任务', 'info')
   } catch (err) {
     toast.pushError(err, '试运行失败')
   }
@@ -397,8 +397,8 @@ onMounted(() => {
         <div class="field-label">条件（留空不限制，多条为 AND）</div>
         <div class="mb-4 grid gap-3 sm:grid-cols-2">
           <div>
-            <label class="field-label" for="cond-type">状态</label>
-            <select id="cond-type" v-model="form.conditions.type" class="field-input">
+            <label class="field-label" for="cond-status">状态</label>
+            <select id="cond-status" v-model="form.conditions.status" class="field-input">
               <option value="">不限</option>
               <option v-for="t in LOG_TYPES" :key="t" :value="t">
                 {{ LOG_TYPE_META[t].label }}
@@ -445,7 +445,7 @@ onMounted(() => {
             <label class="field-label" for="cond-min">专注不少于（分钟）</label>
             <input
               id="cond-min"
-              v-model="form.conditions.min_duration_min"
+              v-model="form.conditions.min_spent_min"
               class="field-input"
               type="number"
               min="0"
@@ -478,10 +478,10 @@ onMounted(() => {
               :aria-label="`动作 ${i + 1} 取值`"
             />
             <select
-              v-if="isCreateLog(a.kind)"
-              v-model="a.type"
+              v-if="isCreateTask(a.kind)"
+              v-model="a.status"
               class="field-input action-type"
-              aria-label="新记录状态"
+              aria-label="新任务状态"
             >
               <option v-for="t in LOG_TYPES" :key="t" :value="t">
                 {{ LOG_TYPE_META[t].label }}
@@ -511,10 +511,10 @@ onMounted(() => {
 
         <div v-if="dryResult" :class="['dry-box', dryResult.matched ? 'dry-ok' : 'dry-no']">
           <div class="text-sm font-semibold">
-            {{ dryResult.matched ? '✓ 命中样本记录' : '○ 未命中样本记录' }}
+            {{ dryResult.matched ? '✓ 命中样本任务' : '○ 未命中样本任务' }}
           </div>
-          <div v-if="dryResult.sample_log_title" class="text-xs">
-            样本 #{{ dryResult.sample_log_id }} · {{ dryResult.sample_log_title }}
+          <div v-if="dryResult.sample_task_title" class="text-xs">
+            样本 #{{ dryResult.sample_task_id }} · {{ dryResult.sample_task_title }}
           </div>
           <ul v-if="dryResult.actions.length" class="m-0 pl-4 text-xs">
             <li v-for="(text, i) in dryResult.actions" :key="i">{{ text }}</li>

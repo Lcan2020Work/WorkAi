@@ -13,8 +13,8 @@
 **可识别、可回收**：所有示例行走 `client_uuid = "demo:<key>"`、标题前缀「【示例】」、
 `change_log.device_id = "demo-seed"`。三个标记任选其一都能把它们整体筛出来。
 
-**不会污染漂移对账**：`log_bridge.drift()` 只认 `legacy:%`，`demo:%` 既不算 missing
-也不算 orphan，所以造完数据 `quality_gate.py` 仍然是绿的。
+**与历史数据面无交叉**：TD-32 退役双写桥后 `legacy:%` 只是冻结的历史快照，
+示例行统一走 tasks 模型，与它没有对账关系，造完数据 `quality_gate.py` 仍然是绿的。
 
 **走服务层写，不拼 SQL**：这样 `change_log` 与 `tasks` 天然同事务，示例数据也就顺带
 验证了一次写入路径。直接 INSERT 会让变更流看不见这批数据，等于给自己造了个假库。

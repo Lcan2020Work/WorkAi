@@ -1,20 +1,15 @@
-"""计时/子任务切 /tasks 的回归网（B5，工作中心 §四.11 / D-9 / TD-30 / TD-32）。
+"""计时/子任务切 /tasks 的回归网（B5，工作中心 §四.11 / D-9 / TD-30）。
 
-锁四件事：
+锁三件事：
   - TaskOut 露出 started_at/ended_at（TD-30：退回不露出的写法，回环断言红）；
   - 计时语义与 legacy TD-29 同式（max(1, round)、started_at 保留、负值兜底）；
-  - sync 五新 op 逐条独立事务 + 幂等（D-9：坏 op 不连累整批）；
-  - 桥共存守卫（TD-32：legacy 写不得清掉新 API 子任务）。
+  - sync 五新 op 逐条独立事务 + 幂等（D-9：坏 op 不连累整批）。
 """
 
 import json
 import uuid
 
-from app.db import repository as repo
 from app.db.models import API_SUBTASK_ORDER_BASE
-from app.db.uow import UnitOfWork
-from app.modules.work import service as task_service
-from app.services import log_bridge
 
 TASKS = "/api/v1/tasks"
 PUSH = "/api/v1/sync/push"
@@ -255,48 +250,3 @@ def test_push_timer_uses_client_timestamp_not_server_time(client):
     push(client, [new_op(op="timer_start", entity_id=task["id"], payload={"at": T0})])
     got = get_task(client, task["id"])
     assert got["started_at"] == T0
-
-
-# ---------------- 桥共存守卫（TD-32，service 层） ----------------
-def test_bridge_does_not_wipe_api_subtasks(db, owner_id):
-    """桥接任务上：新 API 子任务 + legacy 子任务共存，任一 legacy 写不得清掉 API 行。
-
-    退回无守卫的全量对账（键不命中即删）可复现本例红——API 行被静默清掉。
-    """
-    log_id = repo.add_log("b5-桥共存", "doing")
-    repo.add_subtask(log_id, "legacy-子任务")
-    key = log_bridge.legacy_key(log_id)
-
-    with UnitOfWork() as uow:
-        task = uow.tasks.get_by_client_uuid(key, owner_id)
-        task_service.add_subtask(uow, owner_id, task.id, "api-子任务")
-        tid = task.id
-
-    # legacy 侧再写一次（触发桥的全量对账）
-    repo.update_log(log_id, title="b5-桥共存-改过")
-
-    with UnitOfWork() as uow:
-        task = uow.tasks.get(tid, owner_id)
-        titles = {s.title: s.sort_order for s in task.subtasks}
-    assert "legacy-子任务" in titles, "桥把自己的行删了（守卫误伤）"
-    assert "api-子任务" in titles, "legacy 写清掉了新 API 子任务（TD-32 回归）"
-    assert titles["api-子任务"] >= API_SUBTASK_ORDER_BASE
-    assert titles["legacy-子任务"] < API_SUBTASK_ORDER_BASE
-
-
-def test_bridge_still_removes_deleted_legacy_subtask(db, owner_id):
-    """守卫只保护 API 键空间：legacy 行删了，桥仍要传导删除（不能因守卫漏删）。"""
-    log_id = repo.add_log("b5-桥删legacy", "doing")
-    sub = repo.add_subtask(log_id, "legacy-待删")
-    key = log_bridge.legacy_key(log_id)
-    with UnitOfWork() as uow:
-        task = uow.tasks.get_by_client_uuid(key, owner_id)
-        task_service.add_subtask(uow, owner_id, task.id, "api-留下")
-        tid = task.id
-
-    repo.delete_subtask(sub)
-
-    with UnitOfWork() as uow:
-        task = uow.tasks.get(tid, owner_id)
-        titles = [s.title for s in task.subtasks]
-    assert titles == ["api-留下"], "legacy 删除没传导，或 API 行被误删"

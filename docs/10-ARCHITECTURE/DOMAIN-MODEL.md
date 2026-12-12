@@ -124,13 +124,14 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 **`reviews` 扩列（0009）**：`status` 扩为 `draft|final|submitted|reviewed`（应用层校验）+ `submitted_at`(DATETIME NULL；提交事实，sync 回流不可改，不在 PATCHABLE 白名单)
 > 状态迁移只走专用路由（`/reviews/{id}/submit`、`PATCH /reviews/{id}/status`）；普通 PATCH 改状态被服务层拦（`REVIEW_STATUS_ROUTE_REQUIRED`）。
 
-### 3.5 legacy 表（只读共存，M6 退役）
+### 3.5 legacy 表（写面已退役）
 
 `log_entries` · `subtasks` · `templates` · `workflow_rules` · `workflow_events`
-→ 一律**只复制不删除**（ADR-006）。旧路由 `logs/stats/templates/workflow` 仍读它们，M1 起逐个切到新表，M6 转只读归档并移出主库。
-> **但写不是只读的**：旧写路径已通过**运行期双写桥**同步产出 `tasks` + `change_log`（见 §四之 4.2），所以 `change_log` 从 2026-12-01 起不再与真实使用分叉。
+→ 一律**只复制不删除**（ADR-006）。自 TD-32 退役链（2026-12-13）起分两类：
+> - **冻结只读快照**：`log_entries` / `subtasks`——无任何写入口（HTTP 只留 `GET /logs` 只读），表内数据停止变化；
+> - **活表**：`templates` / `workflow_rules` / `workflow_events`——模板 CRUD、规则引擎与运行历史仍读写它们，但**不再镜像**到 `tasks`/`change_log`（模板物化直接建 `tasks`，规则引擎挂在任务事件上，见 §四）。
 
-## 四、旧数据桥接（0002 一次性迁移 + 运行期双写桥）
+## 四、旧数据桥接（0002 一次性迁移；运行期双写桥已退役）
 
 ### 4.1 一次性迁移（`0002_data_bridge`）
 
@@ -148,25 +149,24 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 | `subtasks`（旧表） | **已迁移** → `task_subtasks`，`sort_order` 存旧 `subtasks.id` 作为幂等键（0002 第 176-190 行）。本文旧版写「不迁移」与代码不符，2026-12-01 核对修正 |
 
 桥接同时为每条搬运结果补写 `change_log`，且**可重跑**（先查存在再插，不产生重复项目）。
-实测结果（本机库，2026-12-01 库重建后）：3 条 `log_entries` → 3 条可见 `tasks`（另有 2 条冒烟残留的墓碑）/ 2 `projects` / 7 `change_log`（含 2 条删除墓碑）/ 1 `users(is_virtual)`，`PRAGMA quick_check` = ok，`bridge_logs.py` 漂移 0。
-> 派生表（`tasks` / `projects` / `change_log` …）随时可由 `0002_data_bridge` 从 `log_entries` 重建；旧表才是唯一事实源。重建与备份流程见 [DEPLOYMENT.md §2](../DEPLOYMENT.md)。
+实测结果（本机库，2026-12-01 库重建后）：3 条 `log_entries` → 3 条可见 `tasks`（另有 2 条冒烟残留的墓碑）/ 2 `projects` / 7 `change_log`（含 2 条删除墓碑）/ 1 `users(is_virtual)`，`PRAGMA quick_check` = ok，`bridge_logs.py` 漂移 0（对账脚本已随 TD-32 删除）。
+> 2026-12-13 前，派生表（`tasks` / `projects` / `change_log` …）可由 `0002_data_bridge` 从 `log_entries` 重建；**TD-32 之后不再成立**——新写入只落 `tasks`（主数据面），`log_entries`/`subtasks` 已冻结。库重建（`downgrade base` → `upgrade head`）只恢复 2026-12-13 前的历史任务，之后的必须靠备份恢复，流程见 [DEPLOYMENT.md §2](../DEPLOYMENT.md)。
 
-### 4.2 运行期双写桥（`services/log_bridge.py`，2026-12-01 交付）
+### 4.2 运行期双写桥（2026-12-01 交付，**2026-12-13 TD-32 退役**）
 
-**为什么不能只有 4.1**：0002 只搬走当时那批数据，此后 UI 的主写入仍然只落 `log_entries`——于是「总览/统计/AI 看到的世界」与「同步协议看到的世界」当场分叉，跨设备与线上根本看不到用户每天真实写的那部分。
+**为什么曾经需要**：0002 只搬走当时那批数据，此后 UI 的主写入仍只落 `log_entries`——「总览/统计/AI 看到的世界」与「同步协议看到的世界」会当场分叉。桥在 2026-12-01 ~ 2026-12-13 期间承担「legacy 写 → `tasks`/`change_log` 镜像」。
 
-| 项 | 口径 |
+**退役前提是旧的活写路径清零，落地顺序（TD-32 退役链）**：
+
+| 原活写路径 | 退役后的落点 |
 | --- | --- |
-| 挂钩点 | `repository.py` 的 9 个写函数：`add_log` `update_log` `delete_log` `start_timer` `stop_timer` `add_focus` `add_subtask` `update_subtask` `delete_subtask` |
-| 时机 | 一律在旧表 `conn.commit()` **之后**，桥接走**另一个** `UnitOfWork`（避免 SQLite 写锁自相冲突） |
-| 幂等键 | `tasks.client_uuid = "legacy:<log_id>"`，与 4.1 **同一口径**，迁移搬过的行不会翻倍 |
-| 失败语义 | 桥接异常只记日志绝不让用户这次操作失败（宁可延迟一致，不回滚用户数据）；缺口由启动 `resync_links()` 或 `scripts/bridge_logs.py --all` 补齐 |
-| 版本保护 | `TaskRepository.patch()` 是无条件 `version += 1`，所以桥接**必须先自行 diff** 再决定是否下发 patch，否则每次写入都白涨版本 |
-| 子任务 | 旧 `subtasks.log_id` ↔ `task_subtasks.sort_order`；聚合内变更**单独记一条** `change_log`（patch 只带 `subtasks`），不混进字段 patch |
-| 删除 | 旧记录删除 → task 软删 + 墓碑变更（`op=delete`），绝不硬删 |
-| 对账 | `bridge_logs.py`（默认只报漂移，退出码 2 表示有漂移） / `--one` / `--all`（结构） / `--reconcile`（内容级全量） |
+| 模板物化 `template_runner → repo.add_log → 桥` | 直接 `task_service.create_from_raw(source='template', source_ref=<template_id>)` |
+| 自动化规则五 trigger（`log_created` 等）挂在 `/logs` 写路由 | trigger 迁任务事件词表（`task_created/task_updated/status_changed/timer_stopped/focus_added`），迁移 `0012` 幂等改写存量规则 |
+| `/logs` 写路由（建/改/删/计时/专注/子任务） | 路由整体下线，只留 `GET /logs` 只读快照（写 → 405/404） |
 
-已知取舍（登记在 [SYSTEM.md](SYSTEM.md) 技术债台账）：`time_entries` 只在新建时补一条 `manual` 明细，后续 `duration_min` 增长只更新 `tasks.spent_min`；内容级漂移不进启动路径，靠显式 `--reconcile`。
+`services/log_bridge.py`、`scripts/bridge_logs.py`、启动 `resync_links()` 自愈、闸门「双写桥漂移对账」步骤、桥专属测试（24 例）一并删除；历史机制细节（九个挂钩点、幂等键 `tasks.client_uuid = "legacy:<log_id>"`、失败不回滚语义）留档于 [SYSTEM.md §七 TD-32](SYSTEM.md)。守卫常量 `API_SUBTASK_ORDER_BASE = 10^9` 保留为**数据契约**：历史镜像行的 `sort_order` 是旧 `subtasks.id` 小整数，键空间隔离仍需防新旧行 id 相撞。
+
+已知取舍（历史）：`time_entries` 只在新建时补一条 `manual` 明细，后续 `duration_min` 增长只更新 `tasks.spent_min`——该问题源随桥删除（TD-18 销账）；新 API 侧 `POST /tasks/{id}/focus` / `timer/stop` 始终写明细。
 
 ## 五、同步协议时序（ADR-004，M0-A 后端 + M0-C 前端已对齐）
 

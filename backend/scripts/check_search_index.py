@@ -2,14 +2,14 @@
 
 为什么单独一个脚本：`search_index`（FTS5）是派生数据（D-20），由服务层钩子维护；
 直接改库、还原旧备份、或钩子漏调都会留下两类病——「索引缺席」（实体在、搜索丢结果）
-与「幽灵行」（实体已删、索引仍命中）。与 bridge_logs.py 同族：可重复执行、
+与「幽灵行」（实体已删、索引仍命中）。可重复执行、
 默认只读、退出码直接进 quality_gate。
 
 用法：
     python scripts/check_search_index.py          # 只读对账（闸门默认路径）
     python scripts/check_search_index.py --fix    # 有漂移则全量重建后复查（写库，显式 opt-in）
 
-退出码：0=一致 / 2=有漂移（同 bridge_logs 口径）/ 1=库或表缺失
+退出码：0=一致 / 2=有漂移（与崩溃演练脚本同口径）/ 1=库或表缺失
 """
 
 import argparse

@@ -1,4 +1,8 @@
-"""工作记录 / 子任务 / 模板 / 统计的请求与响应模型。"""
+"""legacy 工作记录 / 子任务 / 模板 / 统计的模型。
+
+`/logs` 写路由已退役（TD-32），`LogCreate/LogUpdate/SubtaskCreate/SubtaskUpdate/
+FocusAdd` 随请求模型一并删除；保留的只有只读出参形状与模板、统计模型。
+"""
 
 from typing import Literal, Optional
 
@@ -15,37 +19,6 @@ class SubtaskOut(BaseModel):
     title: str
     done: int
     created_at: str
-
-
-class SubtaskCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
-
-
-class SubtaskUpdate(BaseModel):
-    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
-    done: Optional[bool] = None
-
-
-class LogCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
-    type: LogType = "done"
-    detail: str = ""
-    project: str = ""
-    priority: Priority = "normal"
-    due_date: str = ""
-    link: str = ""
-    tags: list[str] = []
-
-
-class LogUpdate(BaseModel):
-    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
-    type: Optional[LogType] = None
-    detail: Optional[str] = None
-    project: Optional[str] = None
-    priority: Optional[Priority] = None
-    due_date: Optional[str] = None
-    link: Optional[str] = None
-    tags: Optional[list[str]] = None
 
 
 class LogOut(BaseModel):
@@ -84,10 +57,6 @@ class WeekStats(BaseModel):
     days: list[DayStats]
     by_type: dict[str, int]
     focus_total: int
-
-
-class FocusAdd(BaseModel):
-    minutes: int = Field(ge=1, le=600)
 
 
 class TemplateCreate(BaseModel):

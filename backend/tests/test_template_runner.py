@@ -1,16 +1,17 @@
-"""TD-28：模板物化不能再挂在只读接口上（`app/services/template_runner.py`）。
+"""TD-28/TD-32：模板物化触发点与直建 tasks（`app/services/template_runner.py`）。
 
 被守住的不变式（按重要性排序）：
   1. **GET 无副作用**：`/stats/today` 连续调用不得改动画布。旧实现每次调用都跑
-     `ensure_template_instances()`，而桌面精灵 60 秒轮询一次该接口
-     （`frontend/src/pet/PetApp.vue` L116），一天最多 1440 次写尝试；真建出任务后还会
-     经双写桥产出 `tasks` + `change_log`，等于把「刷首屏」变成同步流量源。
+     物化，而桌面精灵 60 秒轮询一次该接口（`frontend/src/pet/PetApp.vue` L116），
+     一天最多 1440 次写尝试。
   2. **功能没被摘丢**：开机（lifespan）与显式 `POST /templates/run` 仍会把今天的重复
      任务生出来——TD-28 只换触发点，不是删功能。
-  3. **同一天不重复建**：日期桩 + 底层按 `(source_template_id, date)` 幂等，双保险。
-  4. **物化失败不拖垮启动，也不拖垮读接口**：启动路径的异常只记日志（与双写桥
-     自愈同一套取舍）；旧写法把写挂在 GET 上，物化一报错首屏直接 500。
-  5. **失败时不留假桩**：抛异常不能把「今天已跑过」写进内存，否则一次瞬时故障就永久
+  3. **直建 tasks（TD-32）**：实例落 `tasks`（source='template'、source_ref=模板 id），
+     不再写 `log_entries`；变更流照常增长（跨设备可见）。
+  4. **同一天不重复建**：日期桩 + 底层按 `(source, source_ref, work_date)` 幂等，双保险；
+     用户软删后的今日实例不因强制重跑复活。
+  5. **物化失败不拖垮启动，也不拖垮读接口**：启动路径的异常只记日志。
+  6. **失败时不留假桩**：抛异常不能把「今天已跑过」写进内存，否则一次瞬时故障就永久
      吞掉当天的重复任务。
 
 库文件来自 conftest 的 `db` fixture（每用例一个全新临时 SQLite，含旧表 + 新表），
@@ -40,7 +41,7 @@ def _query(sql: str, params: tuple = ()) -> list[tuple]:
 
 
 def _fingerprint() -> dict:
-    """四张关键表的行数 + 同步游标，用来证明「这次调用没碰数据库」。"""
+    """关键表的行数 + 同步游标，用来证明「这次调用没碰数据库」。"""
     return {
         "logs": _query("SELECT COUNT(*) FROM log_entries")[0][0],
         "tasks": _query("SELECT COUNT(*) FROM tasks")[0][0],
@@ -50,12 +51,14 @@ def _fingerprint() -> dict:
 
 
 def _instances(template_id: int) -> list[int]:
-    return [r[0] for r in _query("SELECT id FROM log_entries WHERE source_template_id = ?", (template_id,))]
-
-
-def _bridged_tasks(template_id: int) -> list[int]:
-    """双写桥是否跟着生成了 `tasks`（`source_ref` 存模板 id，见 log_bridge L110）。"""
-    return [r[0] for r in _query("SELECT id FROM tasks WHERE source_ref = ?", (str(template_id),))]
+    """该模板物化出的全部实例（含墓碑——幂等判据把软删行也算已建）。"""
+    return [
+        r[0]
+        for r in _query(
+            "SELECT id FROM tasks WHERE source = 'template' AND source_ref = ?",
+            (str(template_id),),
+        )
+    ]
 
 
 def _boot():
@@ -69,12 +72,10 @@ def _boot():
 
 @pytest.fixture
 def daily_template(db):
-    """一条启用中的每日模板，用例结束连它生成的实例（含桥里的 task）一起清掉。"""
+    """一条启用中的每日模板；用例结束把模板清掉（实例随临时库一起丢弃）。"""
     template_id = repo.add_template(TITLE, "daily", log_type="todo", priority="normal")
     template_runner.reset_state()  # 启动钩子已把当日桩打上，不清就看不见物化发生
     yield template_id
-    for log_id in _instances(template_id):
-        repo.delete_log(log_id)
     repo.delete_template(template_id)
     template_runner.reset_state()
 
@@ -100,14 +101,31 @@ def test_stats_family_stays_read_only(client, daily_template):
     assert _fingerprint() == before
 
 
-# ── 2. 显式写入口仍可用（功能没被摘丢）────────────────────────────
-def test_post_templates_run_materializes(client, daily_template):
+# ── 2. 显式写入口仍可用（功能没被摘丢）+ 直建 tasks ───────────────
+def test_post_templates_run_creates_tasks(client, daily_template):
     resp = client.post(f"{API}/templates/run")
 
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"created": 1}
-    assert len(_instances(daily_template)) == 1
-    assert len(_bridged_tasks(daily_template)) == 1, "新路径漏了双写桥"
+
+    rows = _query(
+        "SELECT title, status, priority, work_date, source, source_ref, deleted_at"
+        " FROM tasks WHERE source = 'template' AND source_ref = ?",
+        (str(daily_template),),
+    )
+    assert len(rows) == 1, "物化没有直建 tasks（TD-32 改造未生效）"
+    title, status, priority, work_date, source, source_ref, deleted_at = rows[0]
+    assert title == TITLE
+    assert status == "todo"
+    assert priority == "normal"
+    assert work_date, "work_date 必须落库（幂等键的一部分）"
+    assert source == "template"
+    assert source_ref == str(daily_template)
+    assert deleted_at is None
+
+    # 直建路径也要进变更流（跨设备可见）
+    changes = _query("SELECT COUNT(*) FROM change_log WHERE entity_type = 'task'")[0][0]
+    assert changes == 1
 
 
 # ── 3. 启动钩子 ─────────────────────────────────────────────────
@@ -124,7 +142,6 @@ def test_startup_hook_materializes_today(db, daily_template):
         assert c.get(f"{API}/health").status_code == 200
 
     assert len(_instances(daily_template)) == 1, "启动钩子没有物化今日模板任务"
-    assert len(_bridged_tasks(daily_template)) == 1, "启动路径上的双写桥没跟进 tasks"
 
 
 def test_two_restarts_on_same_day_keep_one_instance(db, daily_template):
@@ -139,36 +156,33 @@ def test_two_restarts_on_same_day_keep_one_instance(db, daily_template):
     assert len(_instances(daily_template)) == 1
 
 
-def test_guard_skips_same_day_but_force_recreates(client, daily_template):
+def test_guard_skips_same_day_and_force_is_idempotent(client, daily_template):
     assert template_runner.run_today() == 1
-    log_id = _instances(daily_template)[0]
-    repo.delete_log(log_id)  # 用户手抖删掉今天这条；还原旧备份也是同样的局面
 
     assert template_runner.run_today() == 0, "当日桩没生效，同一天又跑了一遍"
-    assert _instances(daily_template) == []
-
-    assert template_runner.run_today(force=True) == 1, "显式入口应无视当日桩重新补齐"
+    assert template_runner.run_today(force=True) == 0, "底层按来源幂等，强制也不该建第二条"
     assert len(_instances(daily_template)) == 1
 
 
-def test_force_run_never_duplicates(client, daily_template):
-    assert template_runner.run_today(force=True) == 1
-    assert template_runner.run_today(force=True) == 0, "底层按日期幂等，强制也不该建两条"
-    assert len(_instances(daily_template)) == 1
+def test_force_does_not_resurrect_user_deleted_instance(client, daily_template):
+    """用户主动删掉今日实例后，强制重跑不得把它复活（软删也算已建）。"""
+    assert template_runner.run_today() == 1
+    task_id = _instances(daily_template)[0]
+
+    assert client.delete(f"{API}/tasks/{task_id}").status_code == 200
+
+    assert template_runner.run_today(force=True) == 0, "强制重跑复活了用户删掉的实例"
+    assert len(_instances(daily_template)) == 1  # 行还在（墓碑），只是不可见
 
 
 # ── 4. 失败路径 ─────────────────────────────────────────────────
 def test_materialize_failure_never_breaks_service(db, daily_template, monkeypatch):
-    """物化坏了，服务不能坏：启动要能起来，只读接口也不能跟着 500。
-
-    旧实现里这两个断言都是假的——写挂在 `GET /stats/today` 上，`ensure_template_instances()`
-    一抛异常就直接把首屏打成 500（退回旧写法时本用例就是这么红的）。
-    """
+    """物化坏了，服务不能坏：启动要能起来，只读接口也不能跟着 500。"""
 
     def boom() -> int:
         raise RuntimeError("模拟模板物化炸库")
 
-    monkeypatch.setattr(repo, "ensure_template_instances", boom)
+    monkeypatch.setattr(template_runner, "_materialize", boom)
     template_runner.reset_state()
 
     with _boot() as c:  # 启动钩子炸了也得把服务带起来
@@ -184,14 +198,14 @@ def test_failure_leaves_no_stale_guard(db, monkeypatch):
     def boom() -> int:
         raise RuntimeError("瞬时故障")
 
-    monkeypatch.setattr(repo, "ensure_template_instances", boom)
+    monkeypatch.setattr(template_runner, "_materialize", boom)
     template_runner.reset_state()
     with pytest.raises(RuntimeError):
         template_runner.run_today()
 
     assert template_runner._last_materialized is None, "失败却记了当日桩，今天再也不会重试"
 
-    monkeypatch.setattr(repo, "ensure_template_instances", lambda: 7)
+    monkeypatch.setattr(template_runner, "_materialize", lambda: 7)
     assert template_runner.run_today() == 7  # 下一个触发点仍能补上
 
 

@@ -1,8 +1,11 @@
 """工作流规则（自动化引擎）接口。"""
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from app.core.deps import get_uow
 from app.db import repository as repo
+from app.db.uow import UnitOfWork
+from app.modules.work import service as task_service
 from app.schemas.workflow import (
     DryRunRequest,
     DryRunResponse,
@@ -51,15 +54,16 @@ def delete_rule(rule_id: int) -> None:
 
 
 @router.post("/dry-run", response_model=DryRunResponse)
-def dry_run(payload: DryRunRequest) -> dict:
-    """用现有记录试运行规则（默认取最新一条），不落库。"""
-    if payload.log_id is not None:
-        sample = repo.get_log(payload.log_id)
-        if sample is None:
-            raise HTTPException(status_code=404, detail="样本记录不存在")
+def dry_run(payload: DryRunRequest, uow: UnitOfWork = Depends(get_uow)) -> dict:
+    """用现有任务试运行规则（默认取最新一条），不落库。"""
+    if payload.task_id is not None:
+        task = uow.tasks.get_any(payload.task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="样本任务不存在")
     else:
-        recent = repo.list_logs(limit=1)
-        sample = recent[0] if recent else None
+        items, _, _ = uow.tasks.list_page_scoped(None, size=1)
+        task = items[0] if items else None
+    sample = task_service.serialize(task) if task is not None else None
     return engine.dry_run(payload.rule.model_dump(), sample)
 
 

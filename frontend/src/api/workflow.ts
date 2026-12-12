@@ -23,10 +23,10 @@ export function deleteRule(id: number): Promise<void> {
   return client.delete(`/workflow/rules/${id}`).then((r) => r.data)
 }
 
-/** 用现有记录试运行规则，不落库。logId 省略时取最新一条。 */
-export function dryRunRule(rule: RulePayload, logId?: number): Promise<DryRunResult> {
+/** 用现有任务试运行规则，不落库。taskId 省略时取最新一条任务。 */
+export function dryRunRule(rule: RulePayload, taskId?: number): Promise<DryRunResult> {
   return client
-    .post<DryRunResult>('/workflow/dry-run', { rule, log_id: logId ?? null })
+    .post<DryRunResult>('/workflow/dry-run', { rule, task_id: taskId ?? null })
     .then((r) => r.data)
 }
 

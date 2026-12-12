@@ -50,8 +50,8 @@ api_router.include_router(public.router)
 # true 时必须带 Bearer JWT——authenticate 写 ContextVar，15 处
 # Depends(get_current_user_id) 零改动读取（ADR-007）。
 protected = APIRouter(dependencies=[Depends(authenticate)])
-protected.include_router(logs.router)
-protected.include_router(tasks.router)  # 新规范样板：M1 起 tasks 逐步取代 logs
+protected.include_router(logs.router)  # TD-32 退役后只读：写路由已下线，任务实体走 /tasks
+protected.include_router(tasks.router)  # 任务实体唯一读写入口（含规则引擎 / 计时 / 子任务）
 protected.include_router(projects.router)  # M2-A 起可写（写接口见 projects.py 末尾）
 protected.include_router(captures.router)  # M2-A 信息域：灵感/收件箱
 protected.include_router(materials.router)  # M2-A 信息域：资料库

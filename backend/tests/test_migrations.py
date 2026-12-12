@@ -643,3 +643,116 @@ def test_0009_downgrade_removes_assistant_tables(alembic_cfg, db_file):
     left = ASSISTANT_TABLES & _tables(db_file)
     assert not left, f"AI 助手域表没删干净：{sorted(left)}"
     assert "submitted_at" not in _review_columns(db_file)
+
+
+# ══ TD-32：0012 规则词表迁 tasks（纯数据迁移）═══════════════════════
+BEFORE_0012 = "0011_schedule_recurrences"
+
+_LEGACY_RULES_DDL = (
+    "CREATE TABLE IF NOT EXISTS workflow_rules ("
+    " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+    " name TEXT NOT NULL,"
+    " trigger TEXT NOT NULL,"
+    " conditions TEXT DEFAULT '{}',"
+    " actions TEXT DEFAULT '[]',"
+    " active INTEGER DEFAULT 1,"
+    " run_count INTEGER DEFAULT 0,"
+    " last_run_at TEXT,"
+    " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+)
+
+
+def _seed_legacy_rules(path, rows):
+    """workflow_rules 不在模型里（migration 链不建），按 repository.init_db 的形状手建。"""
+    with sqlite3.connect(path) as conn:
+        conn.execute(_LEGACY_RULES_DDL)
+        for name, trigger, conditions, actions in rows:
+            conn.execute(
+                "INSERT INTO workflow_rules (name, trigger, conditions, actions)"
+                " VALUES (?, ?, ?, ?)",
+                (name, trigger, json.dumps(conditions), json.dumps(actions)),
+            )
+        conn.commit()
+
+
+def _legacy_rules(path):
+    with sqlite3.connect(path) as conn:
+        return {
+            row[0]: (row[1], json.loads(row[2]), json.loads(row[3]))
+            for row in conn.execute(
+                "SELECT name, trigger, conditions, actions FROM workflow_rules ORDER BY id"
+            )
+        }
+
+
+def _seed_sample_rules(path):
+    _seed_legacy_rules(
+        path,
+        [
+            (
+                "旧创建规则",
+                "log_created",
+                {"type": "todo", "min_duration_min": 25},
+                [
+                    {"kind": "set_type", "value": "doing"},
+                    {"kind": "create_log", "title": "跟进", "type": "todo"},
+                ],
+            ),
+            ("旧更新规则", "log_updated", {}, [{"kind": "notify", "value": "提醒"}]),
+            ("旧状态规则", "type_changed", {}, [{"kind": "add_tag", "value": "x"}]),
+            ("计时规则", "timer_stopped", {"priority": "urgent"}, [{"kind": "add_tag", "value": "t"}]),
+        ],
+    )
+
+
+def test_0012_maps_legacy_rule_words_to_tasks(alembic_cfg, db_file):
+    """升级：trigger / conditions / actions（含 create_log 的 type 字段）全部翻到 tasks 口径。"""
+    command.upgrade(alembic_cfg, BEFORE_0012)
+    _seed_sample_rules(db_file)
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    rules = _legacy_rules(db_file)
+    trigger, conditions, actions = rules["旧创建规则"]
+    assert trigger == "task_created"
+    assert conditions == {"status": "todo", "min_spent_min": 25}
+    assert actions[0] == {"kind": "set_status", "value": "doing"}
+    assert actions[1] == {"kind": "create_task", "title": "跟进", "status": "todo"}
+    assert rules["旧更新规则"][0] == "task_updated"
+    assert rules["旧状态规则"][0] == "status_changed"
+    # 名字不变的触发词与无关条件一根手指都不能碰
+    assert rules["计时规则"][0] == "timer_stopped"
+    assert rules["计时规则"][1] == {"priority": "urgent"}
+
+
+def test_0012_rerun_is_idempotent(alembic_cfg, db_file):
+    """版本号拨回 0011 再升：已映射过的行不能被二次翻转。"""
+    command.upgrade(alembic_cfg, BEFORE_0012)
+    _seed_sample_rules(db_file)
+    command.upgrade(alembic_cfg, HEAD)
+    first = _legacy_rules(db_file)
+
+    with sqlite3.connect(db_file) as conn:
+        conn.execute("UPDATE alembic_version SET version_num = ?", (BEFORE_0012,))
+        conn.commit()
+    command.upgrade(alembic_cfg, HEAD)
+
+    assert _legacy_rules(db_file) == first, "重跑把规则词表又改了一遍"
+
+
+def test_0012_downgrade_restores_legacy_words(alembic_cfg, db_file):
+    """降级：映射反向还原（status→type、create_task→create_log）。"""
+    command.upgrade(alembic_cfg, BEFORE_0012)
+    _seed_sample_rules(db_file)
+    command.upgrade(alembic_cfg, HEAD)
+
+    command.downgrade(alembic_cfg, BEFORE_0012)
+
+    rules = _legacy_rules(db_file)
+    trigger, conditions, actions = rules["旧创建规则"]
+    assert trigger == "log_created"
+    assert conditions == {"type": "todo", "min_duration_min": 25}
+    assert actions[0] == {"kind": "set_type", "value": "doing"}
+    assert actions[1] == {"kind": "create_log", "title": "跟进", "type": "todo"}
+    assert rules["旧更新规则"][0] == "log_updated"
+    assert rules["旧状态规则"][0] == "type_changed"

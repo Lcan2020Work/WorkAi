@@ -1,33 +1,35 @@
-"""工作流规则引擎的请求与响应模型。"""
+"""工作流规则引擎的请求与响应模型（TD-32：词表已迁 tasks）。"""
 
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from app.schemas.log import LogType, Priority
+from app.modules.work.schemas import TaskPriority, TaskStatus
 
-TriggerType = Literal["log_created", "log_updated", "type_changed", "timer_stopped", "focus_added"]
-ActionKind = Literal["set_type", "set_priority", "add_tag", "add_subtask", "create_log", "notify"]
+TriggerType = Literal[
+    "task_created", "task_updated", "status_changed", "timer_stopped", "focus_added"
+]
+ActionKind = Literal["set_status", "set_priority", "add_tag", "add_subtask", "create_task", "notify"]
 
 
 class RuleConditions(BaseModel):
     """全部条件为 AND 关系；留空表示不限制。"""
 
-    type: Optional[LogType] = None
-    priority: Optional[Priority] = None
+    status: Optional[TaskStatus] = None
+    priority: Optional[TaskPriority] = None
     project_contains: Optional[str] = None
     title_contains: Optional[str] = None
     tag: Optional[str] = None
-    min_duration_min: Optional[int] = Field(default=None, ge=0)
+    min_spent_min: Optional[int] = Field(default=None, ge=0)
 
 
 class RuleAction(BaseModel):
     kind: ActionKind
-    # set_type / set_priority / add_tag / add_subtask / notify 的取值或文案
+    # set_status / set_priority / add_tag / add_subtask / notify 的取值或文案
     value: str = ""
-    # create_log 专用
+    # create_task 专用
     title: Optional[str] = None
-    type: Optional[LogType] = None
+    status: Optional[TaskStatus] = None
     project: Optional[str] = None
 
 
@@ -67,15 +69,15 @@ class WorkflowEventOut(BaseModel):
 
 
 class DryRunRequest(BaseModel):
-    """用现有记录试运行规则，不落库。"""
+    """用现有任务试运行规则，不落库。"""
 
     rule: RuleCreate
-    log_id: Optional[int] = None
+    task_id: Optional[int] = None
 
 
 class DryRunResponse(BaseModel):
     matched: bool
-    sample_log_id: Optional[int] = None
-    sample_log_title: Optional[str] = None
+    sample_task_id: Optional[int] = None
+    sample_task_title: Optional[str] = None
     actions: list[str] = []
     reason: str = ""

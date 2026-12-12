@@ -1,31 +1,44 @@
-"""工作流规则引擎：触发器 → 条件 → 动作。
+"""工作流规则引擎：触发器 → 条件 → 动作（TD-32：模型已迁 tasks）。
 
-在 logs 路由的关键节点调用 evaluate()，命中规则则直接落库执行动作，
-并写入 workflow_events 供前端「自动化」页展示运行历史。
-create_log 动作直接走 repository，不会再触发引擎，天然避免递归。
+在 tasks 路由的关键节点调用 evaluate()，命中规则则在**同一个 UnitOfWork** 内
+经任务服务执行动作，并写 workflow_events 供前端「自动化」页展示运行历史。
+
+事务纪律（TD-32）：
+- 规则/事件表仍是 legacy 表（repository 建、不在同步模型里），但**写必须走
+  `uow.session`**——请求事务未提交时另开 sqlite3 连接写库会撞 `SQLITE_BUSY`；
+- `create_task` 动作直接调任务服务、不经过路由，天然不会递归触发引擎；
+- 单个动作失败只记日志、不拖垮用户这次操作（与旧实现「规则失败不回滚主写入」同口径，
+  但现在连主写入的事务也不会被污染）。
 """
 
-from datetime import datetime
+import logging
 from typing import Any, Optional
 
+from sqlalchemy import text
+
 from app.db import repository as repo
-from app.db.session import get_connection
+from app.db.models import Notification
+from app.db.models.base import now_utc
+from app.db.uow import UnitOfWork
+from app.modules.work import service as task_service
+
+logger = logging.getLogger("workai.workflow")
 
 # 触发器 / 动作的中文描述，供事件消息与前端展示
 TRIGGER_LABELS = {
-    "log_created": "记录创建时",
-    "log_updated": "记录更新时",
-    "type_changed": "状态流转时",
+    "task_created": "任务创建时",
+    "task_updated": "任务更新时",
+    "status_changed": "状态流转时",
     "timer_stopped": "计时结束时",
     "focus_added": "专注写入时",
 }
 
 ACTION_LABELS = {
-    "set_type": "设置状态",
+    "set_status": "设置状态",
     "set_priority": "设置优先级",
     "add_tag": "添加标签",
     "add_subtask": "添加子任务",
-    "create_log": "创建新记录",
+    "create_task": "创建新任务",
     "notify": "发送提醒",
 }
 
@@ -50,21 +63,25 @@ def _normalize_rule(rule: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def conditions_match(conditions: dict[str, Any], log: dict[str, Any]) -> bool:
-    """条件全部满足（AND）才命中；空条件视为恒真。"""
+def conditions_match(conditions: dict[str, Any], task: dict[str, Any]) -> bool:
+    """条件全部满足（AND）才命中；空条件视为恒真。
+
+    `task` 是 `task_service.serialize()` 的输出（含 status/project/tags/spent_min），
+    不依赖 ORM 对象，dry-run 与真实求值共用同一份判断。
+    """
     checks = (
-        ("type", lambda c, l: l.get("type") == c),
-        ("priority", lambda c, l: l.get("priority") == c),
-        ("project_contains", lambda c, l: c.lower() in (l.get("project") or "").lower()),
-        ("title_contains", lambda c, l: c.lower() in (l.get("title") or "").lower()),
-        ("tag", lambda c, l: c in (l.get("tags") or [])),
-        ("min_duration_min", lambda c, l: (l.get("duration_min") or 0) >= c),
+        ("status", lambda c, t: t.get("status") == c),
+        ("priority", lambda c, t: t.get("priority") == c),
+        ("project_contains", lambda c, t: c.lower() in (t.get("project") or "").lower()),
+        ("title_contains", lambda c, t: c.lower() in (t.get("title") or "").lower()),
+        ("tag", lambda c, t: c in (t.get("tags") or [])),
+        ("min_spent_min", lambda c, t: (t.get("spent_min") or 0) >= c),
     )
     for key, check in checks:
         expected = conditions.get(key)
         if expected in (None, ""):
             continue
-        if not check(expected, log):
+        if not check(expected, task):
             return False
     return True
 
@@ -72,109 +89,168 @@ def conditions_match(conditions: dict[str, Any], log: dict[str, Any]) -> bool:
 def describe_action(action: dict[str, Any]) -> str:
     kind = action.get("kind", "")
     label = ACTION_LABELS.get(kind, kind)
-    if kind == "create_log":
+    if kind == "create_task":
         return f"{label}「{action.get('title') or action.get('value') or '未命名'}」"
     return f"{label} → {action.get('value', '')}".rstrip(" →")
 
 
-def _push_notification(action: dict[str, Any], log: dict[str, Any], rule: Optional[dict]) -> None:
-    """TD-07：notify 不再空转——写入 notifications（提醒中心的数据源）。
+def _push_notification(
+    uow: UnitOfWork, action: dict[str, Any], task: dict[str, Any], rule: Optional[dict], owner_id: int
+) -> None:
+    """TD-07：notify 写入 notifications（提醒中心的数据源）。
 
-    引擎跑在 legacy sqlite3 连接上（与 repo 同一套 get_connection），
-    这里沿用同一风格：直插 + commit，不走 SQLAlchemy 会话。
+    TD-32 起改走 `uow.session`（与主操作同事务）：引擎跑在请求的事务里，
+    另开 sqlite3 连接写库会与未提交的写事务互相等锁。
     """
-    log_title = str(log.get("title") or "")
+    task_title = str(task.get("title") or "")
     rule_name = str((rule or {}).get("name") or "")
-    title = str(action.get("value") or f"提醒：{log_title}")[:200]
-    body = f"记录「{log_title}」命中规则「{rule_name}」"
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    conn = get_connection()
-    conn.execute(
-        "INSERT INTO notifications(level, title, body, source_type, source_id, created_at, updated_at) "
-        "VALUES ('info', ?, ?, 'workflow', ?, ?, ?)",
-        (title, body, str((rule or {}).get("id") or ""), now, now),
+    uow.session.add(
+        Notification(
+            user_id=owner_id,
+            level="info",
+            title=str(action.get("value") or f"提醒：{task_title}")[:200],
+            body=f"任务「{task_title}」命中规则「{rule_name}」",
+            source_type="workflow",
+            source_id=str((rule or {}).get("id") or ""),
+        )
     )
-    conn.commit()
 
 
-def apply_action(action: dict[str, Any], log: dict[str, Any], rule: Optional[dict] = None) -> Optional[str]:
+def _apply_action(
+    uow: UnitOfWork,
+    action: dict[str, Any],
+    task: dict[str, Any],
+    rule: Optional[dict],
+    *,
+    owner_id: int,
+    actor_id: Optional[int],
+    device_id: Optional[str],
+) -> Optional[str]:
     """执行单个动作，返回事件描述；无法执行时返回 None。"""
     kind = action.get("kind", "")
-    log_id = log.get("id")
-    value = action.get("value", "")
-    if kind == "set_type" and value:
-        repo.update_log(log_id, type=value)
+    task_id = task.get("id")
+    value = str(action.get("value") or "")
+    if kind == "set_status" and value:
+        task_service.update_task(uow, owner_id, task_id, {"status": value}, device_id=device_id)
     elif kind == "set_priority" and value:
-        repo.update_log(log_id, priority=value)
+        task_service.update_task(uow, owner_id, task_id, {"priority": value}, device_id=device_id)
     elif kind == "add_tag" and value:
-        tags = list(log.get("tags") or [])
+        tags = list(task.get("tags") or [])
         if value not in tags:
             tags.append(value)
-            repo.update_log(log_id, tags=tags)
+            task_service.update_task(uow, owner_id, task_id, {}, tags=tags, device_id=device_id)
     elif kind == "add_subtask" and value:
-        repo.add_subtask(log_id, value)
-    elif kind == "create_log":
+        task_service.add_subtask(uow, owner_id, task_id, value, device_id=device_id)
+    elif kind == "create_task":
         title = action.get("title") or value
         if not title:
             return None
-        repo.add_log(
-            title,
-            action.get("type") or "todo",
-            project=action.get("project") or "",
+        task_service.create_from_raw(
+            uow,
+            owner_id,
+            {
+                "title": title,
+                "status": action.get("status") or "todo",
+                "project": action.get("project") or "",
+            },
+            actor_id=actor_id,
+            device_id=device_id,
         )
     elif kind == "notify":
-        _push_notification(action, log, rule)  # TD-07：落 notifications，不再空转
+        _push_notification(uow, action, task, rule, owner_id)
     else:
         return None
-    return f"记录「{log.get('title')}」：{describe_action(action)}"
+    return f"任务「{task.get('title')}」：{describe_action(action)}"
 
 
-def dry_run(rule: dict[str, Any], log: Optional[dict[str, Any]]) -> dict[str, Any]:
-    """试运行：对样本记录评估条件与动作，不落库。"""
+def _touch_rule_run(uow: UnitOfWork, rule_id: int) -> None:
+    uow.session.execute(
+        text(
+            "UPDATE workflow_rules SET run_count = COALESCE(run_count, 0) + 1,"
+            " last_run_at = :now WHERE id = :rid"
+        ),
+        {"now": now_utc().strftime("%Y-%m-%d %H:%M:%S"), "rid": rule_id},
+    )
+
+
+def _add_event(uow: UnitOfWork, rule_id: int, rule_name: str, message: str) -> None:
+    uow.session.execute(
+        text(
+            "INSERT INTO workflow_events (rule_id, rule_name, message)"
+            " VALUES (:rid, :name, :msg)"
+        ),
+        {"rid": rule_id, "name": rule_name, "msg": message},
+    )
+
+
+def dry_run(rule: dict[str, Any], task: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """试运行：对样本任务评估条件与动作，不落库。"""
     normalized = _normalize_rule(rule)
-    if log is None:
-        return {"matched": False, "actions": [], "reason": "暂无记录可用于试运行"}
-    if not conditions_match(normalized["conditions"], log):
+    if task is None:
+        return {"matched": False, "actions": [], "reason": "暂无任务可用于试运行"}
+    if not conditions_match(normalized["conditions"], task):
         return {
             "matched": False,
-            "sample_log_id": log.get("id"),
-            "sample_log_title": log.get("title"),
+            "sample_task_id": task.get("id"),
+            "sample_task_title": task.get("title"),
             "actions": [],
-            "reason": "条件未命中样本记录",
+            "reason": "条件未命中样本任务",
         }
     return {
         "matched": True,
-        "sample_log_id": log.get("id"),
-        "sample_log_title": log.get("title"),
+        "sample_task_id": task.get("id"),
+        "sample_task_title": task.get("title"),
         "actions": [describe_action(a) for a in normalized["actions"]],
         "reason": "",
     }
 
 
-def evaluate(event: str, log: Optional[dict[str, Any]]) -> list[str]:
+def evaluate(
+    uow: UnitOfWork,
+    event: str,
+    task: Optional[dict[str, Any]],
+    *,
+    owner_id: int,
+    actor_id: Optional[int] = None,
+    device_id: Optional[str] = None,
+) -> list[str]:
     """在业务节点触发：执行所有命中规则，返回事件消息列表。"""
-    if not log:
+    if not task:
         return []
     messages: list[str] = []
     for raw in repo.list_rules():
         rule = _normalize_rule(raw)
         if not rule["active"] or rule["trigger"] != event:
             continue
-        if not conditions_match(rule["conditions"], log):
+        if not conditions_match(rule["conditions"], task):
             continue
         fired: list[str] = []
         for action in rule["actions"]:
-            message = apply_action(action, log, rule)
+            try:
+                message = _apply_action(
+                    uow,
+                    action,
+                    task,
+                    rule,
+                    owner_id=owner_id,
+                    actor_id=actor_id,
+                    device_id=device_id,
+                )
+            except Exception:  # noqa: BLE001 —— 一条坏规则不能把用户的主操作打成 500
+                logger.exception(
+                    "规则「%s」动作 %s 执行失败（已跳过）", rule["name"], action.get("kind")
+                )
+                continue
             if message:
                 fired.append(message)
         if not fired:
             continue
-        repo.touch_rule_run(rule["id"])
+        _touch_rule_run(uow, rule["id"])
         for message in fired:
-            repo.add_workflow_event(rule["id"], rule["name"], message)
+            _add_event(uow, rule["id"], rule["name"], message)
             messages.append(f"[{rule['name']}] {message}")
-        # set_type / add_tag 等动作可能改变记录，重新读取供后续规则匹配
-        refreshed = repo.get_log(log["id"])
-        if refreshed:
-            log = refreshed
+        # set_status / add_tag 等动作可能改变任务，重新读取供后续规则匹配
+        refreshed = uow.tasks.get_any(task["id"])
+        if refreshed is not None:
+            task = task_service.serialize(refreshed)
     return messages

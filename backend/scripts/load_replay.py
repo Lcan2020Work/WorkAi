@@ -129,7 +129,7 @@ def make_client(db_path: Path | None = None):
     for name in ("httpx", "httpx2", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)
 
-    # 必须进上下文管理器：lifespan 里挂着 init_db / init_models / log_bridge.resync_links，
+    # 必须进上下文管理器：lifespan 里挂着 init_db / init_models / 模板物化，
     # 直接 TestClient(app) 不跑 lifespan，建表都不会发生（tests/conftest.py 同一条）。
     stack = ExitStack()
     client = stack.enter_context(TestClient(app))

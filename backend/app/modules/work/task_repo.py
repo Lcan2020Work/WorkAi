@@ -135,6 +135,26 @@ class TaskRepository:
         )
         return self._session.execute(stmt).unique().scalars().first()
 
+    def exists_source_instance(
+        self, owner_id: Optional[int], source: str, source_ref: str, work_date: date_type
+    ) -> bool:
+        """模板物化的幂等判据（TD-32）：同一来源同一天最多一条。
+
+        `source/source_ref` 取代旧 `log_entries.source_template_id`；**软删行也算已建**——
+        用户主动删掉今日实例后，跨日兜底/强制重跑不得把它复活。
+        """
+        stmt = (
+            select(Task.id)
+            .where(
+                Task.owner_id == owner_id,
+                Task.source == source,
+                Task.source_ref == source_ref,
+                Task.work_date == work_date,
+            )
+            .limit(1)
+        )
+        return self._session.execute(stmt).first() is not None
+
     def list_page(
         self,
         owner_id: Optional[int],
