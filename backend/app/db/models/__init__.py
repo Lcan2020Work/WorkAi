@@ -39,7 +39,7 @@ from app.db.models.assistant import (
     AssistantMessage,
     Conversation,
 )
-from app.db.models.schedule import EVENT_STATUSES, Event
+from app.db.models.schedule import EVENT_STATUSES, RECURRENCE_FREQS, Event, Recurrence
 from app.db.models.setting import AppSetting
 from app.db.models.work import (
     API_SUBTASK_ORDER_BASE,
@@ -119,6 +119,8 @@ __all__ = [
     "AppSetting",
     "Event",
     "EVENT_STATUSES",
+    "Recurrence",
+    "RECURRENCE_FREQS",
     "ChangeLog",
     "SyncConflict",
     "SyncDevice",

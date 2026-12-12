@@ -200,6 +200,9 @@ export const useInfoCacheStore = defineStore('infoCache', () => {
         note: (payload.note as string | null | undefined) ?? null,
         task_id: (payload.task_id as number | null | undefined) ?? null,
         status: (payload.status as EventStatus | undefined) ?? 'planned',
+        // TD-37：离线新建的事件不属于任何重复系列（规则不进离线队列）
+        recurrence_id: null,
+        occurrence_date: null,
         created_at: stamp,
         updated_at: stamp,
         version: 1,

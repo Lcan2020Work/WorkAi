@@ -2,7 +2,9 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## 未发布（工作区 · 2026-12-13 · 依赖安全修复 + TD-18 收口 + Git 历史清洗 + TD-35 搜索索引闸门对账，收工时并入下一版本）
+## 未发布（工作区 · 2026-12-13 · 依赖安全修复 + TD-18 收口 + Git 历史清洗 + TD-35 搜索索引闸门对账 + TD-37 日程重复规则，收工时并入下一版本）
+
+- **TD-37 日程重复规则（2026-12-13，P1 技术债销账）**：`recurrences` 规则表（迁移 0011；`events` 补 `recurrence_id` / `occurrence_date` + 部分唯一索引 `uq_event_recurrence_occurrence`，软删行不挡重建）——**物化展开而非虚拟展开**：规则落库即时生成 `today..today+90` 的普通 events occurrence 行（daily / weekly / monthly，星期与月日钳制齐备，`_MAX_OCCURRENCES=200` 保险丝；occurrence 时刻按规则 `start_at` 的本地时钟平移，ADR-011），查询 / 同步 / 离线缓存零改动，每日 00:05 `recurrence_topup` 作业幂等补齐窗口（软删 occurrence 不复活；`entity_id_of_op` 预检挡 change_log 唯一约束重放）；`/recurrences` CRUD（权限沿用 `task:read`/`task:write`，**不进 sync 协议** → 离线置灰），改系列先软删今天起 planned 再按新规则重建（单条例外重置、done 保留），删系列 `future`（保留历史）/ `all` 两档；导出清单九表含 recurrences；前端新建弹窗重复选择器 + 行「重复」徽标进系列弹窗（改 / 删系列）。`test_schedule_recurrences.py` 12 例锁物化 / 幂等 / 同步流 / 导出，pytest 384 passed / 3 skipped，前端 type-check / lint / build 全绿
 
 - **TD-35 搜索索引闸门对账（2026-12-13，P1 技术债销账）**：`search_index`（FTS5，D-20 派生数据）此前仅靠 `POST /search/reindex` 事后兜底。本轮新增 `search_service.audit()` id 级对账（七实体 live id 集合 vs 索引：missing=实体在索引缺→搜索丢结果 / orphan=幽灵行→幽灵命中 / malformed=脏 entity_id；表名与软删列从模型推导，`experience` 单数、`file_nodes` 无 deleted_at 两个特例自吸收）+ `scripts/check_search_index.py`（退出码 0=一致 / 2=漂移，与 bridge_logs 同口径；`--fix` 走 reindex_all 全量收敛），接入 `quality_gate.py` 默认路径（桥漂移对账之后；确定性错误 FAIL 卡死，不给 WARN）。落地当日对生产库实测：**存量 8 条幽灵**（task [8,12,15,16] / capture [1,2,3] / material [1]，missing 全空，`--fix` 后七域归零）；新增 `test_search_gate.py` 3 例（干净库 / 直写→missing→重建收敛 / 幽灵行→orphan→重建收敛），pytest **369→372 passed（+3）/ 3 skipped**；闸门默认路径 5/5 全绿
 

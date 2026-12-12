@@ -24,6 +24,9 @@ import type {
   Material,
   MaterialCreatePayload,
   MaterialPatchPayload,
+  Recurrence,
+  RecurrenceCreatePayload,
+  RecurrencePatchPayload,
 } from '@/types/info'
 
 /** 写请求的幂等键（与 /tasks 同款）：重试不重复建行，设备号由拦截器统一注入。 */
@@ -200,4 +203,54 @@ export function updateEvent(
 
 export function deleteEvent(id: number, idemKey?: string): Promise<ApiEnvelope<null>> {
   return client.delete<ApiEnvelope<null>>(`/events/${id}`, idem(idemKey)).then((r) => r.data)
+}
+
+// ── recurrences（TD-37：重复规则；不进同步协议，离线置灰）────────────────
+export interface RecurrenceQuery {
+  q?: string
+  cursor?: string
+  size?: number
+}
+
+/** 系列列表（keyset 分页，与 captures/materials 同信封）。 */
+export function listRecurrences(params: RecurrenceQuery = {}): Promise<Paged<Recurrence>> {
+  return client
+    .get<ApiEnvelope<Recurrence[]>>('/recurrences', { params })
+    .then((r) => unwrapList(r.data))
+}
+
+export function getRecurrence(id: number): Promise<Recurrence | null> {
+  return client.get<ApiEnvelope<Recurrence>>(`/recurrences/${id}`).then((r) => r.data.data)
+}
+
+/** 创建规则：服务端立即物化未来 90 天 occurrence（离线置灰，D-19 同口径）。 */
+export function createRecurrence(
+  payload: RecurrenceCreatePayload,
+  idemKey?: string,
+): Promise<Recurrence | null> {
+  return client
+    .post<ApiEnvelope<Recurrence>>('/recurrences', payload, idem(idemKey))
+    .then((r) => r.data.data)
+}
+
+/** 改系列：未来 planned occurrence 按新规则重建（单条例外会被重置）。 */
+export function updateRecurrence(
+  id: number,
+  patch: RecurrencePatchPayload,
+  idemKey?: string,
+): Promise<Recurrence | null> {
+  return client
+    .patch<ApiEnvelope<Recurrence>>(`/recurrences/${id}`, patch, idem(idemKey))
+    .then((r) => r.data.data)
+}
+
+/** 删系列：`future`=只取消今天起的 planned（保留历史）；`all`=连历史一起删。 */
+export function deleteRecurrence(
+  id: number,
+  mode: 'future' | 'all' = 'future',
+  idemKey?: string,
+): Promise<ApiEnvelope<null>> {
+  return client
+    .delete<ApiEnvelope<null>>(`/recurrences/${id}`, { params: { mode }, ...(idem(idemKey) ?? {}) })
+    .then((r) => r.data)
 }

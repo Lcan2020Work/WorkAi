@@ -1,8 +1,9 @@
 """数据导出 / 导入（AI助手与数据管理 §6.3，M4b-D）。
 
-导出白名单固定八张主表（顺序即外键依赖序）：projects → tasks → captures →
-materials → events → reviews → documents → experience。子表（subtasks /
+导出白名单固定九张主表（顺序即外键依赖序）：projects → tasks → captures →
+materials → recurrences → events → reviews → documents → experience。子表（subtasks /
 time_entries / report_comments 等）不进导出——契约只保「人可读的核心业务数据」。
+（TD-37：recurrences 是 events 系列行的真源，放 events 之前导出/导入。）
 
 导出跳过软删行（deleted_at 非空）；JSON 为唯一可导入格式，CSV 只出不进
 （CSV 丢类型与结构，回灌必然失真）。导入纪律：
@@ -34,6 +35,7 @@ EXPORT_TABLES = (
     "tasks",
     "captures",
     "materials",
+    "recurrences",
     "events",
     "reviews",
     "documents",
@@ -72,7 +74,7 @@ def _value_in(column: Column, value):
 
 
 def export_payload() -> dict:
-    """构建导出内容（八表全量、跳过软删行、按主键升序）。"""
+    """构建导出内容（九表全量、跳过软删行、按主键升序）。"""
     from app.core.config import get_settings
 
     tables = _table_map()

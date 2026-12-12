@@ -478,7 +478,11 @@ def test_jobs_review_reminder_skips_final(db):
 
 
 def test_run_due_respects_schedule(db):
-    """keeper 巡检：未到点不跑；09:30 后补 overdue；同日已跑不重复。"""
+    """keeper 巡检：未到点不跑；09:30 后补 overdue；同日已跑不重复。
+
+    TD-37 起第三作业 recurrence_topup（固定 00:05）也在 JOB_NAMES 里：
+    00:01 未到点不跑，10:00 与 overdue 同轮补跑。
+    """
     li = _create_user(username="m4c_li", role="member")
     today = clock.local_today()
     _make_task(li, "昨天欠的", status="todo", work_date=today - timedelta(days=1))
@@ -486,7 +490,7 @@ def test_run_due_respects_schedule(db):
     assert jobs.run_due(now=datetime.combine(today, time(0, 1))) == []
 
     at_ten = jobs.run_due(now=datetime.combine(today, time(10, 0)))
-    assert [item["job"] for item in at_ten] == ["overdue_alerts"]
+    assert [item["job"] for item in at_ten] == ["overdue_alerts", "recurrence_topup"]
     assert at_ten[0]["status"] == "done"
 
     # 已跑过的作业不再执行；18:30 未到，复盘提醒仍不跑

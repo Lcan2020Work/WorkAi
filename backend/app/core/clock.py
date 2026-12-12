@@ -71,6 +71,15 @@ def week_start(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
+def combine_local_utc(day: date, local_time: time) -> datetime:
+    """本地日历日 + 本地时刻 → UTC naive（TD-37 重复规则平移的基准，ADR-011）。
+
+    每期 occurrence 的本地时钟时刻保持恒定（夏令时地区也如此），
+    与 day_bounds_utc 的「本地日界→UTC」同一个换算方向。
+    """
+    return _to_utc_naive(datetime.combine(day, local_time, tzinfo=local_tz()))
+
+
 # ── 本地时钟 HH:MM（M4b-E）：个人偏好提醒时间与 /settings/notify 共用校验 ──
 HHMM_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"
 _HHMM_RE = re.compile(HHMM_PATTERN)

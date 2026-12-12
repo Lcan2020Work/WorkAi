@@ -1,11 +1,13 @@
 """每日作业（M4b-C，AI助手与数据管理 §5.3 / D-34）。
 
-两个作业（keeper 与 `scripts/run_job.py` 共用本模块函数——不允许两条实现漂移，L-03/L-04）：
+三个作业（keeper 与 `scripts/run_job.py` 共用本模块函数——不允许两条实现漂移，L-03/L-04）：
 
 - `overdue_alerts`（09:30）：有逾期（未完结且 `work_date < 今日`，与 /overview
   `open_until` 欠账口径一致）的成员 → 通知本人一条汇总 + 组长摘要；
 - `review_reminder`（18:30）：今日 `daily` 复盘未成稿（无记录或 `status=draft`，
-  判据复用 `owners_with_daily_final`）的成员 → 通知本人 + 组长名单汇总。
+  判据复用 `owners_with_daily_final`）的成员 → 通知本人 + 组长名单汇总；
+- `recurrence_topup`（00:05，固定时刻不进设置页）：重复日程物化窗口顺延
+  （今天起 90 天，幂等「存在即跳过」；信息管理 §三.3，TD-37）。
 
 纪律：
 - 幂等键 `app_settings['job_done:<name>:<YYYY-MM-DD>']`（本地日界，clock.py 换算）；
@@ -16,7 +18,7 @@
 
 import asyncio
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Any, Dict, List, Optional, Set
 
 from sqlalchemy import select
@@ -25,11 +27,14 @@ from app.core import clock
 from app.db.models import Group, GroupMember, Notification, User
 from app.db.models.setting import get_setting, put_setting
 from app.db.uow import UnitOfWork
+from app.modules.info import service as info_service
 from app.services import notify_schedule
 
 logger = logging.getLogger("workai.jobs")
 
-JOB_NAMES = ("overdue_alerts", "review_reminder")
+JOB_NAMES = ("overdue_alerts", "review_reminder", "recurrence_topup")
+# 固定时刻作业的到点时间（不进 /settings/notify 两键真源：用户无需配置）
+FIXED_JOB_TIMES = {"recurrence_topup": time(0, 5)}
 
 # 到点时刻（本地时区 HH:MM）自 M4b-E 起由 notify_schedule 统一托管
 # （app_settings['notify.schedule']，与 /settings/notify 同源，§七）：run_due
@@ -172,9 +177,15 @@ def _run_review_reminder(uow: UnitOfWork, day: date) -> Dict[str, Any]:
     return {"members_notified": len(missing), "leaders_notified": digest}
 
 
+def _run_recurrence_topup(uow: UnitOfWork, day: date) -> Dict[str, Any]:
+    """重复日程滚动补齐：全部活跃规则的物化窗口随本地日顺延一天。"""
+    return info_service.topup_recurrences(uow)
+
+
 RUNNERS = {
     "overdue_alerts": _run_overdue_alerts,
     "review_reminder": _run_review_reminder,
+    "recurrence_topup": _run_recurrence_topup,
 }
 
 
@@ -201,6 +212,7 @@ def run_due(now: Optional[datetime] = None) -> List[Dict[str, Any]]:
         local_now = local_now.replace(tzinfo=clock.local_tz())
     day = local_now.date()
     schedule = notify_schedule.job_times()
+    schedule.update(FIXED_JOB_TIMES)
     results: List[Dict[str, Any]] = []
     for name in JOB_NAMES:
         if local_now.time() < schedule[name] or is_done(name, day):

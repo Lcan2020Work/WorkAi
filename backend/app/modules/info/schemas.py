@@ -7,7 +7,7 @@
 PATCH 一律 `exclude_unset`：`{}` 不改任何字段，`{"url": null}` 显式清空。
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,6 +19,7 @@ CaptureStatus = Literal["pending", "filed", "discarded"]
 MaterialKind = Literal["link", "file", "note"]
 MaterialStatus = Literal["inbox", "active", "archived"]
 EventStatus = Literal["planned", "done", "canceled"]
+RecurrenceFreq = Literal["daily", "weekly", "monthly"]
 
 
 # ── captures ────────────────────────────────────────────────────────────
@@ -162,6 +163,8 @@ class EventOut(BaseModel):
     note: Optional[str] = None
     task_id: Optional[int] = None
     status: str
+    recurrence_id: Optional[int] = None
+    occurrence_date: Optional[date] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     version: int = 1
@@ -169,6 +172,67 @@ class EventOut(BaseModel):
 
 EventItem = ApiResponse[EventOut]
 EventListOut = ApiResponse[List[EventOut]]
+
+
+# ── recurrences（TD-37：重复规则，物化展开为 events）────────────────────
+class RecurrenceCreate(BaseModel):
+    # freq/interval/byweekday/month_day 的语义校验在服务层（回 RECURRENCE_* 错误码，
+    # 与 capture/material 同一条纪律：不用 pydantic 无码 422 拦截业务规则）
+    title: str = Field(default="", max_length=300)
+    freq: Optional[str] = None
+    interval: Optional[int] = None
+    byweekday: Optional[str] = Field(default=None, max_length=32, description="0-6 逗号分隔，0=周一")
+    month_day: Optional[int] = None
+    start_at: Optional[datetime] = None
+    end_at: Optional[datetime] = None
+    all_day: bool = False
+    location: Optional[str] = Field(default=None, max_length=200)
+    note: Optional[str] = None
+    task_id: Optional[int] = None
+    until_date: Optional[date] = None
+
+
+class RecurrencePatch(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=300)
+    freq: Optional[str] = None
+    interval: Optional[int] = None
+    byweekday: Optional[str] = Field(default=None, max_length=32)
+    month_day: Optional[int] = None
+    start_at: Optional[datetime] = None
+    end_at: Optional[datetime] = None
+    all_day: Optional[bool] = None
+    location: Optional[str] = Field(default=None, max_length=200)
+    note: Optional[str] = None
+    task_id: Optional[int] = None
+    until_date: Optional[date] = None
+    base_version: Optional[int] = None
+
+
+class RecurrenceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    owner_id: Optional[int] = None
+    title: str
+    freq: str
+    interval: int = 1
+    byweekday: Optional[str] = None
+    month_day: Optional[int] = None
+    start_at: datetime
+    end_at: Optional[datetime] = None
+    all_day: bool = False
+    location: Optional[str] = None
+    note: Optional[str] = None
+    task_id: Optional[int] = None
+    until_date: Optional[date] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    version: int = 1
+
+
+RecurrenceItem = ApiResponse[RecurrenceOut]
+RecurrenceListOut = ApiResponse[List[RecurrenceOut]]
+RecurrenceDeleteMode = Literal["future", "all"]
 
 
 # ── files（M2-C，LOCAL-BRIDGE §四/§七/§八）─────────────────────────────

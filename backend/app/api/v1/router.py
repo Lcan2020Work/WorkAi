@@ -22,6 +22,7 @@ from app.api.v1.routers import (
     projects,
     public,
     ranking,
+    recurrences,
     reports,
     reviews,
     search,
@@ -55,6 +56,7 @@ protected.include_router(projects.router)  # M2-A 起可写（写接口见 proje
 protected.include_router(captures.router)  # M2-A 信息域：灵感/收件箱
 protected.include_router(materials.router)  # M2-A 信息域：资料库
 protected.include_router(events.router)  # M2-A 信息域：日程
+protected.include_router(recurrences.router)  # TD-37 重复日程：系列 CRUD（物化展开）
 protected.include_router(files.router)  # M2-C 文件桥后端副本（登记同步/索引/审计）
 protected.include_router(search.router)  # M2-D 全局搜索（FTS5 检索 + reindex）
 protected.include_router(notifications.router)  # M2-D 提醒中心（TD-07）

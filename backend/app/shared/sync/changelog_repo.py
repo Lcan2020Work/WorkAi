@@ -47,6 +47,13 @@ class ChangeLogRepository:
         stmt = select(ChangeLog.id).where(ChangeLog.client_op_id == client_op_id).limit(1)
         return self._session.execute(stmt).first() is not None
 
+    def entity_id_of_op(self, client_op_id: Optional[str]) -> Optional[str]:
+        """同一 client_op_id 已落库时返回其 entity_id（TD-37：无 client_uuid 列的实体用它做幂等预检）。"""
+        if not client_op_id:
+            return None
+        stmt = select(ChangeLog.entity_id).where(ChangeLog.client_op_id == client_op_id).limit(1)
+        return self._session.execute(stmt).scalar_one_or_none()
+
     def max_cursor(self, owner_id: Optional[int] = None) -> int:
         """当前变更流末端游标（客户端据此判断「我还差多少」）。"""
         stmt = select(func.max(ChangeLog.id))

@@ -128,6 +128,9 @@ export interface Event {
   /** 与任务的绑定（可空，M2 不做互转的自动派生）。 */
   task_id: number | null
   status: EventStatus
+  /** TD-37：所属重复系列（普通事件为 null）；occurrence_date 是本地日历日 YYYY-MM-DD。 */
+  recurrence_id: number | null
+  occurrence_date: string | null
   created_at: string | null
   updated_at: string | null
   version: number
@@ -154,6 +157,66 @@ export interface EventPatchPayload {
   note?: string | null
   task_id?: number | null
   status?: EventStatus
+  base_version?: number
+}
+
+// ── recurrences（TD-37：重复规则真源，物化展开为 events）────────────────
+export type RecurrenceFreq = 'daily' | 'weekly' | 'monthly'
+
+/**
+ * 系列规则（对齐 `app/modules/info/schemas.py::RecurrenceOut`）。
+ * `freq=weekly` 看 `byweekday`（0=周一 … 6=周日，逗号分隔）；`monthly` 看 `month_day`
+ * （1-31，短月钳到月末）；`until_date` 为终止日（含，本地日历日；null=无期限）。
+ * 本组接口不进同步协议（D-19）：离线时系列操作置灰。
+ */
+export interface Recurrence {
+  id: number
+  owner_id: number | null
+  title: string
+  freq: RecurrenceFreq
+  interval: number
+  byweekday: string | null
+  month_day: number | null
+  start_at: string
+  end_at: string | null
+  all_day: boolean
+  location: string | null
+  note: string | null
+  task_id: number | null
+  until_date: string | null
+  created_at: string | null
+  updated_at: string | null
+  version: number
+}
+
+export interface RecurrenceCreatePayload {
+  title: string
+  freq: RecurrenceFreq
+  interval?: number
+  byweekday?: string | null
+  month_day?: number | null
+  start_at: string
+  end_at?: string | null
+  all_day?: boolean
+  location?: string | null
+  note?: string | null
+  task_id?: number | null
+  until_date?: string | null
+}
+
+export interface RecurrencePatchPayload {
+  title?: string
+  freq?: RecurrenceFreq
+  interval?: number
+  byweekday?: string | null
+  month_day?: number | null
+  start_at?: string
+  end_at?: string | null
+  all_day?: boolean
+  location?: string | null
+  note?: string | null
+  task_id?: number | null
+  until_date?: string | null
   base_version?: number
 }
 
@@ -186,3 +249,12 @@ export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   done: '已完成',
   canceled: '已取消',
 }
+
+export const RECURRENCE_FREQ_LABELS: Record<RecurrenceFreq, string> = {
+  daily: '每天',
+  weekly: '每周',
+  monthly: '每月',
+}
+
+/** 星期标签（0=周一，与后端 date.weekday 同口径）；byweekday 选择器复用。 */
+export const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'] as const

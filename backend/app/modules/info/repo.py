@@ -11,13 +11,13 @@
 契约见 docs/30-PRODUCT/信息管理.md §三。
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Capture, Event, Material
+from app.db.models import Capture, Event, Material, Recurrence
 from app.db.models.base import apply_patch, now_utc
 
 # 查询范围哨兵：区分「没传」与「明确传 None=不过滤」
@@ -246,3 +246,86 @@ class EventRepository(InfoRepository):
             or 0
         )
         return rows, total
+
+    # ── TD-37：系列 occurrence 维护 ─────────────────────────────────
+    def occurrence_dates(self, recurrence_id: int, *, include_deleted: bool = True) -> set[date]:
+        """该系列已存在的 occurrence_date。
+
+        `include_deleted=True`（topup 口径）：软删行也算存在——单条删除不复活；
+        `include_deleted=False`（改系列重生成口径）：软删行不挡重建。
+        """
+        where = [Event.recurrence_id == recurrence_id, Event.occurrence_date.is_not(None)]
+        if not include_deleted:
+            where.append(Event.deleted_at.is_(None))
+        stmt = select(Event.occurrence_date).where(*where)
+        return {d for (d,) in self._session.execute(stmt) if d is not None}
+
+    def list_occurrences(
+        self,
+        recurrence_id: int,
+        *,
+        from_date: Optional[date] = None,
+        statuses: Optional[Sequence[str]] = None,
+    ) -> List[Event]:
+        """系列 occurrence 行（未软删）；from_date 为本地日历日闭区间下界。"""
+        where: List[Any] = [Event.recurrence_id == recurrence_id, Event.deleted_at.is_(None)]
+        if from_date is not None:
+            where.append(Event.occurrence_date >= from_date)
+        if statuses:
+            where.append(Event.status.in_(list(statuses)))
+        stmt = select(Event).where(*where).order_by(Event.occurrence_date.asc(), Event.id.asc())
+        return list(self._session.execute(stmt).scalars().all())
+
+    def soft_delete_occurrences(
+        self,
+        recurrence_id: int,
+        *,
+        from_date: Optional[date] = None,
+        statuses: Optional[Sequence[str]] = None,
+    ) -> List[Event]:
+        """批量软删（返回被删行；change_log 由服务层逐行记）。"""
+        rows = self.list_occurrences(recurrence_id, from_date=from_date, statuses=statuses)
+        for row in rows:
+            self.soft_delete(row)
+        return rows
+
+
+class RecurrenceRepository(InfoRepository):
+    model = Recurrence
+    # 不进 sync 协议（离线置灰，D-19 同口径）：无 client_uuid 列
+    creatable = {
+        "title",
+        "freq",
+        "interval",
+        "byweekday",
+        "month_day",
+        "start_at",
+        "end_at",
+        "all_day",
+        "location",
+        "note",
+        "task_id",
+        "until_date",
+    }
+    patchable = {
+        "title",
+        "freq",
+        "interval",
+        "byweekday",
+        "month_day",
+        "start_at",
+        "end_at",
+        "all_day",
+        "location",
+        "note",
+        "task_id",
+        "until_date",
+    }
+    searchable = ("title", "location", "note")
+
+    def list_active(self) -> List[Recurrence]:
+        """topup 作业口径：全部未软删规则（跨 owner，系统级维护）。"""
+        stmt = (
+            select(Recurrence).where(Recurrence.deleted_at.is_(None)).order_by(Recurrence.id.asc())
+        )
+        return list(self._session.execute(stmt).scalars().all())
