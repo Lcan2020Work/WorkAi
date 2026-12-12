@@ -8,6 +8,8 @@ D-14）——XSS 即使能调这里，也只能改一份不参与执行的副本
 events 沿用 `task:*` 同例，不发明新权限点）。
 
 - `POST /files/index`：索引提交是派生数据写入（D-20），不进 change_log / 同步协议；
+  `mode=full` 末页全量 diff（缺省，兼容旧客户端），`mode=incremental`（TD-33）只应用
+  桥的变更行 + 显式 `removed` 删除清单；
 - `POST /files/audit`：审计 best-effort、独立事务（`services/audit.py`），
   刻意不挂 UoW——与业务写事务隔离，避免 SQLite 双连接写锁等待。
 """

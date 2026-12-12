@@ -1,7 +1,7 @@
 # 本地工作区桥（Architecture · Local Bridge）
 
 > **对应需求 2（核心：工作计划 + 集中电脑操作，减少翻盘/开项目目录）与需求 14（安全红线）**｜M2 开工文档（排期见 [MILESTONES.md §四](../20-PLANNING/MILESTONES.md)）。
-> **状态（2026-12-07）：M2-C 已交付**——八通道 + PathGuard（`node:test` 6/6）+ `/files` 页 + 项目卡「打开目录」解禁 + 桌面全局快捷键 + `fs.open` 审计；验收口径见 §十。
+> **状态（2026-12-13）：M2-C 已交付 + TD-33 增量扫描销账**——九通道（TD-33 新增 `fs:scan-commit`）+ PathGuard（`node:test` 6/6）+ 扫描单测 6/6 + `/files` 页 + 项目卡「打开目录」解禁 + 桌面全局快捷键 + `fs.open` 审计；验收口径见 §十。
 > 上游：安全设计 [SECURITY.md §五](SECURITY.md)、表结构 [DOMAIN-MODEL.md](DOMAIN-MODEL.md)、产品范围 [FEATURE-MATRIX.md §三](../20-PLANNING/FEATURE-MATRIX.md)。
 > 本文回答一件事：**「打开项目目录」这个动作从按钮到操作系统究竟走了哪条链路、谁有权、越界时会发生什么**。
 > 口径与代码冲突时以代码为准，并当场修订本文（`docs/README.md §三` 的规则）。
@@ -82,7 +82,8 @@ class FileRoot(Base, Baseline):          # owner 拥有、可同步（将来）
 | `fs:list` | 列目录（懒加载） | `{path, limit?}` | `{entries:[{name,path,isDir,size,mtime}], truncated}` | PathGuard |
 | `fs:open-path` | 打开目录/文件 | `{path}` | `{ok:true}` \| `{ok:false, code}` | PathGuard |
 | `fs:show-item` | 在资源管理器中定位 | `{path}` | `{ok:true}` \| `{ok:false, code}` | PathGuard |
-| `fs:scan` | 分页扫描文件名索引 | `{rootId, cursor?, limit?}` | `{entries, nextCursor, total, truncated}` | 根存在性 + 深度/总量上限 |
+| `fs:scan` | 分页扫描文件名索引（全量/增量） | `{rootId, cursor?, limit?}` | `{mode, entries, removed, nextCursor, total, truncated}` | 根存在性 + 深度/总量上限 |
+| `fs:scan-commit` | 全部页提交成功后落盘增量缓存（TD-33） | `{rootId}` | `{ok:true}` \| `{ok:false, code}` | 根存在性 + 扫描会话存在性 |
 
 **sender 校验**：`event.senderFrame.url` 必须以 `http://localhost:5173`（dev）、`http://127.0.0.1:<自托管端口>`（生产）或 `file://` 开头——即只有我们自己的页面能调桥。`petBridge` 的现有通道不动。
 
@@ -114,6 +115,9 @@ class FileRoot(Base, Baseline):          # owner 拥有、可同步（将来）
 ### 7.2 索引（`fs:scan` → `POST /files/index`）
 
 - 扫描在主进程（有 FS 权限），分页返回；渲染进程循环拉取并批量提交后端，**进度可见、可取消**。
+- **增量（TD-33 已销 2026-12-13）**：首轮全量走查并收集缓存（目录 mtimeMs + 子目录名 + 文件条目，只存相对路径），落 `userData/scan-cache/<rootId>.json`（version + realpath 双层校验，不符/损坏自动回退全量）。此后每轮走**目录 mtime 游标**：仍下钻**所有**子目录（每目录 stat 一次比 mtime——根目录剪枝会漏后代变更，不可取），mtime 未变的目录直接复用缓存文件条目（不 readdir、不逐文件 stat）；mtime 变了才重扫该目录，与缓存对比产出 `entries`（新增/元数据变化）与 `removed`（消失的文件 + 整棵被删子树的目录行/文件行），二者同窗口分页（nextCursor 按 max 计）。>5 万条截断时 `truncated:true` → `removed` 清空且不推进缓存。
+- **防缓存前移**：缓存只在**全部页 POST 成功后**由前端调 `fs:scan-commit` 落盘——截断/取消/提交失败都不推进，最坏多扫一轮、不漏行；`roots:remove` 同步清缓存文件。
+- **已知取舍**：纯内容修改不 bump 所在目录 mtime → 该文件 `size/mtime` 列滞后到目录下次条目变化（两列当前无消费方：全局搜索只用 name，界面展示走 `fs:list` 实时读盘；未来「最近打开/占用统计」需配 watcher 或按需全量）。
 - 后端落 `file_nodes` 表（0007 迁移）：
 
 ```python
@@ -131,7 +135,7 @@ class FileNode(Base):                    # 非用户编辑实体，不走 Baseli
     # 唯一：(root_id, rel_path)；索引：(owner_id, name)
 ```
 
-- 扫描是**增量覆盖**：先 upsert 本次扫到的，再删除该根下本次未出现的（M2 简单全量 diff；增量 mtime 游标留 P1）。
+- 落库是**增量覆盖**：`FileIndexSubmit.mode` 缺省 `full`（M2 全量语义：final=True 时删除该根下本轮未出现的行）；`incremental` 的 final **跳过全量 diff**，只应用显式 `removed` 删除（先删后 upsert，仍 touch_scan + reindex）。
 - **只索引文件名与元数据，不读内容**（SECURITY §五；内容索引是显式开关，P2）。
 
 ## 八、审计（`fs.open` 全量留痕）
@@ -176,12 +180,12 @@ addRoot() / openPath(path) / showItem(path) / listDir(path) / scan(rootId) / aud
 
 - 内容级全文索引（PDF/DOCX 正文抽取属资料库 `materials`，P1；文件内容索引 P2 显式开关）。
 - `projects.open_command` 自定义命令执行（SECURITY §五：默认禁用，启用需固定参数白名单，留待有真实需求再开）。
-- 文件监视（chokidar/watch）自动增量索引——M2 用「手动扫描 + 全量 diff」，监视留 P1。
+- 文件监视（chokidar/watch）自动增量索引——TD-33 已把手动扫描降到增量（目录 mtime 游标，见 §七 7.2），watch 实时触发仍留 P1。
 - 多根同时扫描、跨盘挂载点特殊处理。
 
 ## 十三、技术债登记
 
 | # | 事项 | 处置 |
 | --- | --- | --- |
-| TD-33（新登） | 增量扫描用 mtime 游标替代全量 diff（大目录 10k+ 文件的重复扫描成本） | P1，扫描耗时实测超过 5s 即立项 |
+| TD-33（已销 2026-12-13） | 增量扫描用 mtime 游标替代全量 diff（大目录 10k+ 文件的重复扫描成本） | **已落地（P1）**：目录 mtime 游标剪枝 + `fs:scan-commit` 提交确认 + 后端 `mode/removed` 增量契约，详见 §七 7.2；实测 10k 文件/1040 目录热态 **556ms → 38ms（14.6x）**；监视（watch）仍留 P1 |
 | TD-34（新登） | 多设备 `file_roots` 冲突（两台机器同一路径含义不同） | 随 M4b 多用户/多设备同步设计裁决；M2 单机形态不阻塞 |

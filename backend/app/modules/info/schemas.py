@@ -255,12 +255,20 @@ class FileNodeEntry(BaseModel):
 
 
 class FileIndexSubmit(BaseModel):
-    """分页提交一批扫描结果；final=True 时执行本轮未出现行的 diff 删除。"""
+    """分页提交一批扫描结果。
+
+    - full（缺省，兼容旧客户端）：M2-C 全量语义，final=True 时删除本轮未出现的行（全量 diff）；
+    - incremental（TD-33）：桌面桥按目录 mtime 游标只回传变更行 + removed 删除清单，
+      final 不再做全量 diff——未提交的行**保持不动**（删除由游标保证不漏报）。
+    """
 
     root_id: int
     scan_started_at: Optional[datetime] = None
     final: bool = False
+    mode: Literal["full", "incremental"] = "full"
     entries: List[FileNodeEntry] = Field(default_factory=list)
+    # 单批删除清单上限与 entries 同量级（桥按页分片下发）
+    removed: List[str] = Field(default_factory=list, max_length=2000)
 
 
 class FileAuditReport(BaseModel):

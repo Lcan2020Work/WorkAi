@@ -25,8 +25,10 @@ import { fadeEnter, fadeLeave } from '@/utils/motion'
  *   可再次点移除收敛，不会阻塞本机操作。
  *
  * 扫描（§七）：主进程 `fs:scan` 分页（cursor=0 开新一轮）→ 每批 `POST /files/index` 提交；
- * 末页（nextCursor=null 且未截断）带 `final=true` 执行全量 diff 删除。取消 = 停止拉取，
- * 已提交批次无 final，不会误删任何行。
+ * 末页（nextCursor=null 且未截断）带 `final=true`。TD-33 起桥按目录 mtime 游标走
+ * **增量**（mode=incremental，只回传变更行 + removed 删除清单；首轮/回退为 full 全量 diff）；
+ * 全部页提交成功且未截断/取消后调 `fs:scan-commit` 才推进桥端缓存（失败不推进，下轮重扫）。
+ * 取消 = 停止拉取，已提交批次无 final，不会误删任何行。
  */
 const toast = useToastStore()
 const { bridge, available, audit } = useDesktopBridge()
@@ -350,6 +352,8 @@ async function scanRoot(root: RootView) {
   const scanStartedAt = new Date().toISOString()
   let ok = true
   let code: string | undefined
+  let completed = false
+  let removedTotal = 0
   try {
     let cursor = 0
     for (;;) {
@@ -361,18 +365,25 @@ async function scanRoot(root: RootView) {
         break
       }
       scan.total = page.total
-      // 截断（>5 万条）时不做全量 diff：本轮未扫到的行不能被当成「已删除」
+      // 截断（>5 万条）时不做删除：本轮未扫到的行不能被当成「已删除」
       const final = page.nextCursor === null && !page.truncated
       await submitFileIndex({
         root_id: serverId,
         scan_started_at: scanStartedAt,
         final,
+        mode: page.mode,
+        removed: page.removed,
         entries: page.entries,
       })
-      scan.done = cursor + page.entries.length
+      removedTotal += page.removed.length
+      scan.done = Math.min(cursor + page.entries.length, page.total)
       if (page.nextCursor === null) {
+        completed = !page.truncated
         if (page.truncated) {
           toast.push('目录超过 5 万条上限，已截断；本次不做全量 diff 删除', 'info')
+        } else if (page.mode === 'incremental') {
+          const cut = removedTotal ? `，删除 ${removedTotal} 条` : ''
+          toast.push(`扫描完成：变更 ${page.total} 条${cut}`, 'info')
         } else {
           toast.push(`扫描完成：共 ${page.total} 条`, 'info')
         }
@@ -383,6 +394,11 @@ async function scanRoot(root: RootView) {
         break
       }
       cursor = page.nextCursor
+    }
+    // 提交确认（TD-33）：全部页提交成功且未截断/取消，才推进桥端增量缓存
+    if (completed) {
+      const committed = await b.fs.scanCommit(bridgeId)
+      if (!committed.ok) console.warn('[files] 扫描缓存未推进：', committed.code)
     }
   } catch (err) {
     ok = false

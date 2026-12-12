@@ -176,7 +176,7 @@ app.whenReady().then(async () => {
     APP_BASE = `http://127.0.0.1:${port}`
     console.log(`[workai] 生产模式静态服务：${APP_BASE}（仅回环地址）`)
   }
-  // Local Bridge（M2-C，LOCAL-BRIDGE §五）：八通道 + 可信来源名单。
+  // Local Bridge（M2-C，LOCAL-BRIDGE §五）：九通道 + 可信来源名单。
   // sender 校验只认我们自己的页面：dev URL / 生产自托管 origin / file://（历史兼容）。
   registerBridge(ipcMain, { allowedOrigins: [DEV ? DEV_URL : APP_BASE, 'file://'] })
   // Electron 全局快捷键（信息管理 §七）：与页面内 QuickCapture 同键位——

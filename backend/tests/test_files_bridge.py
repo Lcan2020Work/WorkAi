@@ -67,6 +67,7 @@ def test_index_upsert_and_final_diff(client, tmp_path):
     )
     assert first.status_code == 200, first.text[:300]
     body = first.json()["data"]
+    assert body["mode"] == "full", "缺省 mode 必须是 full（旧客户端兼容）"
     assert (body["upserted"], body["deleted"], body["total"]) == (3, 0, 3)
 
     second = client.post(
@@ -129,6 +130,64 @@ def test_index_stale_root_rejected(client, tmp_path):
     )
     assert resp.status_code == 409, resp.text[:300]
     assert _err(resp) == "ROOT_STALE"
+
+
+def test_index_incremental_mode_skips_full_diff(client, tmp_path):
+    """TD-33：incremental 只应用变更行 + removed 清单；未提交的行保持不动（无全量 diff）。"""
+    rid = register_root(client, tmp_path)["id"]
+    seed = client.post(
+        f"{FILES}/index",
+        json={
+            "root_id": rid,
+            "scan_started_at": "2026-12-13T10:00:00",
+            "final": True,
+            "entries": _entries("a.txt", "b.txt", "src/c.txt"),
+        },
+    )
+    assert seed.json()["data"]["total"] == 3
+
+    resp = client.post(
+        f"{FILES}/index",
+        json={
+            "root_id": rid,
+            "mode": "incremental",
+            "final": True,
+            # b 是真实变更行（size 1→2），必须被 upsert
+            "entries": [{"rel_path": "b.txt", "name": "b.txt", "is_dir": False, "size": 2}],
+            "removed": ["a.txt"],
+        },
+    )
+    assert resp.status_code == 200, resp.text[:300]
+    body = resp.json()["data"]
+    assert body["mode"] == "incremental"
+    assert (body["upserted"], body["deleted"], body["total"]) == (1, 1, 2)
+
+    # src/c.txt 本轮未提交但**不能**被全量 diff 删掉——这就是与 full 的语义差别
+    with session_scope() as session:
+        rows = session.execute(select(FileNode).where(FileNode.root_id == rid)).scalars().all()
+    assert sorted(r.rel_path for r in rows) == ["b.txt", "src/c.txt"]
+
+    # final 仍要推进 last_scan_at（列表页展示口径）
+    listing = client.get(f"{FILES}/roots").json()["data"]
+    assert next(item for item in listing if item["id"] == rid)["last_scan_at"] is not None
+
+
+def test_index_incremental_removed_validation(client, tmp_path):
+    """removed 走与 entries 同一套 rel_path 纪律：父目录段 → 422 带码。"""
+    rid = register_root(client, tmp_path)["id"]
+    bad = client.post(
+        f"{FILES}/index",
+        json={"root_id": rid, "mode": "incremental", "final": True, "removed": ["../escape.txt"]},
+    )
+    assert bad.status_code == 422, bad.text[:300]
+    assert _err(bad) == "FILE_INDEX_ENTRY_INVALID"
+
+    blank = client.post(
+        f"{FILES}/index",
+        json={"root_id": rid, "mode": "incremental", "final": True, "removed": ["  "]},
+    )
+    assert blank.status_code == 422
+    assert _err(blank) == "FILE_INDEX_ENTRY_INVALID"
 
 
 def test_delete_root_cascades_index_and_detaches_materials(client, tmp_path):

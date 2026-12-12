@@ -5,8 +5,10 @@
   后端只同步存档（D-15）。执行层拦截在 PathGuard，本层只做数据一致性；
 - `stale` 判定**读时进行**（os.path.isdir），不改库——Web 形态据此提示「根已失效，
   请重新登记」；主进程副本才是执行真源；
-- 索引提交是**增量覆盖**：批内 upsert，`final` 批删除本轮未出现的行（全量 diff，
-  TD-33 的 mtime 游标留 P1）；`file_nodes` 不进 change_log / 同步协议（D-20）；
+- 索引提交是**增量覆盖**：批内 upsert；`mode=full`（缺省，兼容旧客户端）在 `final`
+  批删除本轮未出现的行（全量 diff）；`mode=incremental`（TD-33）只应用显式 `removed`
+  删除清单——未提交的行保持不动，删除不漏报由桌面桥的目录 mtime 游标保证；
+  `file_nodes` 不进 change_log / 同步协议（D-20）；
 - 删除根：索引物理清理（派生数据），资料不删行——清引用 + 归档（用户资产，§三.2），
   这是跨实体动作，级联发生在服务端单事务内，离线形态无此入口（D-19 同纪律）；
 - 打开审计 best-effort：独立事务写 `audit_logs(action=fs.open)`，detail 不含完整
@@ -137,11 +139,20 @@ def submit_index(uow: UnitOfWork, scope: Optional[Sequence[int]], body: Dict[str
         # 主进程 PathGuard 本应拦在前面；副本侧再拦一次，防止往失效根里堆派生数据
         raise ConflictError("根目录已失效，请重新登记后再扫描", code="ROOT_STALE")
 
+    mode = "incremental" if str(body.get("mode")) == "incremental" else "full"
     raw_entries = body.get("entries") or []
     if len(raw_entries) > _MAX_BATCH:
         raise ValidationError(f"单批索引条目不能超过 {_MAX_BATCH} 条", code="FILE_INDEX_BATCH_TOO_LARGE")
     scan_started_at = body.get("scan_started_at")
     scanned_at = _utc_naive(scan_started_at) if scan_started_at else now_utc()
+
+    # 增量删除清单（TD-33）：与 entries 同一套 rel_path 纪律（非空、无父目录段）
+    removed_paths: List[str] = []
+    for item in body.get("removed") or []:
+        rel_path = str(item or "").strip()
+        if not rel_path or ".." in rel_path.replace("\\", "/").split("/"):
+            raise ValidationError("removed 的 rel_path 非法", code="FILE_INDEX_ENTRY_INVALID")
+        removed_paths.append(rel_path)
 
     # 批内按 rel_path 去重（防御：同一批重复出现以最后一条为准）
     entries: Dict[str, dict] = {}
@@ -162,6 +173,8 @@ def submit_index(uow: UnitOfWork, scope: Optional[Sequence[int]], body: Dict[str
         }
 
     existing = uow.file_nodes.existing_map(root.id, entries.keys())
+    # 先删后 upsert：两清单正常互斥（桥保证），防御性顺序仍以「最终以本轮 entries 为准」
+    deleted = uow.file_nodes.delete_paths(root.id, removed_paths) if removed_paths else 0
     to_insert: List[dict] = []
     updated = 0
     for rel_path, entry in entries.items():
@@ -191,14 +204,16 @@ def submit_index(uow: UnitOfWork, scope: Optional[Sequence[int]], body: Dict[str
         node.indexed_at = scanned_at
     uow.file_nodes.insert_many(to_insert)
 
-    deleted = 0
     if body.get("final"):
-        deleted = uow.file_nodes.delete_before(root.id, scanned_at)
+        if mode == "full":
+            # 全量语义：删除本轮未出现的行（incremental 的删除由桥的 removed 清单承担）
+            deleted += uow.file_nodes.delete_before(root.id, scanned_at)
         uow.file_roots.touch_scan(root, scanned_at)
         # final 批后整根重建文件索引（5 万行上限，扫描完成时一次性成本可接受）
         search_service.reindex_files(uow)
     return {
         "root_id": root.id,
+        "mode": mode,
         "upserted": len(to_insert) + updated,
         "deleted": deleted,
         "total": uow.file_nodes.count(root.id),

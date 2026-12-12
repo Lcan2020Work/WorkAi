@@ -54,12 +54,18 @@ interface WorkaiBridge {
       limit?: number,
     ): Promise<
       BridgeResult<{
+        /** full=首轮/回退全量；incremental=目录 mtime 游标增量（TD-33） */
+        mode: 'full' | 'incremental'
         entries: BridgeScanEntry[]
+        /** 删除清单（rel_path，与 entries 同窗口分页）；仅 incremental 且未截断时非空 */
+        removed: string[]
         nextCursor: number | null
         total: number
         truncated: boolean
       }>
     >
+    /** 全部页提交成功后调用：把本轮扫描缓存落盘（TD-33；失败/取消不调） */
+    scanCommit(rootId: string): Promise<BridgeResult<Record<string, never>>>
   }
   /** Electron 全局快捷键（Ctrl+Shift+Space）唤起；返回取消订阅函数。 */
   onCaptureHotkey(callback: () => void): () => void

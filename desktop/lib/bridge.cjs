@@ -1,5 +1,5 @@
 /**
- * Local Bridge（M2-C，LOCAL-BRIDGE §三/§五）：八通道 IPC 注册。
+ * Local Bridge（M2-C，LOCAL-BRIDGE §三/§五）：九通道 IPC 注册。
  *
  * 三条纪律：
  * 1. **通道名单固定**：逐条 `ipcMain.handle` 声明，不接受「通道名 + 参数」的泛化转发
@@ -11,16 +11,21 @@
  *    roots:add / roots:remove 成功后两段写同步（失败回滚本副本）。
  *
  * 文件扫描（fs:scan）逐目录让出事件循环，避免长扫描把主进程拖到无响应；
- * 结果缓存在内存，渲染进程分页拉取 → 批量提交 `POST /files/index`。
+ * TD-33 起为**目录 mtime 游标增量**（算法在 lib/scan.cjs 纯模块）：有缓存且未截断时
+ * 只回传变更行（mode=incremental）与删除清单（removed）；渲染进程分页拉取 →
+ * 每页提交 `POST /files/index` → 全部成功后才调 fs:scan-commit 把本轮缓存落盘。
+ * **未提交不入缓存**：中途失败/取消时旧缓存保持不动，下一轮重算增量，最坏多扫一轮。
  */
 
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
 const { app, dialog, shell, BrowserWindow } = require('electron')
-const { guardPath, EXCLUDE_DIRS, MAX_DEPTH, MAX_ENTRIES } = require('./pathguard.cjs')
+const { guardPath } = require('./pathguard.cjs')
+const { walkFull, walkIncremental, encodeCache, decodeCache } = require('./scan.cjs')
 
 const ROOTS_FILENAME = 'file-roots.json'
+const SCAN_CACHE_DIRNAME = 'scan-cache'
 const DEFAULT_PAGE = 500
 
 function rootsFile() {
@@ -46,49 +51,31 @@ const denied = () => ({
   message: '调用来源不受信任（仅限本应用页面）',
 })
 
-/** 扫描状态：rootId → { entries, truncated }（内存缓存，roots:remove 时清理） */
+/** 扫描状态：rootId → { entries, removed, truncated, mode, cache }（内存缓存，commit/remove 时清理） */
 let scans = new Map()
 
-/** 逐目录让出事件循环的广度扫描；排除名单 / 深度 8 / 上限 5 万条（§六 规则 8）。 */
-async function scanRoot(root) {
-  const entries = []
-  let truncated = false
-  const queue = [{ dir: root.realpath, depth: 0 }]
-  while (queue.length && !truncated) {
-    const { dir, depth } = queue.shift()
-    let dirents
-    try {
-      dirents = fs.readdirSync(dir, { withFileTypes: true })
-    } catch {
-      continue // 权限不足等：跳过该目录，不中断整次扫描
-    }
-    for (const dirent of dirents) {
-      if (entries.length >= MAX_ENTRIES) {
-        truncated = true
-        break
-      }
-      if (dirent.isDirectory() && EXCLUDE_DIRS.has(dirent.name)) continue
-      const full = path.join(dir, dirent.name)
-      let stat = null
-      try {
-        stat = fs.statSync(full)
-      } catch {
-        /* 悬挂链接等：只登记条目，元数据置空 */
-      }
-      entries.push({
-        rel_path: path.relative(root.realpath, full).split(path.sep).join('/'),
-        name: dirent.name,
-        is_dir: stat ? stat.isDirectory() : dirent.isDirectory(),
-        size: stat && !stat.isDirectory() ? stat.size : null,
-        mtime: stat ? stat.mtime.toISOString() : null,
-      })
-      if (dirent.isDirectory() && depth + 1 <= MAX_DEPTH) {
-        queue.push({ dir: full, depth: depth + 1 })
-      }
-    }
-    await new Promise((resolve) => setImmediate(resolve))
+const scanCacheDir = () => path.join(app.getPath('userData'), SCAN_CACHE_DIRNAME)
+const scanCacheFile = (rootId) => path.join(scanCacheDir(), `${rootId}.json`)
+
+/**
+ * 读根的上轮扫描缓存；首次运行 / 文件损坏 / 版本不符 / realpath 不符（根改名或
+ * 换目录重登记）→ null，调用方回退全量。缓存只含相对路径，绝对路径在外层校验。
+ */
+function loadScanCache(root) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(scanCacheFile(root.id), 'utf8'))
+    if (!raw || raw.realpath !== root.realpath) return null
+    return decodeCache(raw)
+  } catch {
+    return null
   }
-  return { entries, truncated }
+}
+
+/** 把本轮缓存写盘（fs:scan-commit 调用；提交成功前不落盘）。 */
+function saveScanCache(root, cacheMap) {
+  fs.mkdirSync(scanCacheDir(), { recursive: true })
+  const payload = { ...encodeCache(cacheMap), realpath: root.realpath, saved_at: new Date().toISOString() }
+  fs.writeFileSync(scanCacheFile(root.id), JSON.stringify(payload), 'utf8')
 }
 
 /**
@@ -166,6 +153,11 @@ function registerBridge(ipcMain, options) {
     }
     saveRoots(next)
     scans.delete(id)
+    try {
+      fs.rmSync(scanCacheFile(id), { force: true }) // 派生缓存随根移除，清理失败不阻塞
+    } catch {
+      /* best-effort */
+    }
     return { ok: true }
   })
 
@@ -231,18 +223,63 @@ function registerBridge(ipcMain, options) {
     }
     let state = scans.get(rootId)
     if (!state || cursor === 0) {
-      state = await scanRoot(root) // cursor=0 开新一轮（上一次的缓存直接覆盖）
+      // cursor=0 开新一轮：有缓存走增量（只回传变更 + 删除清单），否则全量
+      const cache = loadScanCache(root)
+      if (cache) {
+        const inc = await walkIncremental(root, cache)
+        state = {
+          entries: inc.entries,
+          // 截断时不做删除（与既有语义一致：未扫到的行不能被当成已删除）
+          removed: inc.truncated ? [] : inc.removed,
+          truncated: inc.truncated,
+          mode: 'incremental',
+          cache: inc.cache,
+        }
+      } else {
+        const full = await walkFull(root)
+        state = { entries: full.entries, removed: [], truncated: full.truncated, mode: 'full', cache: full.cache }
+      }
       scans.set(rootId, state)
     }
     const slice = state.entries.slice(cursor, cursor + limit)
-    const nextCursor = cursor + slice.length < state.entries.length ? cursor + slice.length : null
+    // removed 与 entries 同窗口分页（同游标共进，前端每页原样转发）
+    const removedSlice = state.removed.slice(cursor, cursor + limit)
+    const totalItems = Math.max(state.entries.length, state.removed.length)
+    const nextCursor = cursor + limit < totalItems ? cursor + limit : null
     return {
       ok: true,
+      mode: state.mode,
       entries: slice,
+      removed: removedSlice,
       nextCursor,
       total: state.entries.length,
       truncated: state.truncated,
     }
+  })
+
+  // 提交确认（TD-33）：渲染进程把所有页提交成功后调用，才把本轮缓存落盘。
+  // 中途失败/取消不调 → 旧缓存保持不动，下轮重算增量（最坏多扫一轮，不会漏行）。
+  ipcMain.handle('fs:scan-commit', (event, payload) => {
+    if (!trusted(event)) return denied()
+    const rootId = payload && payload.rootId
+    const state = scans.get(rootId)
+    if (!state) return { ok: true } // 幂等：无进行中扫描
+    if (state.truncated) {
+      scans.delete(rootId)
+      return { ok: false, code: 'SCAN_TRUNCATED', message: '扫描被截断，缓存不推进' }
+    }
+    const root = loadRoots().find((item) => item.id === rootId)
+    if (!root) {
+      scans.delete(rootId)
+      return { ok: false, code: 'ROOT_NOT_FOUND', message: '根不存在' }
+    }
+    try {
+      saveScanCache(root, state.cache)
+    } catch (err) {
+      return { ok: false, code: 'CACHE_WRITE_FAILED', message: String((err && err.message) || err) }
+    }
+    scans.delete(rootId) // 页已取完，释放本轮内存
+    return { ok: true }
   })
 }
 

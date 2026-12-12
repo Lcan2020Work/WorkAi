@@ -90,6 +90,8 @@ export const API_PATHS = {
   '/api/v1/pub/{token}/download': ['get'],
   '/api/v1/ranking': ['get'],
   '/api/v1/ranking/recompute': ['post'],
+  '/api/v1/recurrences': ['get', 'post'],
+  '/api/v1/recurrences/{recurrence_id}': ['delete', 'get', 'patch'],
   '/api/v1/reports/generate': ['post'],
   '/api/v1/reviews': ['get', 'post'],
   '/api/v1/reviews/{review_id}': ['delete', 'get', 'patch'],
@@ -335,6 +337,13 @@ export interface SchemaApiResponseListProjectOut {
   meta?: SchemaPageMeta | null
 }
 
+export interface SchemaApiResponseListRecurrenceOut {
+  data?: SchemaRecurrenceOut[] | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
 export interface SchemaApiResponseListReviewCommentOut {
   data?: SchemaReviewCommentOut[] | null
   detail?: string | null
@@ -435,6 +444,13 @@ export interface SchemaApiResponseRankingOut {
 
 export interface SchemaApiResponseRankingSettingsOut {
   data?: SchemaRankingSettingsOut | null
+  detail?: string | null
+  error?: SchemaErrorBody | null
+  meta?: SchemaPageMeta | null
+}
+
+export interface SchemaApiResponseRecurrenceOut {
+  data?: SchemaRecurrenceOut | null
   detail?: string | null
   error?: SchemaErrorBody | null
   meta?: SchemaPageMeta | null
@@ -839,7 +855,9 @@ export interface SchemaEventOut {
   id: number
   location?: string | null
   note?: string | null
+  occurrence_date?: string | null
   owner_id?: number | null
+  recurrence_id?: number | null
   start_at: string
   status: string
   task_id?: number | null
@@ -904,10 +922,12 @@ export interface SchemaFileAuditReport {
   root_label?: string | null
 }
 
-/** 分页提交一批扫描结果；final=True 时执行本轮未出现行的 diff 删除。 */
+/** 分页提交一批扫描结果。 */
 export interface SchemaFileIndexSubmit {
   entries?: SchemaFileNodeEntry[]
   final?: boolean
+  mode?: 'full' | 'incremental'
+  removed?: string[]
   root_id: number
   scan_started_at?: string | null
 }
@@ -1340,6 +1360,57 @@ export interface SchemaRankingSettingsOut {
 export interface SchemaRankingSettingsPatch {
   enabled?: boolean | null
   weights?: Record<string, number> | null
+}
+
+export interface SchemaRecurrenceCreate {
+  all_day?: boolean
+  byweekday?: string | null
+  end_at?: string | null
+  freq?: string | null
+  interval?: number | null
+  location?: string | null
+  month_day?: number | null
+  note?: string | null
+  start_at?: string | null
+  task_id?: number | null
+  title?: string
+  until_date?: string | null
+}
+
+export interface SchemaRecurrenceOut {
+  all_day?: boolean
+  byweekday?: string | null
+  created_at?: string | null
+  end_at?: string | null
+  freq: string
+  id: number
+  interval?: number
+  location?: string | null
+  month_day?: number | null
+  note?: string | null
+  owner_id?: number | null
+  start_at: string
+  task_id?: number | null
+  title: string
+  until_date?: string | null
+  updated_at?: string | null
+  version?: number
+}
+
+export interface SchemaRecurrencePatch {
+  all_day?: boolean | null
+  base_version?: number | null
+  byweekday?: string | null
+  end_at?: string | null
+  freq?: string | null
+  interval?: number | null
+  location?: string | null
+  month_day?: number | null
+  note?: string | null
+  start_at?: string | null
+  task_id?: number | null
+  title?: string | null
+  until_date?: string | null
 }
 
 export interface SchemaRefreshRequest {

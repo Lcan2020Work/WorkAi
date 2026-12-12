@@ -36,14 +36,19 @@ export interface FileIndexEntry {
 
 export interface FileIndexPayload {
   root_id: number
-  /** 本轮扫描开始时刻（UTC ISO）：final 批以此时间下界删除本轮未出现的行 */
+  /** 本轮扫描开始时刻（UTC ISO）：full 模式 final 批以此时间下界删除本轮未出现的行 */
   scan_started_at?: string | null
   final: boolean
+  /** full（缺省）= 末页全量 diff；incremental（TD-33）= 只提交变更 + removed 清单 */
+  mode: 'full' | 'incremental'
   entries: FileIndexEntry[]
+  /** 删除清单（rel_path；增量模式专用，与 entries 同窗口分页） */
+  removed?: string[]
 }
 
 export interface FileIndexResult {
   root_id: number
+  mode: 'full' | 'incremental'
   upserted: number
   deleted: number
   total: number

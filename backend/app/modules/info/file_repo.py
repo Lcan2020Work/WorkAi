@@ -105,6 +105,19 @@ class FileNodeRepository:
         self._session.flush()
         return int(result.rowcount or 0)
 
+    def delete_paths(self, root_id: int, rel_paths: Sequence[str]) -> int:
+        """增量删除（TD-33）：只删显式清单内的行（去重后分段 IN，避 SQLite 变量上限）。"""
+        paths = list(dict.fromkeys(rel_paths))
+        deleted = 0
+        for start in range(0, len(paths), _IN_CHUNK):
+            chunk = paths[start : start + _IN_CHUNK]
+            result = self._session.execute(
+                delete(FileNode).where(FileNode.root_id == root_id, FileNode.rel_path.in_(chunk))
+            )
+            deleted += int(result.rowcount or 0)
+        self._session.flush()
+        return deleted
+
     def purge_by_root(self, root_id: int) -> int:
         """删除根时物理清理派生索引（CASCADE 语义，D-20）。"""
         result = self._session.execute(delete(FileNode).where(FileNode.root_id == root_id))
