@@ -172,3 +172,33 @@ class ConversationRepository:
         if row is not None:
             row.tool_result = tool_result
             row.updated_at = now_utc()
+
+    # ── 频控窗口计数（TD-43：账本就是消息表，不另建限流表）─────────────
+    def count_tool_proposals(
+        self, conversation_id: int, owner_id: Optional[int], since: datetime
+    ) -> int:
+        """窗口内本会话的工具提议数（`tool_call_id` 非空 = 提议行）。"""
+        return (
+            self.session.execute(
+                select(func.count(AssistantMessage.id)).where(
+                    AssistantMessage.conversation_id == conversation_id,
+                    AssistantMessage.owner_id == owner_id,
+                    AssistantMessage.tool_call_id.is_not(None),
+                    AssistantMessage.created_at >= since,
+                )
+            ).scalar()
+            or 0
+        )
+
+    def count_tool_executions(self, owner_id: Optional[int], since: datetime) -> int:
+        """窗口内本人实际执行数（CAS 落 executed 时刷新 `updated_at`，即执行时刻）。"""
+        return (
+            self.session.execute(
+                select(func.count(AssistantMessage.id)).where(
+                    AssistantMessage.owner_id == owner_id,
+                    AssistantMessage.tool_status == "executed",
+                    AssistantMessage.updated_at >= since,
+                )
+            ).scalar()
+            or 0
+        )

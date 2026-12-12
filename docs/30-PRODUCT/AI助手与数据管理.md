@@ -149,6 +149,7 @@ LLM 提议 → 入库 proposed ──前端确认卡（args 回显）──┬�
 - **安全边界**：一期工具只操作**本人**数据（AI 不做组长批量指派）；执行前服务层二次校验 schema + 权限 + 业务规则，失败落 `tool_result={denied_reason}` 且 `audit(result='denied')`。
 - **审计**：propose / confirm / reject / execute 每次一行 `audit_logs(action='ai.tool.<name>')`，`target_type='tool_call'`、`target_id=tool_call_id`，detail 记阶段与参数摘要（脱敏，不含消息正文）。「AI 写操作 100% 留痕」的验收断言即查这组 action。
 - **幂等**：confirm 的 CAS 只允许 `proposed → executed` 一次；网络重试拿到既有 `tool_result` 原样返回。
+- **频控（TD-43 已销，2026-12-13）**：滚动窗口，账本 = `assistant_messages`（不新建限流表）——propose 每**会话**上限（默认 20 次/60min，超额降级普通对话并在正文提示，审计 `ai.tool.rate_limited` denied，target=conversation）；confirm 每**用户**执行上限（默认 10 次/60min，超额 429 `TOOL_RATE_LIMITED`，工具保持 proposed 可稍后重试，审计 `ai.tool.<name>` denied）。幂等重放 / expired / rejected 不占执行额度；三键配置 `AI_TOOL_PROPOSE_LIMIT` / `AI_TOOL_EXECUTE_LIMIT` / `AI_TOOL_RATE_WINDOW_MIN`（limit≤0 或窗口≤0 关闭对应频控）；并发口径：计数与 CAS 同事务、SQLite 写串行，极端并发最多多执行 1 次。
 
 ### 4.4 RAG（D-31，一期只用 FTS5）
 
@@ -257,7 +258,7 @@ draft → final → submit(submitted) → 首条批注自动 reviewed
 
 | 端点组 | 权限点 | 审计 action（成功 / 拒绝） |
 | --- | --- | --- |
-| `/assistant/*`、`/ai/*` | `ai:use`；工具执行叠加业务点（§4.3 表） | `ai.tool.<name>`（ok/denied，含阶段） |
+| `/assistant/*`、`/ai/*` | `ai:use`；工具执行叠加业务点（§4.3 表） | `ai.tool.<name>`（ok/denied，含阶段）、`ai.tool.rate_limited`（denied，TD-43 频控） |
 | `/insights/members/today` | `insight:view(group)` 或 `insight:view(all)` | 拒绝走 `deny()` → denied |
 | `/reviews/{id}/submit|comments|status` | `report:submit` / `report:review(group)` / `report:read(all)` | `report.submit`、`report.comment`、`report.review` |
 | `/admin/backup*`、`/admin/export|import|storage` | `backup:*` | `backup.create`、`backup.prune`、`backup.restore`、`backup.restore.applied`、`data.import` |
@@ -305,7 +306,7 @@ vue-tsc --noEmit / eslint / vite build           ✅ 全绿
 ## 十二、本轮明确不做（防范围膨胀）
 
 - 向量 RAG / embedding / 外网检索；多模型切换与用量计费。
-- 对话保留策略与自动清理（仅手动删会话）；工具调用限流（登记，见 §十三）。
+- 对话保留策略与自动清理（仅手动删会话）；工具调用限流已于 TD-43（2026-12-13）落地。
 - 楼中楼批注、@提醒、批注消息推送。
 - 看板贡献榜（M6）、负载不均衡提示（P1 视余量）、团队月报合并（P2）。
 - SSE 服务端事件重放；恢复的在线热切换；CSV 导入。
@@ -327,7 +328,7 @@ vue-tsc --noEmit / eslint / vite build           ✅ 全绿
 
 1. 对话消息无保留策略（一期仅手动删会话，膨胀靠分页兜底）。
 2. SSE 反代缓冲：M5 nginx 必须 `proxy_buffering off`（否则流式退化为整段）。
-3. 工具调用无频控（防刷/防误触发；P1 加限流）。
+3. 工具调用无频控（防刷/防误触发；P1 加限流）——**TD-43 已销（2026-12-13）**：每会话 propose / 每用户 confirm 滚动窗口，见 §4.3 频控条。
 4. `secret:rotate` 的 override 存 `app_settings`，随库备份即含密钥（内网可接受；M5 密文存储评估）。
 5. `db:reset` 不清桌面桥 `file-roots.json` 副本（重启后根显示 stale）。
 
@@ -341,3 +342,4 @@ vue-tsc --noEmit / eslint / vite build           ✅ 全绿
 | 2026-12-09 | §5.1/§5.3 口径与代码对齐：逾期按 `work_date < 今日`（`open_until` 欠账口径）、专注按 `spent_min`（`focus_on`）、任务完成按 `COALESCE(completed_at, updated_at)`（`done_between`）——不另立聚合 SQL | M4.md「复用 /overview 同谓词」红线 |
 | 2026-12-09 | **M4b-D 交付**：§六 全部落地（Backup API + sha256 清单 / pending 两段式恢复 + 启动钩子 / 八表导出导入 / storage / 危险区三路由 / 组管理 / 审计查看）+ `/system/data` 翻真（nav `ready:true` + `roles:['admin','super_admin']`，管理写动作前端 `__noQueue`）；实现细化：备份文件名 `workai-<ts>[-seq].db`（同秒追号）、恢复版本校验「前导数字不高于代码 head、缺 alembic_version 放行」、导入白名单八表且 owner 缺失归导入者、`db:reset` 逆拓扑序删表 + 清 search_index；M-10/M-11 由 skip 转真（全量356 passed / 3 skipped） | MILESTONES §六、§六 契约 |
 | 2026-12-09 | **M4b-E 交付**：§七 全部落地——0010 `users.ext`（JSON，幂等迁移）+ `/me/profile`（白名单 extra=forbid，审计 `profile.update`）/`/me/preferences`（三键 users.ext，登录令牌带 preferences 直达默认首屏，白名单不含 /insights）/`/me/usage`（8 表本人行数切片）+ `/settings/ai`（`settings:read`，掩码只露尾 4 位）+ `/settings/notify`（GET `settings:read` / PUT `settings:*`，审计 `settings.notify`）；`jobs.run_due` 改读 `app_settings['notify.schedule']`（notify_schedule 单一真源，删 JOB_SCHEDULE 常量副本）；前端 MeView 三卡 + SettingsView 两卡 + `/me` 翻真 + `/logout` 翻真（action 派发 + LOGOUT_HINT 确认明示）；实现细化：`user_prefs.normalize` 收敛三键、偏好 PUT 合并保留 ext 其他键、`notify_schedule.normalize` 非法回落默认、`/settings/notify` 非法时刻 422（clock.HHMM_PATTERN 共用）；闸门 362 passed / 3 skipped + ruff + vue-tsc + eslint + build 全绿 | MILESTONES §六、§七 契约、§18～§20 |
+| 2026-12-13 | TD-43 落地回写：§4.3 增频控口径（每会话 propose / 每用户 confirm 滚动窗口、429 `TOOL_RATE_LIMITED`、`ai.tool.rate_limited` 审计、三键配置≤0 可关）；§八 审计映射补 rate_limited；§十二/§十三 登记项销账 | `backend/app/modules/assistant/service.py`、`backend/app/core/config.py`、`backend/tests/test_assistant_rate_limit.py` |

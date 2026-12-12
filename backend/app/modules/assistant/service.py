@@ -4,7 +4,8 @@
 1. 会话 / 消息 CRUD（owner 校验：越权直访 403 + denied，复用 `policies.deny`）；
 2. SSE 流式对话（§4.2）：producer 线程 + queue + 15s 心跳；断流保留已产出文本；
 3. 工具两段式（§4.3）：confirm CAS 幂等 / reject / 24h 惰性过期，audit 一律在
-   业务事务**之外**调用（SQLite 双连接写锁纪律，见 services/audit.py）。
+   业务事务**之外**调用（SQLite 双连接写锁纪律，见 services/audit.py）；TD-43 频控
+   （每会话窗口提议上限 + 每用户窗口执行上限）挂在同一处，超限不产生副作用。
 
 事件序列：meta → delta* / tool_call → done；流内错误走 error 帧。
 """
@@ -21,7 +22,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
 from app.core import clock
 from app.core.config import get_settings
-from app.core.errors import AppError, ConflictError, ErrorCode, NotFoundError
+from app.core.errors import AppError, ConflictError, ErrorCode, NotFoundError, RateLimitError
 from app.core.policies import deny
 from app.db.models import TOOL_CALL_TTL_HOURS, User
 from app.db.models.base import now_utc
@@ -40,6 +41,8 @@ DELTA_CHUNK_CHARS = 24
 DELTA_DELAY_SEC = 0.03
 HEARTBEAT_SEC = 15
 HISTORY_LIMIT = 12
+# TD-43 频控：propose 超额时追加的正文提示（避免「突然不提议」的困惑）
+RATE_LIMITED_NOTICE = "（提示：本会话工具提议已触发频率上限，本轮按普通对话处理，稍后再试。）"
 
 
 # ── 序列化 ──────────────────────────────────────────────────────────────
@@ -96,6 +99,37 @@ def decode_conversation_cursor(raw: Optional[str]) -> Optional[Tuple[datetime, i
 def _auto_title(query: str) -> str:
     first = (query or "").strip().splitlines()[0] if query.strip() else ""
     return first[:AUTO_TITLE_CHARS] or "新对话"
+
+
+# ── 工具调用频控（TD-43：滚动窗口，账本=assistant_messages）──────────
+def _rate_window_start() -> Optional[datetime]:
+    """滚动窗口起点；窗口分钟数 <=0 返回 None（关闭频控）。"""
+    minutes = int(get_settings().ai_tool_rate_window_min or 0)
+    if minutes <= 0:
+        return None
+    return now_utc() - timedelta(minutes=minutes)
+
+
+def _propose_quota_exceeded(uow: UnitOfWork, conversation_id: int, owner_id: int) -> bool:
+    """每会话窗口内的提议额度判断（TD-43；limit <=0 不限制）。"""
+    limit = int(get_settings().ai_tool_propose_limit or 0)
+    since = _rate_window_start()
+    if limit <= 0 or since is None:
+        return False
+    return uow.conversations.count_tool_proposals(conversation_id, owner_id, since) >= limit
+
+
+def _execute_quota_exceeded(uow: UnitOfWork, owner_id: Optional[int]) -> bool:
+    """每用户窗口内的执行额度判断（TD-43；limit <=0 不限制）。
+
+    并发口径：计数与 CAS 同事务、SQLite 写串行，极端并发最多多执行 1 次
+    （不引跨进程锁）；幂等重放 / expired / rejected 不占额度。
+    """
+    limit = int(get_settings().ai_tool_execute_limit or 0)
+    since = _rate_window_start()
+    if limit <= 0 or since is None:
+        return False
+    return uow.conversations.count_tool_executions(owner_id, since) >= limit
 
 
 def _load_owned_conversation(
@@ -243,7 +277,7 @@ def _chat_turn(
     payload: ChatStreamRequest,
     q: "queue.Queue[Tuple[str, Optional[Dict[str, Any]]]]",
     stop: threading.Event,
-    audits: List[Tuple[str, str, str, str]],
+    audits: List[Tuple[str, str, str, Any, str]],
 ) -> None:
     """一轮对话（producer 线程内、独立事务）：落消息 → meta → 生成 → done。"""
     owner_id = int(user.id)
@@ -266,6 +300,21 @@ def _chat_turn(
         rag_text, refs = rag.retrieve(uow, user, payload.query)
 
     proposal = tools.suggest_tool(payload.query)
+    suppressed = False
+    if proposal is not None and _propose_quota_exceeded(uow, int(conv.id), owner_id):
+        # TD-43：窗口内提议超额 → 降级普通对话；审计在事务外统一补记（_producer）
+        proposal = None
+        suppressed = True
+        audits.append(
+            (
+                "ai.tool.rate_limited",
+                "denied",
+                "conversation",
+                conv.id,
+                f"propose limit {get_settings().ai_tool_propose_limit}"
+                f"/{get_settings().ai_tool_rate_window_min}min",
+            )
+        )
     source = "model" if get_settings().openai_api_key else "mock"
 
     tool_payload = None
@@ -289,7 +338,7 @@ def _chat_turn(
             refs=refs or None,
             tool=tool_payload,
         )
-        audits.append((f"ai.tool.{name}", "ok", tool_call_id, "proposed"))
+        audits.append((f"ai.tool.{name}", "ok", "tool_call", tool_call_id, "proposed"))
     else:
         message = uow.conversations.add_message(
             conv.id, owner_id, role="assistant", content="", source=source, refs=refs or None
@@ -330,6 +379,8 @@ def _chat_turn(
         extra_context=rag_text,
         history=history,
     )
+    if suppressed:
+        reply = f"{reply}\n\n{RATE_LIMITED_NOTICE}"
     message.source = actual_source
     sent = _emit_deltas(q, stop, reply)
     # 断流也落已产出部分（§4.2「服务端停止生成并把已产出的部分文本落库」）
@@ -353,7 +404,7 @@ def _producer(
     q: "queue.Queue[Tuple[str, Optional[Dict[str, Any]]]]",
     stop: threading.Event,
 ) -> None:
-    audits: List[Tuple[str, str, str, str]] = []
+    audits: List[Tuple[str, str, str, Any, str]] = []
     try:
         with UnitOfWork() as uow:
             _chat_turn(uow, user, payload, q, stop, audits)
@@ -374,14 +425,14 @@ def _producer(
         logger.exception("AI 流式生成失败")
         q.put(("error", {"code": ErrorCode.INTERNAL_ERROR, "message": "生成失败，请稍后重试"}))
     finally:
-        for action, result, tool_call_id, detail in audits:
+        for action, result, target_type, target_id, detail in audits:
             audit.record(
                 action,
                 result=result,
                 actor_id=user.id,
                 actor_name=user.username,
-                target_type="tool_call",
-                target_id=tool_call_id,
+                target_type=target_type,
+                target_id=target_id,
                 detail=detail,
             )
         q.put(("__end__", None))
@@ -463,6 +514,7 @@ def confirm_tool(user: User, tool_call_id: str) -> Dict[str, Any]:
     outcome: Dict[str, Any] = {}
     denied_exc: Optional[tools.ToolDenied] = None
     error_info: Optional[Dict[str, Any]] = None
+    rate_limit_info: Optional[Dict[str, Any]] = None
 
     with UnitOfWork() as uow:
         msg = _load_owned_tool(uow, user, tool_call_id)
@@ -486,6 +538,13 @@ def confirm_tool(user: User, tool_call_id: str) -> Dict[str, Any]:
                     code="TOOL_CALL_NOT_PENDING",
                     details={"tool_status": msg.tool_status},
                 )
+        elif _execute_quota_exceeded(uow, msg.owner_id):
+            # TD-43：窗口额度耗尽 → 不执行、状态保持 proposed（稍后可重试）；
+            # 审计与 429 统一放到事务外（写锁纪律）
+            rate_limit_info = {
+                "limit": int(get_settings().ai_tool_execute_limit or 0),
+                "window_min": int(get_settings().ai_tool_rate_window_min or 0),
+            }
         else:
             args = tools.validate_args(name, msg.tool_args or {})
             rowcount = uow.conversations.cas_tool_status(
@@ -521,6 +580,19 @@ def confirm_tool(user: User, tool_call_id: str) -> Dict[str, Any]:
                     _set_tool_state(uow, tool_call_id, "executed", result)
                     outcome = {"tool_status": "executed", "result": result}
 
+    if rate_limit_info is not None:
+        _audit_tool(
+            user,
+            tool_call_id,
+            name,
+            result="denied",
+            detail=f"rate_limited: {rate_limit_info['limit']}/{rate_limit_info['window_min']}min",
+        )
+        raise RateLimitError(
+            f"工具执行过于频繁（每 {rate_limit_info['window_min']} 分钟最多 "
+            f"{rate_limit_info['limit']} 次），请稍后再试",
+            details=rate_limit_info,
+        )
     if denied_exc is not None:
         _audit_tool(
             user, tool_call_id, name, result="denied", detail=f"denied: {denied_exc.permission}"

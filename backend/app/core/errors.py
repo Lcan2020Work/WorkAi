@@ -39,6 +39,8 @@ class ErrorCode:
     # 权限点 / 数据范围拒绝（M4a 第 3 步，权限矩阵 §2.2）：403 但与登录态无关，
     # 前端不得据此引导重新登录（与 AUTH_* 的 401 语义严格区分）。
     ACL_DENIED = "ACL_DENIED"
+    # 频控拒绝（TD-43）：429，窗口额度耗尽，稍后可重试；与权限拒绝语义严格区分。
+    TOOL_RATE_LIMITED = "TOOL_RATE_LIMITED"
     # 首位超管引导（§2.4）：仅在库中无非虚拟用户时开放一次，重复调用 409。
     SETUP_ALREADY_DONE = "SETUP_ALREADY_DONE"
 
@@ -82,6 +84,13 @@ class ConflictError(AppError):
 class ForbiddenError(AppError):
     code = ErrorCode.FORBIDDEN
     http_status = status.HTTP_403_FORBIDDEN
+
+
+class RateLimitError(AppError):
+    """429 频控拒绝（TD-43）：滚动窗口额度耗尽，稍后可重试，不改变业务状态。"""
+
+    code = ErrorCode.TOOL_RATE_LIMITED
+    http_status = status.HTTP_429_TOO_MANY_REQUESTS
 
 
 class UnauthorizedError(AppError):

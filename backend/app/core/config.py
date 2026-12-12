@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-3.5-turbo"
     ai_timeout_sec: float = 20.0
     ai_max_retries: int = 2
+    # AI 工具调用频控（TD-43）：滚动窗口内每会话提议上限 / 每用户执行上限；
+    # 窗口长度（分钟）。任一 limit <= 0 或窗口 <= 0 关闭对应频控。
+    # 计数账本 = assistant_messages 本身（tool_call_id 非空=提议；executed 按 updated_at）。
+    ai_tool_propose_limit: int = 20
+    ai_tool_execute_limit: int = 10
+    ai_tool_rate_window_min: int = 60
 
     # ---------- 本地工作区桥（M2 启用）----------
     workspace_scan_allowed: bool = True

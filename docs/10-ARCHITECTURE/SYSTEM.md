@@ -156,7 +156,7 @@ frontend/src/
 | TD-40 | 排名历史快照不随当日数据自动刷新（只有读时按周期惰性重算） | M3 新登（知识库与度量 §十四）；M4b-F 补录 | `POST /ranking/recompute` 兜底；M6 排周期作业 | ⏳ M6 |
 | TD-41 | AI 对话消息无保留策略（一期仅手动删会话，长期膨胀靠分页兜底） | M4b 新登（[AI助手与数据管理.md §十三](../30-PRODUCT/AI助手与数据管理.md)） | 列表/消息均游标分页；保留策略（按天数/容量清理）随 M5 备份保留策略一起定 | ⏳ M5 |
 | TD-42 | SSE 经 nginx 反代时若缓冲未关，流式会退化为整段回复 | M4b 新登（AI助手与数据管理 §十三） | M5 反代必须 `proxy_buffering off`（含 `proxy_cache off` 与 `X-Accel-Buffering: no` 响应头）；Windows+uvicorn 直连无此问题 | ⏳ M5 |
-| TD-43 | 工具调用无频控（模型幻觉或误触发可能连续 propose/confirm） | M4b 新登（AI助手与数据管理 §十三） | 一期靠两段式确认（propose 不执行、confirm 需人工）+ 审计留痕兜底；限流（每会话/每用户窗口）P1 加 | ⏳ P1 |
+| TD-43 | 工具调用无频控（模型幻觉或误触发可能连续 propose/confirm） | M4b 新登（AI助手与数据管理 §十三） | **已销（2026-12-13，P1）**：滚动窗口频控——propose 每**会话**上限（默认 20 次/60min：超额降级普通对话 + 正文提示 + `ai.tool.rate_limited` denied 审计，target=conversation）、confirm 每**用户**执行上限（默认 10 次/60min：超额 429 `TOOL_RATE_LIMITED`，工具保持 proposed 可稍后重试）；计数账本 = `assistant_messages` 本身（不新建限流表），幂等重放 / expired / rejected 不占额度；三键配置 `AI_TOOL_PROPOSE_LIMIT` / `AI_TOOL_EXECUTE_LIMIT` / `AI_TOOL_RATE_WINDOW_MIN`（limit≤0 或窗口≤0 关闭对应频控，.env.example 同步）；`test_assistant_rate_limit.py` 5 例，pytest 392 passed / 3 skipped | ✅ 已销（2026-12-13） |
 | TD-44 | `secret:rotate` 的 override 存 `app_settings`，随库备份一起含密钥（内网可接受） | M4b 新登（AI助手与数据管理 §十三） | 备份目录仅本机回环运维可见；M5 评估密文存储（与 AI key 密文一起） | ⏳ M5 |
 | TD-45 | `db:reset` 不清桌面桥 `file-roots.json` 副本（重启后根显示 stale） | M4b 新登（AI助手与数据管理 §十三） | 桌面桥副本以主进程为真源（D-15），前端刷新时自愈；M5 桌面版启动对账时清理 | ⏳ M5 |
 

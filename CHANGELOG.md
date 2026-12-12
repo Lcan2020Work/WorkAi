@@ -2,7 +2,9 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-## 未发布（工作区 · 2026-12-13 · 依赖安全修复 + TD-18 收口 + Git 历史清洗 + TD-35 搜索索引闸门对账 + TD-37 日程重复规则，收工时并入下一版本）
+## 未发布（工作区 · 2026-12-13 · 依赖安全修复 + TD-18 收口 + Git 历史清洗 + TD-35 搜索索引闸门对账 + TD-37 日程重复规则 + TD-43 工具调用频控，收工时并入下一版本）
+
+- **TD-43 工具调用频控（2026-12-13，P1 技术债销账）**：滚动窗口频控，**不新建限流表**——账本 = `assistant_messages` 本身（`tool_call_id` 非空=提议行；executed 按 `updated_at` 计执行时刻）——propose 每**会话**上限（默认 20 次/60min：超额降级普通对话 + 正文提示 + `ai.tool.rate_limited` denied 审计，target=conversation）；confirm 每**用户**执行上限（默认 10 次/60min：超额 429 `TOOL_RATE_LIMITED`，工具**保持 proposed** 可稍后重试，审计 `ai.tool.<name>` denied）；幂等重放 / expired / rejected 不占执行额度；三键配置 `AI_TOOL_PROPOSE_LIMIT` / `AI_TOOL_EXECUTE_LIMIT` / `AI_TOOL_RATE_WINDOW_MIN`（limit≤0 或窗口≤0 关闭对应频控，.env.example 同步、TD-20 双向对账自动覆盖）；新增 `RateLimitError`（429）与 `ErrorCode.TOOL_RATE_LIMITED`，前端零改动（confirm 失败走现有 toast 兜底，工具卡保持待确认）；`test_assistant_rate_limit.py` 5 例（提议窗口 / 执行窗口 / 重放不占额 / 窗口回补 / 关闭开关），pytest 384→392 passed（+5 新例、+3 配置键位）/ 3 skipped，ruff 全绿
 
 - **TD-37 日程重复规则（2026-12-13，P1 技术债销账）**：`recurrences` 规则表（迁移 0011；`events` 补 `recurrence_id` / `occurrence_date` + 部分唯一索引 `uq_event_recurrence_occurrence`，软删行不挡重建）——**物化展开而非虚拟展开**：规则落库即时生成 `today..today+90` 的普通 events occurrence 行（daily / weekly / monthly，星期与月日钳制齐备，`_MAX_OCCURRENCES=200` 保险丝；occurrence 时刻按规则 `start_at` 的本地时钟平移，ADR-011），查询 / 同步 / 离线缓存零改动，每日 00:05 `recurrence_topup` 作业幂等补齐窗口（软删 occurrence 不复活；`entity_id_of_op` 预检挡 change_log 唯一约束重放）；`/recurrences` CRUD（权限沿用 `task:read`/`task:write`，**不进 sync 协议** → 离线置灰），改系列先软删今天起 planned 再按新规则重建（单条例外重置、done 保留），删系列 `future`（保留历史）/ `all` 两档；导出清单九表含 recurrences；前端新建弹窗重复选择器 + 行「重复」徽标进系列弹窗（改 / 删系列）。`test_schedule_recurrences.py` 12 例锁物化 / 幂等 / 同步流 / 导出，pytest 384 passed / 3 skipped，前端 type-check / lint / build 全绿
 
