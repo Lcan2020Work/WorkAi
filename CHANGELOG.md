@@ -2,6 +2,11 @@
 
 版本流程规范见 [docs/RELEASE.md](docs/RELEASE.md)，周路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
+## 未发布（工作区 · 2026-12-12 · 依赖安全修复，收工时并入下一版本）
+
+- **Dependabot #79 修复（minimatch，提交 `6b67d32`）**：GHSA-3924-r96c-gp9w / CVE-2026-141514，minimatch `>= 11.0.6, <= 11.0.9` 存在 matcher 缓存投毒（`options` 带 `__proto__` 键可翻转后续匹配的大小写结果；low，CVSS 3.7，无 RCE / 数据泄露）。前端 dev 传递依赖共两处 11.0.9：`typescript-eslint → @typescript-eslint/typescript-estree → minimatch` 与 `@capacitor/cli → rimraf → glob@14.0.7 → minimatch`。修复方式：`frontend/package.json` 的 overrides 增两条 scoped 钉版 `minimatch ^11.0.12`（父级声明 `^11.0.1` / `^11.0.5` 均兼容，取当前最新 11.x），lock 仅两处条目 11.0.9 → 11.0.12；**eslint 的 minimatch@3.1.5 与 filelist 的 5.1.9 刻意不动**——不在漏洞范围，且 3.x 是 CommonJS 默认导出、9+ 改具名导出，强推会直接打断 lint。验证：`npm ls minimatch` 两链均 11.0.12、`type-check` / `lint`（0 error）/ `build` 全绿；推送后 Dependabot 重扫自动关闭（state=fixed，`fixed_at=2026-12-12T13:36:24Z`），仓库 open 告警归零
+- **override 为何挂在 `glob` 而非 `@capacitor/cli`（防止后续误删/误改，删前先读这条）**：npm 的嵌套 overrides 只按**直接依赖边**逐层匹配——`{"@capacitor/cli": {"minimatch": "^11.0.12"}}` 仅在 minimatch 是 CLI 的直接依赖时生效；实际链路是 `@capacitor/cli → rimraf → glob → minimatch`，中间隔两层，实测该写法装完仍是 11.0.9。键必须写在 `glob` 层（glob 的直接依赖正是 minimatch）才能命中；`@typescript-eslint/typescript-estree` 层能生效同理（minimatch 是它的直接依赖）。**不要**把这两条 scoped override 简化成全局 `"minimatch"`——会连 eslint 的 3.1.5 一起强推到 11.x 打断 lint，这也是 v1.0.0「依赖漏洞治理」条目里「刻意不写全局 minimatch override」的延续；将来升级 typescript-eslint / @capacitor/cli 消除这两条链后，override 才可随链一起移除（以 `npm ls minimatch` 复核为准）
+
 ## v1.0.1（走查脚本入库 + 发布工程 · ✅ 2026-12-10 · tag `v1.0.1`）
 
 > 补丁版：相对 `v1.0.0` 只新增**一项功能提交**——单机设置页走查脚本入库（`2a61516`）；其余为发布工程（版本号 8 处手写落点 bump，第 9 处 `openapi.json` 自动派生 + 本条目 + RELEASE 当前版本口径）。**无破坏性变更，无数据迁移**，HTTP 契约与库结构同 v1.0.0。
