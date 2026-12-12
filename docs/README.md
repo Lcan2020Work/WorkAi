@@ -80,11 +80,11 @@ docs/
 | 断言 | 命令 |
 | --- | --- |
 | **一次跑完全部验证**（M0-B） | `python backend/scripts/quality_gate.py --release`（= `--smoke --load --crash --frontend`，**10 项**（前端三项各算一行）：ruff / pytest / 漂移对账 / 库体检 / 冒烟 / 1000 条重放压测 / 崩溃强杀演练 / 前端三项；退出码 `0` = 可发布。日常提交用 `--quick`） |
-| 后端单测（临时库，不碰生产数据） | `cd backend; python -m pytest -q`（**249 例 = 243 passed + 6 skipped**，2026-12-07 实测；构成见 [SYSTEM.md §七 TD-08](10-ARCHITECTURE/SYSTEM.md)） |
+| 后端单测（临时库，不碰生产数据） | `cd backend; python -m pytest -q`（**366 例 = 363 passed + 3 skipped**，2026-12-12 实测；构成见 [SYSTEM.md §七 TD-08](10-ARCHITECTURE/SYSTEM.md)） |
 | 只读接口不写库（TD-28） | `cd backend; python -m pytest tests/test_template_runner.py -q`（断言 `GET /stats/today` 连打三次，`log_entries`/`tasks`/`change_log` 行数与游标全不变；模板物化改由启动钩子 + 跨日兜底 + `POST /templates/run` 触发） |
 | 迁移可回滚可重跑 | `cd backend; python -m pytest tests/test_migrations.py -q`（临时库自动跑整条链，**首选**）；手跑生产库见 `DEPLOYMENT.md` 的重建流程，`downgrade base` 需 `ALLOW_DROP_ALL=1` |
 | 库健康 | `python scripts/check_db.py`（journal_mode / quick_check / 行数） |
 | 双写桥有没有漏数据 | `python scripts/bridge_logs.py`（退出码 2 = 有漂移；`--reconcile` 修内容漂移） |
-| 接口行为与文档一致 | 起服务后 `python scripts/smoke_api.py`（**51 项断言**，含批量 push、双写桥与旧接口回归。**会写真实库**并自清理） |
+| 接口行为与文档一致 | 起服务后 `python scripts/smoke_api.py`（**169 项断言**，含批量 push、双写桥与旧接口回归。**会写真实库**并自清理；2026-12-12 实测 169/169 通过） |
 | 离线不丢数据（需求 13） | 浏览器实跑：拦 `/api/*` 写 50 条 → reload 仍存 → 恢复后自动补传 → 服务端 `tasks=50 / duplicates=[]`（步骤见 [iterations/M0-C.md §三](iterations/M0-C.md)） |
 | 表结构速查 | `python scripts/ddl_dump.py`、`python scripts/sqlq.py "SELECT ..."`（只读连接） |
