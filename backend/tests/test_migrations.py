@@ -138,7 +138,8 @@ def test_0003_merges_duplicates_before_adding_the_index(alembic_cfg, db_file):
     # 实测删掉 unique=True 后全量仍绿）。这条路径走的正是旧库——索引由 0003
     # 亲手补建。谓词方向：删/弱化已由墓碑行在 upgrade 阶段撞 IntegrityError
     # 兜住；endswith 精确收尾守的是「增强」——追加条件后 DDL 仍以原谓词开头，
-    # 子串匹配会假绿，收尾锚定与名字用例的精确比对同口径（c6bb1e9 评审）。
+    # 子串匹配会假绿；收尾锚定与名字用例的精确比对同口径（名字用例比对源自
+    # c6bb1e9 评审 S-2；本处收尾锚定源自 5c6d06b 评审建议 1）。
     assert unique_bit == 1 and index_cols == ["owner_id", "name"], (
         f"0003 建出的索引语义漂移：unique={unique_bit}，列={index_cols}"
     )
