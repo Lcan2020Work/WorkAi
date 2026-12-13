@@ -134,13 +134,15 @@ def test_0003_merges_duplicates_before_adding_the_index(alembic_cfg, db_file):
     assert ghost_alive == 1, "已软删的同名行被误删了（部分索引只约束活跃行）"
     assert INDEX in _indexes(db_file, "projects")
     # 0003 自身 create_index 的参数同样要锁：test_0003_index_name_matches_model
-    # 校验的是模型侧语义，迁移侧删 unique / 调列序 / 去谓词此前全盲（c6bb1e9
-    # 评审 S-1：实测删掉 unique=True 后全量仍绿）。这条路径走的正是旧库——
-    # 索引由 0003 亲手补建。
+    # 校验的是模型侧语义，迁移侧删 unique / 调列序此前全盲（c6bb1e9 评审 S-1：
+    # 实测删掉 unique=True 后全量仍绿）。这条路径走的正是旧库——索引由 0003
+    # 亲手补建。谓词方向：删/弱化已由墓碑行在 upgrade 阶段撞 IntegrityError
+    # 兜住；endswith 精确收尾守的是「增强」——追加条件后 DDL 仍以原谓词开头，
+    # 子串匹配会假绿，收尾锚定与名字用例的精确比对同口径（c6bb1e9 评审）。
     assert unique_bit == 1 and index_cols == ["owner_id", "name"], (
         f"0003 建出的索引语义漂移：unique={unique_bit}，列={index_cols}"
     )
-    assert "WHERE deleted_at IS NULL" in index_ddl, f"0003 建出的部分索引缺谓词：{index_ddl}"
+    assert index_ddl.endswith("WHERE deleted_at IS NULL"), f"0003 建出的部分索引谓词漂移：{index_ddl}"
 
 
 def test_0003_index_name_matches_model():
