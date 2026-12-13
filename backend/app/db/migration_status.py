@@ -18,9 +18,9 @@ schedule 卡片被静默降级，且整条链路没有任何告警。此前的�
    记录就无法证明，按「宁可误报不可漏报」处理。
 
 对应两类「未纳管」的处置不同：
-- **全新空库**（零业务表）：create_all 建出的结构 = 当前模型 = head
-  （「模型 == head」由 test_migrations.py 的等价性用例 `command.check` 保证，
-  它跑在 pytest 闸门里），lifespan 在建表后自动 `stamp head` 纳管
+- **全新空库**（零业务表）：create_all 建出的结构 = 当前模型；迁移显式 DDL
+  与模型的一致性由 test_migrations.py 的 `command.check` 用例把关（效力边界
+  见该用例 docstring），lifespan 在建表后自动 `stamp head` 纳管
   （`adopt_fresh_schema`）——否则 Docker 空卷首启会永远卡在 503，且容器内
   无 alembic.ini 时连修复命令都跑不了；
 - **有表但无版本**的历史库：真实结构未知，维持 503 并提示 upgrade head，
@@ -94,8 +94,9 @@ def adopt_fresh_schema() -> None:
 
     须在 `init_models()` 之后调用（表已建齐）。与 `alembic upgrade head` 的
     差别：upgrade 会逐条回放 0001–0013（0001 是 create_all、其余幂等，实际
-    全为 no-op），stamp 只写版本行——结果等价，省一次全链回放；前提
-    「模型 == head」由 test_migrations.py 的等价性用例（`command.check`）保证。
+    全为 no-op），stamp 只写版本行——结果等价，省一次全链回放；迁移显式
+    DDL 与模型的一致性由 test_migrations.py 的等价性用例把关（效力边界见
+    该用例 docstring）。
     """
     cfg = Config()  # 不读 ini：config_file_name 为 None 时 env.py 会跳过 fileConfig
     cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
