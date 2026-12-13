@@ -103,6 +103,11 @@ def client(db_file):
 
     用 `with TestClient(app)` 而不是 `TestClient(app)`：lifespan 里挂着
     `init_db()` / `init_models()` / 模板物化，不进上下文管理器就不跑。
+
+    注意：全新空库（本 fixture 的常态）会在 lifespan 里自动 stamp head 纳管
+    （2026-12 迁移自检的配套行为，见 app/db/migration_status.py）；需要
+    「有表但未纳管」形态的用例请先用 `db` fixture 建表再启 TestClient
+    （参考 tests/test_migration_guard.py 的 unmanaged_client）。
     """
     from fastapi.testclient import TestClient
 

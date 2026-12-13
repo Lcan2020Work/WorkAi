@@ -136,15 +136,52 @@ def test_fresh_empty_db_is_auto_adopted(db_file):
         assert c2.get(READY).status_code == 200
 
 
+def test_fresh_db_in_missing_parent_dir_is_adopted(db_file, monkeypatch):
+    """DATABASE_PATH 指向尚不存在的多级目录：探测前自动建父目录，仍走自动纳管。
+
+    db_file 提供基线环境与 teardown 重置；这里换成缺失的多级路径，复刻
+    「自定义数据目录首启」——旧版探测抛错被吞，会静默退化成「有表无版本」
+    的永久 503（评审实测复现过的漏洞）。
+    """
+    from app.core.config import get_settings
+
+    nested = db_file.parent / "missing" / "deeper" / db_file.name
+    monkeypatch.setenv("DATABASE_PATH", str(nested))
+    get_settings.cache_clear()
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as c:
+        resp = c.get(READY)
+    assert resp.status_code == 200
+    assert resp.json()["migrations"]["managed"] is True
+    assert nested.exists(), "库文件应在缺失目录下被建出"
+
+
 # ---------------- 端点层：状态迁移与语义区分 ----------------
 
 
-def test_readiness_follows_schema_state_and_health_stays_ok(db, client, alembic_cfg):
-    """有表但未纳管：ready 503（/health 仍 200）；upgrade head 后免重启恢复 200。
+@pytest.fixture
+def unmanaged_client(db):
+    """有表但未纳管的库 + 完整 ASGI 栈（lifespan 不会自动 stamp）。
 
-    注意参数顺序：db 必须先于 client 实例化——先建出表，lifespan 才会把库
-    判成「非全新」，从而走到「未纳管」分支而不是自动 stamp。
+    先经 db fixture 建表，lifespan 的 is_fresh_db() 才会判为非全新、跳过
+    自动纳管——用显式 fixture 依赖取代「参数顺序约定」，得到稳定的
+    「历史漂移库」形态。
     """
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_readiness_follows_schema_state_and_health_stays_ok(unmanaged_client, alembic_cfg):
+    """有表但未纳管：ready 503（/health 仍 200）；upgrade head 后免重启恢复 200。"""
+    client = unmanaged_client
     resp = client.get(READY)
     assert resp.status_code == 503
     body = resp.json()

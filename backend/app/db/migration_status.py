@@ -19,9 +19,10 @@ schedule 卡片被静默降级，且整条链路没有任何告警。此前的�
 
 对应两类「未纳管」的处置不同：
 - **全新空库**（零业务表）：create_all 建出的结构 = 当前模型 = head
-  （「模型 == head」由质量闸门的 alembic check 保证），lifespan 在建表后
-  自动 `stamp head` 纳管（`adopt_fresh_schema`）——否则 Docker 空卷首启
-  会永远卡在 503，且容器内无 alembic.ini 时连修复命令都跑不了；
+  （「模型 == head」由 test_migrations.py 的等价性用例 `command.check` 保证，
+  它跑在 pytest 闸门里），lifespan 在建表后自动 `stamp head` 纳管
+  （`adopt_fresh_schema`）——否则 Docker 空卷首启会永远卡在 503，且容器内
+  无 alembic.ini 时连修复命令都跑不了；
 - **有表但无版本**的历史库：真实结构未知，维持 503 并提示 upgrade head，
   不自动 stamp（那等于把事故同型的「看着纳管了、实际没补列」再演一遍）。
 
@@ -38,6 +39,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
+from app.core.config import get_settings
 from app.db.engine import get_engine
 
 # 与 app/main.py 同 logger 名：启动日志归到「workai.startup」一个出口
@@ -78,8 +80,11 @@ def is_fresh_db() -> bool:
 
     必须在 `repo.init_db()` / `init_models()` **之前**调用：那两步会建出
     legacy 表与模型表，之后再也区分不了「全新库」与「历史空壳库」。
-    注意 SQLite 连接不存在的路径会创建空库文件，本函数之后建表照常进行。
+    与 `repo.init_db()` 内建目录同口径：先补父目录再连库——自定义
+    `DATABASE_PATH` 指向尚不存在的多级目录时，缺这一步会让探测抛错、
+    自动纳管静默退化回「有表无版本」的永久 503。
     """
+    get_settings().sqlite_abspath.parent.mkdir(parents=True, exist_ok=True)
     tables = set(sa.inspect(get_engine()).get_table_names()) - _IGNORED_TABLES
     return not tables
 
@@ -90,7 +95,7 @@ def adopt_fresh_schema() -> None:
     须在 `init_models()` 之后调用（表已建齐）。与 `alembic upgrade head` 的
     差别：upgrade 会逐条回放 0001–0013（0001 是 create_all、其余幂等，实际
     全为 no-op），stamp 只写版本行——结果等价，省一次全链回放；前提
-    「模型 == head」由质量闸门的 alembic check 保证。
+    「模型 == head」由 test_migrations.py 的等价性用例（`command.check`）保证。
     """
     cfg = Config()  # 不读 ini：config_file_name 为 None 时 env.py 会跳过 fileConfig
     cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
