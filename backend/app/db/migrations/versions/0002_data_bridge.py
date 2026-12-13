@@ -79,8 +79,8 @@ def upgrade() -> None:
     if context.is_offline_mode():
         # 读行 + 逐行 INSERT 无法在 MockConnection 上渲染——Alembic 注入的 execute
         # 不返回结果集（.mappings()/.scalar()/.lastrowid 全不可用），守卫放行也只会
-        # 死在下一行。口径同 0012/0013：读行数据段整段跳过；静态 DML 的 0004/0005
-        # 照常渲染；本迁移无 DDL。
+        # 死在下一行。口径同 0012/0013：读行数据段整段跳过；静态 DML 的 0004 照常
+        # 渲染（0005 只出非 no-op 分支——配置时区偏移为 0 时 _shift() 短路）；本迁移无 DDL。
         return
     bind = op.get_bind()
     inspector = sa.inspect(bind)
