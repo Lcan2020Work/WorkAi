@@ -931,8 +931,9 @@ def test_offline_sql_renders_full_chain(alembic_cfg):
     sql = buf.getvalue()
     # 0001 的 create_all 照常出 DDL：MockConnection 的 _run_ddl_visitor 强制 checkfirst=False
     assert "CREATE TABLE tasks" in sql
-    # 0003 被跳过的部分唯一索引只由 0001 create_all 带出一次（重复渲染会让预览脚本执行必炸）
-    assert sql.count("CREATE UNIQUE INDEX uq_project_owner_name_active") == 1
+    # 0003 被跳过的部分唯一索引只由 0001 create_all 带出一次——0003 离线再补建
+    # 即口径重复（用 ON + 空格做后缀锚定，防 _v2 类前缀假阳性）
+    assert sql.count("CREATE UNIQUE INDEX uq_project_owner_name_active ON ") == 1
     # 末版本标记在场：0004..0013 全部渲染完成
     assert "UPDATE alembic_version SET version_num='0013_tag_unification'" in sql
 
