@@ -867,26 +867,46 @@ def _is_fts5_table(name):
     return name == "search_index" or name.startswith("search_index_")
 
 
-def test_migration_tables_match_models_exactly(alembic_cfg, db_file):
-    """表清单反向断言：迁移链建出的表（剔除已知非模型产物）必须与模型精确相等。
+def _schema_objects(path):
+    """sqlite_master 的 {对象名: 类型}（table / view / trigger，index 除外）。"""
+    with sqlite3.connect(path) as conn:
+        return {
+            r[0]: r[1]
+            for r in conn.execute(
+                "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view', 'trigger')"
+            )
+        }
+
+
+def test_migration_schema_matches_models_exactly(alembic_cfg, db_file):
+    """结构反向断言：迁移链建出的表/视图/触发器必须与模型（+白名单）精确对齐。
 
     堵 C 类漂移盲区：env.py 的 include_object 豁免「库里有、模型没有」的表，
     `command.check`（上一条用例）对此永远绿灯；这里直接对 sqlite_master 清单
     做集合比对，迁移多建、模型没有的表会原形毕露。白名单只收合法非模型产物
     （见 _NON_MODEL_TABLES 与 FTS5 前缀）——新增条目必须是一次人过目迁移、
     确认该表应该存在的结果。
+    视图/触发器：SQLAlchemy 模型不管理，迁移链当前也不产出（0 个），出现即
+    视为 C 类同族漂移，不设白名单；将来确有需要再登记。
     反向（模型多出、迁移没建）这里抓不到：0001_baseline 起点是 create_all
     当前模型，两边天然同时多出（自证循环），仍靠迁移评审兜底。
     """
     command.upgrade(alembic_cfg, HEAD)
-    actual = {t for t in _tables(db_file) if t not in _NON_MODEL_TABLES and not _is_fts5_table(t)}
+    objects = _schema_objects(db_file)
+    actual = {
+        name
+        for name, typ in objects.items()
+        if typ == "table" and name not in _NON_MODEL_TABLES and not _is_fts5_table(name)
+    }
     expected = set(Base.metadata.tables)
     extra = sorted(actual - expected)
     missing = sorted(expected - actual)
-    assert not extra and not missing, (
-        f"迁移链与模型表清单不一致\n"
+    extra_objects = sorted(name for name, typ in objects.items() if typ in ("view", "trigger"))
+    assert not extra and not missing and not extra_objects, (
+        f"迁移链与模型结构不一致\n"
         f"  库多余（C 类漂移或白名单缺失）：{extra}\n"
-        f"  模型多出（漏写迁移？）：{missing}"
+        f"  模型多出（漏写迁移？）：{missing}\n"
+        f"  视图/触发器（模型不管理，出现即漂移）：{extra_objects}"
     )
 
 
