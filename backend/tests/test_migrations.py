@@ -931,6 +931,8 @@ def test_offline_sql_renders_full_chain(alembic_cfg):
     sql = buf.getvalue()
     # 0001 的 create_all 照常出 DDL：MockConnection 的 _run_ddl_visitor 强制 checkfirst=False
     assert "CREATE TABLE tasks" in sql
+    # 0003 被跳过的部分唯一索引由 0001 create_all 随当前模型带出（docstring 声明锁进用例）
+    assert "CREATE UNIQUE INDEX uq_project_owner_name_active" in sql
     # 末版本标记在场：0004..0013 全部渲染完成
     assert "UPDATE alembic_version SET version_num='0013_tag_unification'" in sql
 
@@ -939,7 +941,10 @@ def test_offline_sql_renders_full_chain(alembic_cfg):
     alembic_cfg.output_buffer = buf2
     command.downgrade(alembic_cfg, "0003:0002", sql=True)
     command.downgrade(alembic_cfg, "0002:0001", sql=True)
-    assert "version_num='0001_baseline'" in buf2.getvalue()
+    sql2 = buf2.getvalue()
+    # 两段各自的版本标记都在：防「静默渲染空」仍绿
+    assert "SET version_num='0002_data_bridge'" in sql2
+    assert "SET version_num='0001_baseline'" in sql2
 
 
 # ══ TD-36：三域 tags 并轨（0013）═════════════════════════════════════

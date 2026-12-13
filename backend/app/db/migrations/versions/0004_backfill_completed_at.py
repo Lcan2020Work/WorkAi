@@ -9,9 +9,10 @@
 墓碑行的完成时间同样是统计口径的一部分。
 
 三个刻意的取舍：
-1. 纯 SQL（无 Python 循环）：0002/0003 是纯数据迁移，离线 --sql 下整段跳过
-   （读行逻辑无法渲染）；本迁移坚持静态 SQL，使 `alembic upgrade ...:... --sql`
-   预览能完整呈现回填 DML（生产库迁移前备份与预览规范）。
+1. 纯 SQL（无 Python 循环）：0002 是纯数据迁移、0003 的数据段与索引 DDL 在
+   离线 --sql 下同样整段跳过（读行 / get_indexes 无法渲染）；本迁移坚持静态
+   SQL，使 `alembic upgrade ...:... --sql` 预览能完整呈现回填 DML
+   （生产库迁移前备份与预览规范）。
 2. 补记 change_log + version+1：ADR-004「change_log 是唯一事实流」，
    0002 搬数据时也逐行记了流水；只 UPDATE 不记账会让增量同步端漏掉这次变更。
 3. 审计表 _migration_0004_backfill 存回填快照，downgrade 只还原「后来没再动过」的行

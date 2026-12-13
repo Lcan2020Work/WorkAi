@@ -35,7 +35,8 @@ def upgrade() -> None:
         # 干净库在线路径本即 no-op（0001 走 create_all 用当前模型已建出部分唯一索引，
         # 下方 get_indexes 判断会跳过），离线整段跳过与在线干净库结果一致。
         # 已知取舍：从 ≤0002 旧备份预览升级时，离线脚本不含本索引 DDL——在线升级
-        # 不受影响（get_indexes 判断照常补建）。
+        # 不受影响（get_indexes 判断照常补建）。--sql 输出仅作预览，不作为执行脚本
+        # （套用会让版本 stamp 到 head 而索引永久缺失）。
         return
     bind = op.get_bind()
     if not sa.inspect(bind).has_table("projects"):

@@ -79,7 +79,8 @@ def upgrade() -> None:
     if context.is_offline_mode():
         # 读行 + 逐行 INSERT 无法在 MockConnection 上渲染——Alembic 注入的 execute
         # 不返回结果集（.mappings()/.scalar()/.lastrowid 全不可用），守卫放行也只会
-        # 死在下一行。与 0004 起的离线口径一致：数据段跳过，只出 DDL（本迁移无 DDL）。
+        # 死在下一行。口径同 0012/0013：读行数据段整段跳过；静态 DML 的 0004/0005
+        # 照常渲染；本迁移无 DDL。
         return
     bind = op.get_bind()
     inspector = sa.inspect(bind)
@@ -236,7 +237,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     if context.is_offline_mode():
         # 全为依赖 has_table 守卫的数据删除（守卫无法离线求值），整段跳过；
-        # 与 upgrade 对称，0004 起的离线口径只出 DDL。
+        # 与 upgrade 对称：离线只渲染可静态求值的内容，读行数据段跳过。
         return
     bind = op.get_bind()
     if not sa.inspect(bind).has_table("tasks"):
