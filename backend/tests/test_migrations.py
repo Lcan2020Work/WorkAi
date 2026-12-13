@@ -120,11 +120,27 @@ def test_0003_merges_duplicates_before_adding_the_index(alembic_cfg, db_file):
         # 任务必须跟着活下来的那行：ON DELETE SET NULL 会把归属静默抹掉
         row = conn.execute("SELECT project_id FROM tasks WHERE id = ?", (task_id,)).fetchone()
         ghost_alive = conn.execute("SELECT COUNT(*) FROM projects WHERE id = ?", (ghost,)).fetchone()[0]
+        unique_bit = next(
+            (r[2] for r in conn.execute("PRAGMA index_list('projects')") if r[1] == INDEX), None
+        )
+        index_cols = [r[2] for r in conn.execute(f"PRAGMA index_info('{INDEX}')")]
+        ddl_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", (INDEX,)
+        ).fetchone()
+        index_ddl = ddl_row[0] if ddl_row else ""
 
     assert active == [keeper], f"重复行没合并干净：{active}（期望只剩最小 id {keeper}）"
     assert row[0] == keeper, f"任务被 SET NULL 甩成无项目了：project_id={row[0]}"
     assert ghost_alive == 1, "已软删的同名行被误删了（部分索引只约束活跃行）"
     assert INDEX in _indexes(db_file, "projects")
+    # 0003 自身 create_index 的参数同样要锁：test_0003_index_name_matches_model
+    # 校验的是模型侧语义，迁移侧删 unique / 调列序 / 去谓词此前全盲（c6bb1e9
+    # 评审 S-1：实测删掉 unique=True 后全量仍绿）。这条路径走的正是旧库——
+    # 索引由 0003 亲手补建。
+    assert unique_bit == 1 and index_cols == ["owner_id", "name"], (
+        f"0003 建出的索引语义漂移：unique={unique_bit}，列={index_cols}"
+    )
+    assert "WHERE deleted_at IS NULL" in index_ddl, f"0003 建出的部分索引缺谓词：{index_ddl}"
 
 
 def test_0003_index_name_matches_model():
@@ -135,6 +151,8 @@ def test_0003_index_name_matches_model():
     对象名，不管迁移常量）。versions/ 不是 Python 包（无 __init__.py），
     按文件路径加载迁移模块取常量。光比名字不够：常量若恰好落到同表的其他
     真实索引名上，名字断言仍绿，故再锁 unique / 列序 / sqlite 部分谓词三要素。
+    谓词锁到原文 deleted_at IS NULL 而非只看「是部分索引」：后者在模型谓词
+    漂移（如追加 status 条件）时仍绿，0001 create_all 与 0003 旧库补建会分叉。
     """
     path = BACKEND / "app" / "db" / "migrations" / "versions" / "0003_project_name_unique.py"
     spec = importlib.util.spec_from_file_location("migration_0003_under_test", path)
@@ -148,8 +166,9 @@ def test_0003_index_name_matches_model():
     assert index.unique and [c.name for c in index.columns] == ["owner_id", "name"], (
         f"{module.INDEX_NAME} 不是 (owner_id, name) 唯一索引：unique={index.unique}"
     )
-    assert index.dialect_options["sqlite"].get("where") is not None, (
-        "模型索引不是部分索引（缺 sqlite_where，语义为 deleted_at IS NULL）"
+    where = index.dialect_options["sqlite"].get("where")
+    assert where is not None and str(where) == "deleted_at IS NULL", (
+        f"{module.INDEX_NAME} 的 sqlite 部分谓词漂移：{where}"
     )
 
 
