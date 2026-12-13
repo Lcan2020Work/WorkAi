@@ -128,21 +128,28 @@ def test_0003_merges_duplicates_before_adding_the_index(alembic_cfg, db_file):
 
 
 def test_0003_index_name_matches_model():
-    """0003 的 INDEX_NAME 必须与模型声明的唯一索引同名（cb3b6a3 评审 O-2）。
+    """0003 的 INDEX_NAME 必须与模型声明的唯一索引同名且语义一致（cb3b6a3 评审 O-2）。
 
     离线断言看不见常量漂移（0003 离线不渲染任何 DDL）；若常量与模型不一致，
     在线升级会按错误的名字建/查索引，而测试矩阵全盲（结构反向断言只管库里
     对象名，不管迁移常量）。versions/ 不是 Python 包（无 __init__.py），
-    按文件路径加载迁移模块取常量。
+    按文件路径加载迁移模块取常量。光比名字不够：常量若恰好落到同表的其他
+    真实索引名上，名字断言仍绿，故再锁 unique / 列序 / sqlite 部分谓词三要素。
     """
     path = BACKEND / "app" / "db" / "migrations" / "versions" / "0003_project_name_unique.py"
     spec = importlib.util.spec_from_file_location("migration_0003_under_test", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    model_indexes = {ix.name for ix in Base.metadata.tables["projects"].indexes}
-    assert module.INDEX_NAME in model_indexes, (
-        f"0003.INDEX_NAME={module.INDEX_NAME!r} 不在模型的 projects 索引集合 "
-        f"{sorted(model_indexes)} 中"
+    model_indexes = {ix.name: ix for ix in Base.metadata.tables["projects"].indexes}
+    index = model_indexes.get(module.INDEX_NAME)
+    assert index is not None, (
+        f"0003.INDEX_NAME={module.INDEX_NAME!r} 不在模型的 projects 索引集合 {sorted(model_indexes)} 中"
+    )
+    assert index.unique and [c.name for c in index.columns] == ["owner_id", "name"], (
+        f"{module.INDEX_NAME} 不是 (owner_id, name) 唯一索引：unique={index.unique}"
+    )
+    assert index.dialect_options["sqlite"].get("where") is not None, (
+        "模型索引不是部分索引（缺 sqlite_where，语义为 deleted_at IS NULL）"
     )
 
 
