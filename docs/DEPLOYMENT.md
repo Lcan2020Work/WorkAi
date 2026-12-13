@@ -96,6 +96,7 @@ cd G:\WorkAi\WorkAi\backend; $env:DATABASE_PATH="G:\WorkAi\WorkAi\backend\data\w
 
 - 先打印 `TARGET` 确认命中的是哪个库，再动手。
 - `ALLOW_DROP_ALL=1` 是 `0001_baseline.downgrade` 的故意护栏：它会 `drop_all` 删掉全部模型表，不该能被一条「随手查一下」的命令触发。只想前滚结构（日常升级）用 `cd G:\WorkAi\WorkAi\backend; python -m alembic upgrade head`——必须在 `backend/` 目录下执行（`alembic.ini` 在那里；在仓库根目录跑会报 `No 'script_location' key found in configuration`）。
+- 升级前可用 `python -m alembic upgrade <当前版本>:head --sql` 把增量 DDL 打印到 stdout 离线预览。**输出仅作预览，不能当执行脚本**：0002/0003 的读行数据段离线整段跳过（0003 的索引 DDL 同样不渲染），0006 起的「旧库缺结构」约定又会与 0001 的 `create_all` 重复渲染同名对象，整段脚本直接执行会在重复 `CREATE` 处失败。实际升级一律用上面的在线 `upgrade head`。
 - 跑完验收：`python scripts/check_db.py`（`quick_check = ok`）、`python scripts/check_search_index.py`（退出码 0；重建后索引为空，先调一次 `POST /search/reindex` 再验）、`log_entries` 行数与重建前一致。
 - **重建后必须重启后端**：进程里的连接池与启动自愈都停在旧结构上。
 - 删除走接口而不是 SQL（`DELETE /tasks/{id}` → 软删 + `change_log` 墓碑）；legacy 五表里 `log_entries`/`subtasks` 已冻结，不要绕过接口直写；派生表的硬删会让已同步的设备留下幽灵副本。

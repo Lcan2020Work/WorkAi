@@ -32,8 +32,8 @@ INDEX_NAME = "uq_project_owner_name_active"
 def upgrade() -> None:
     if context.is_offline_mode():
         # 合并重复行要读行、补索引要先 get_indexes，均无法在 MockConnection 上渲染。
-        # 干净库在线路径本即 no-op（0001 走 create_all 用当前模型已建出部分唯一索引，
-        # 下方 get_indexes 判断会跳过），离线整段跳过与在线干净库结果一致。
+        # 干净库在线路径无 DDL / 无数据变更（0001 走 create_all 用当前模型已建出
+        # 部分唯一索引，下方 get_indexes 判断会跳过），离线整段跳过与在线干净库结果一致。
         # 已知取舍：从 ≤0002 旧备份预览升级时，离线脚本不含本索引 DDL——在线升级
         # 不受影响（get_indexes 判断照常补建）。--sql 输出仅作预览，不作为执行脚本
         # （套用会让版本 stamp 到 head 而索引永久缺失）。

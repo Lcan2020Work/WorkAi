@@ -16,7 +16,9 @@ stop_timer 时长两端 UTC、桥接白名单补 started_at/ended_at）。
 1. 偏移量取 settings.local_timezone 在迁移时刻的 UTC 偏移（经 clock.local_tz，
    不硬编码 -8）。Asia/Shanghai 自 1991 年起固定 +8 无 DST，历史换算精确；
    DST 时区按当前偏移换算历史行可能有 ±1h 残差（登记取舍，与 TD-26 的
-   DST 取舍同族；本库口径就是 Asia/Shanghai）。
+   DST 取舍同族；本库口径就是 Asia/Shanghai）。偏移恰为 0 的窗口（如
+   LOCAL_TIMEZONE=UTC，或 DST 时区恰逢 0 偏移季）整支 no-op——审计表一张
+   都不建，历史 +1h 脏行不被清洗；本库 Asia/Shanghai 恒定 +8 不触发。
 2. 纯 SQL（无读行分支）：支持 `alembic upgrade 0004...:0005 --sql` 离线预览。
    旧表可能不存在（干净库由 repository.init_db 建）：在线用 has_table 守卫，
    离线渲染时假定存在（生产库预览场景恒有旧表）。

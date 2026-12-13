@@ -8,6 +8,7 @@
 `DATABASE_PATH` 由 `db_file` fixture 指到临时文件，不会碰到 `backend/data/worklog_data.db`。
 """
 
+import importlib.util
 import io
 import json
 import sqlite3
@@ -124,6 +125,25 @@ def test_0003_merges_duplicates_before_adding_the_index(alembic_cfg, db_file):
     assert row[0] == keeper, f"任务被 SET NULL 甩成无项目了：project_id={row[0]}"
     assert ghost_alive == 1, "已软删的同名行被误删了（部分索引只约束活跃行）"
     assert INDEX in _indexes(db_file, "projects")
+
+
+def test_0003_index_name_matches_model():
+    """0003 的 INDEX_NAME 必须与模型声明的唯一索引同名（cb3b6a3 评审 O-2）。
+
+    离线断言看不见常量漂移（0003 离线不渲染任何 DDL）；若常量与模型不一致，
+    在线升级会按错误的名字建/查索引，而测试矩阵全盲（结构反向断言只管库里
+    对象名，不管迁移常量）。versions/ 不是 Python 包（无 __init__.py），
+    按文件路径加载迁移模块取常量。
+    """
+    path = BACKEND / "app" / "db" / "migrations" / "versions" / "0003_project_name_unique.py"
+    spec = importlib.util.spec_from_file_location("migration_0003_under_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    model_indexes = {ix.name for ix in Base.metadata.tables["projects"].indexes}
+    assert module.INDEX_NAME in model_indexes, (
+        f"0003.INDEX_NAME={module.INDEX_NAME!r} 不在模型的 projects 索引集合 "
+        f"{sorted(model_indexes)} 中"
+    )
 
 
 def _add_task(conn, title, status, updated_at, completed_at=None, version=1):
