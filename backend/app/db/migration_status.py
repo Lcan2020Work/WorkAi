@@ -15,8 +15,15 @@ schedule 卡片被静默降级，且整条链路没有任何告警。此前的�
 2) 已纳管但落后 / 未知版本 / 多行   → ok=False（`detail` 说明差几步）；
 3) 未纳管（无 alembic_version 表） → ok=False, managed=False。
    全新空库走 create_all 起服务也归此态：结构与 head 通常一致，但没有版本
-   记录就无法证明，按「宁可误报不可漏报」处理（纳入管理只需跑一次
-   `alembic upgrade head`，链上 0001 是 create_all、后续全幂等，不会重建数据）。
+   记录就无法证明，按「宁可误报不可漏报」处理。
+
+对应两类「未纳管」的处置不同：
+- **全新空库**（零业务表）：create_all 建出的结构 = 当前模型 = head
+  （「模型 == head」由质量闸门的 alembic check 保证），lifespan 在建表后
+  自动 `stamp head` 纳管（`adopt_fresh_schema`）——否则 Docker 空卷首启
+  会永远卡在 503，且容器内无 alembic.ini 时连修复命令都跑不了；
+- **有表但无版本**的历史库：真实结构未知，维持 503 并提示 upgrade head，
+  不自动 stamp（那等于把事故同型的「看着纳管了、实际没补列」再演一遍）。
 
 `ScriptDirectory` 用绝对路径从本模块定位，不依赖 cwd（pytest / uvicorn /
 docker 的工作目录各不相同，alembic.ini 的 script_location 是相对 cwd 的）。
@@ -27,6 +34,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import sqlalchemy as sa
+from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
@@ -59,6 +67,34 @@ def read_versions() -> tuple[bool, list[str]]:
     with engine.connect() as conn:
         rows = conn.execute(sa.text(f"SELECT version_num FROM {VERSION_TABLE}")).fetchall()
     return True, [str(r[0]) for r in rows]
+
+
+# 全新库探测时忽略的表：alembic 自己的版本表与 SQLite 内部表
+_IGNORED_TABLES = {VERSION_TABLE, "sqlite_sequence"}
+
+
+def is_fresh_db() -> bool:
+    """库内没有任何业务表（全新空库）。
+
+    必须在 `repo.init_db()` / `init_models()` **之前**调用：那两步会建出
+    legacy 表与模型表，之后再也区分不了「全新库」与「历史空壳库」。
+    注意 SQLite 连接不存在的路径会创建空库文件，本函数之后建表照常进行。
+    """
+    tables = set(sa.inspect(get_engine()).get_table_names()) - _IGNORED_TABLES
+    return not tables
+
+
+def adopt_fresh_schema() -> None:
+    """全新空库刚由 create_all 建成当前模型：stamp head 纳入迁移管理。
+
+    须在 `init_models()` 之后调用（表已建齐）。与 `alembic upgrade head` 的
+    差别：upgrade 会逐条回放 0001–0013（0001 是 create_all、其余幂等，实际
+    全为 no-op），stamp 只写版本行——结果等价，省一次全链回放；前提
+    「模型 == head」由质量闸门的 alembic check 保证。
+    """
+    cfg = Config()  # 不读 ini：config_file_name 为 None 时 env.py 会跳过 fileConfig
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    command.stamp(cfg, "head")
 
 
 def _gap(current: str, head: str) -> int | None:
@@ -122,7 +158,7 @@ def schema_status() -> dict:
             "managed": True,
             "current": None,
             "head": head,
-            "detail": "alembic_version 表为空：执行 python -m alembic upgrade head（或 stamp head）标记版本",
+            "detail": "alembic_version 表为空：执行 python -m alembic upgrade head 标记版本",
         }
     if len(versions) > 1:
         return {
@@ -133,7 +169,16 @@ def schema_status() -> dict:
             "detail": f"alembic_version 有 {len(versions)} 行（多 head 分支），与单链预期不符",
         }
     current = versions[0]
-    gap = _gap(current, head)
+    try:
+        gap = _gap(current, head)
+    except Exception as exc:  # noqa: BLE001 —— 迁移目录残缺时收敛为未就绪，不发 500
+        return {
+            "ok": False,
+            "managed": True,
+            "current": current,
+            "head": head,
+            "detail": f"迁移链解析失败：{exc}",
+        }
     if gap == 0:
         return {"ok": True, "managed": True, "current": current, "head": head, "detail": "与迁移 head 一致"}
     if gap is None:

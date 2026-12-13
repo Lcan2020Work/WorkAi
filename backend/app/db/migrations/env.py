@@ -15,7 +15,10 @@ from app.db.models import Base
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # disable_existing_loggers=False：应用进程内调用 command.*（启动自动 stamp、
+    # pytest）时不得把 workai.* 等已存在的 logger 永久禁用——那会让后续日志
+    # （含启动自检的 warning）静默失踪；CLI 独立进程行为不变。
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 config.set_main_option("sqlalchemy.url", get_settings().sqlalchemy_url)
 target_metadata = Base.metadata

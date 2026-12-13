@@ -13,7 +13,12 @@ from app.core.config import get_settings
 from app.core.errors import install_error_handlers
 from app.db import repository as repo
 from app.db.engine import db_ready, init_models
-from app.db.migration_status import log_startup_status, schema_status
+from app.db.migration_status import (
+    adopt_fresh_schema,
+    is_fresh_db,
+    log_startup_status,
+    schema_status,
+)
 from app.services import jobs, template_runner
 
 logging.basicConfig(
@@ -43,9 +48,23 @@ async def lifespan(_app: FastAPI):
             logger.error("启动恢复失败（已回退）：%s", restored.get("error"))
     except Exception:  # noqa: BLE001 —— 恢复钩子再坏也不能挡住服务启动
         logger.exception("启动恢复钩子异常")
+    # 全新空库探测必须在 init_db()（会建 legacy 表）之前：true 表示本次启动
+    # 将用 create_all 建出全套结构 = 当前模型 = 迁移 head，建表后自动 stamp head
+    # 纳管——否则 Docker 空卷首启会永远卡在「未纳管 503」。
+    fresh_db = False
+    try:
+        fresh_db = settings.db_auto_create and is_fresh_db()
+    except Exception:  # noqa: BLE001 —— 探测失败按非全新库处理，后续自检会报警
+        logger.exception("全新库探测失败（跳过自动纳管）")
     # 顺序：旧表 DDL（只读历史快照）→ 新模型建表 → 模板物化 → 就绪
     repo.init_db()
     init_models()
+    if fresh_db:
+        try:
+            adopt_fresh_schema()
+            logger.info("全新空库已自动纳入迁移管理（stamp head）")
+        except Exception:  # noqa: BLE001 —— 失败只告警：自检会报未纳管，可手工 upgrade
+            logger.exception("全新空库自动纳管失败（可手工执行 alembic upgrade head）")
     # 迁移自检（2026-12 事故后置）：create_all 只建缺失表、不补旧表新列，
     # 库版本落后会让新列永远缺失、界面静默降级。只告警不挡启动；
     # `/health/ready` 会以 503 暴露同一状态，跑完 upgrade 即恢复。

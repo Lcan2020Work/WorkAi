@@ -121,7 +121,7 @@
 
 ## ADR-014 质量与可观测
 
-- **决策**：`/health`（存活）与 `/health/ready`（真实 `SELECT 1` + journal_mode + `alembic_version` 与迁移 head 一致性核对：未纳管/落后/未知版本 → 503，实时判断免重启恢复；启动自检不一致打 warning，见 `app/db/migration_status.py`）；结构化日志 `workai.<domain>`；`scripts/smoke_api.py` 作为**每次发布的回归基线**（覆盖幂等/冲突/软删/变更流/旧接口回归）；`scripts/check_db.py` 作为迁移后体检；M1 起新服务层必须带单测。
+- **决策**：`/health`（存活）与 `/health/ready`（真实 `SELECT 1` + journal_mode + `alembic_version` 与迁移 head 一致性核对：未纳管/落后/未知版本 → 503，实时判断免重启恢复；全新空库首启由 create_all 建成后自动 stamp head 纳管；启动自检不一致打 warning，见 `app/db/migration_status.py`）；结构化日志 `workai.<domain>`；`scripts/smoke_api.py` 作为**每次发布的回归基线**（覆盖幂等/冲突/软删/变更流/旧接口回归）；`scripts/check_db.py` 作为迁移后体检；M1 起新服务层必须带单测。
 - **理由**：本地长期运行形态下，问题只能靠自检发现，没有人盯着控制台。
 
 ## ADR-015 配置驱动 IA（M0-C 落地）

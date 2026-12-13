@@ -14,6 +14,9 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+# 容器内排障/升级需要 `python -m alembic upgrade head`：alembic.ini 的
+# script_location 相对本文件（WORKDIR /app），少了它容器内命令直接报错。
+COPY alembic.ini ./
 
 # SQLite 数据目录，由 compose 挂载持久化卷
 RUN mkdir -p /app/data
