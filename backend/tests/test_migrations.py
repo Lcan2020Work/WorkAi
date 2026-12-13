@@ -844,8 +844,12 @@ def test_models_match_migration_head(alembic_cfg, db_file):
 #   app.db.migration_status._IGNORED_TABLES）；
 # - 0004/0005 回填审计的 _migration_*：0004 恒建；0005 的 log/rule 两张仅在
 #   legacy 表（log_entries / workflow_rules）存在时才建（has_table 守卫），
-#   且 TZ=UTC 机器上 _shift() 短路可能连 task 都不建——条目的语义是「允许」
-#   而非「应然」，收全名字以容忍不同前提；
+#   且配置时区（settings.local_timezone，默认 Asia/Shanghai）在迁移时刻偏移
+#   为 0 时（如 LOCAL_TIMEZONE=UTC，或冬季的 Europe/London），_shift() 直接
+#   短路，三张一张都不建——条目语义是「允许」而非「应然」，按 0005 审计表
+#   的可能命名集合收全，为将来旧库形态用例预留；当前用例只跑干净链路径，
+#   这些名字不会出现。若将来支持旧库形态（预建 legacy 表），需同步把 env.py
+#   的 LEGACY_TABLES 口径纳入本用例过滤，否则断言仍会因 5 张 legacy 表误报；
 # - 0007 以 raw DDL 建的 FTS5 虚表及其影子表走前缀匹配，不写死影子表名
 #   （search_index_config/content/data/docsize/idx，随 SQLite 版本可能有出入）。
 _NON_MODEL_TABLES = {
