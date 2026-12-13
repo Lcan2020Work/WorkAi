@@ -870,8 +870,9 @@ def _is_fts5_table(name):
 def _schema_objects(path):
     """sqlite_master 的 {(对象名, 类型)} 集合（table / view / trigger，index 除外）。
 
-    用 (name, type) 元组而非 {name: type} 字典：触发器与表共享独立命名空间、
-    允许同名，字典会折叠后者覆盖前者，导致同名表被误报成「模型多出」。
+    用 (name, type) 元组而非 {name: type} 字典：触发器与表各自独立命名、允许同名，
+    同名两行在字典里会互相覆盖——触发器建得晚则表被折叠成「模型多出」，
+    表建得晚则触发器直接消失（假绿）；元组键两种顺序都留得下。
     """
     with sqlite3.connect(path) as conn:
         return {
@@ -905,7 +906,7 @@ def test_migration_schema_matches_models_exactly(alembic_cfg, db_file):
     expected = set(Base.metadata.tables)
     extra = sorted(actual - expected)
     missing = sorted(expected - actual)
-    extra_objects = sorted(name for name, typ in objects if typ in ("view", "trigger"))
+    extra_objects = sorted({name for name, typ in objects if typ in ("view", "trigger")})
     assert not extra and not missing and not extra_objects, (
         f"迁移链与模型结构不一致\n"
         f"  库多余（C 类漂移或白名单缺失）：{extra}\n"
