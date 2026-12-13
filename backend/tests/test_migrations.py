@@ -832,7 +832,7 @@ def test_models_match_migration_head(alembic_cfg, db_file):
     效力边界（评审实测）：0001_baseline 的 upgrade 本身就是当前模型 create_all，
     起点自证循环，「模型加列/加表却漏写迁移」探测不到；env.py 的 include_object
     豁免「库里有、模型没有」的表，raw DDL 表（如 FTS5 search_index）也不比对——
-    后者（C 类）由下方的表清单反向断引用例兜底；「模型漏写迁移」方向仍靠迁移评审。
+    后者（C 类）由下方的表清单反向断言用例兜底；「模型漏写迁移」方向仍靠迁移评审。
     """
     command.upgrade(alembic_cfg, HEAD)
     command.check(alembic_cfg)
@@ -840,12 +840,20 @@ def test_models_match_migration_head(alembic_cfg, db_file):
 
 # 迁移链合法产生的非模型表（反向断言的固定白名单）：
 # - alembic 自管的版本表；
-# - 0004/0005 回填审计的 _migration_* 残留；
+# - SQLite 内部表 sqlite_sequence（AUTOINCREMENT 记账，口径同
+#   app.db.migration_status._IGNORED_TABLES）；
+# - 0004/0005 回填审计的 _migration_*：0004 恒建；0005 的 log/rule 两张仅在
+#   legacy 表（log_entries / workflow_rules）存在时才建（has_table 守卫），
+#   且 TZ=UTC 机器上 _shift() 短路可能连 task 都不建——条目的语义是「允许」
+#   而非「应然」，收全名字以容忍不同前提；
 # - 0007 以 raw DDL 建的 FTS5 虚表及其影子表走前缀匹配，不写死影子表名
 #   （search_index_config/content/data/docsize/idx，随 SQLite 版本可能有出入）。
 _NON_MODEL_TABLES = {
     "alembic_version",
+    "sqlite_sequence",
     "_migration_0004_backfill",
+    "_migration_0005_log_timer",
+    "_migration_0005_rule_timer",
     "_migration_0005_task_timer",
 }
 
