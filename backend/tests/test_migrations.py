@@ -831,11 +831,50 @@ def test_models_match_migration_head(alembic_cfg, db_file):
     列/类型层面冲突：迁移多建列、模型有列库里没有、类型不一致、模型表缺失。
     效力边界（评审实测）：0001_baseline 的 upgrade 本身就是当前模型 create_all，
     起点自证循环，「模型加列/加表却漏写迁移」探测不到；env.py 的 include_object
-    豁免「库里有、模型没有」的表，raw DDL 表（如 FTS5 search_index）也不比对。
-    这两类漂移仍靠迁移评审兜底。
+    豁免「库里有、模型没有」的表，raw DDL 表（如 FTS5 search_index）也不比对——
+    后者（C 类）由下方的表清单反向断引用例兜底；「模型漏写迁移」方向仍靠迁移评审。
     """
     command.upgrade(alembic_cfg, HEAD)
     command.check(alembic_cfg)
+
+
+# 迁移链合法产生的非模型表（反向断言的固定白名单）：
+# - alembic 自管的版本表；
+# - 0004/0005 回填审计的 _migration_* 残留；
+# - 0007 以 raw DDL 建的 FTS5 虚表及其影子表走前缀匹配，不写死影子表名
+#   （search_index_config/content/data/docsize/idx，随 SQLite 版本可能有出入）。
+_NON_MODEL_TABLES = {
+    "alembic_version",
+    "_migration_0004_backfill",
+    "_migration_0005_task_timer",
+}
+
+
+def _is_fts5_table(name):
+    return name == "search_index" or name.startswith("search_index_")
+
+
+def test_migration_tables_match_models_exactly(alembic_cfg, db_file):
+    """表清单反向断言：迁移链建出的表（剔除已知非模型产物）必须与模型精确相等。
+
+    堵 C 类漂移盲区：env.py 的 include_object 豁免「库里有、模型没有」的表，
+    `command.check`（上一条用例）对此永远绿灯；这里直接对 sqlite_master 清单
+    做集合比对，迁移多建、模型没有的表会原形毕露。白名单只收合法非模型产物
+    （见 _NON_MODEL_TABLES 与 FTS5 前缀）——新增条目必须是一次人过目迁移、
+    确认该表应该存在的结果。
+    反向（模型多出、迁移没建）这里抓不到：0001_baseline 起点是 create_all
+    当前模型，两边天然同时多出（自证循环），仍靠迁移评审兜底。
+    """
+    command.upgrade(alembic_cfg, HEAD)
+    actual = {t for t in _tables(db_file) if t not in _NON_MODEL_TABLES and not _is_fts5_table(t)}
+    expected = set(Base.metadata.tables)
+    extra = sorted(actual - expected)
+    missing = sorted(expected - actual)
+    assert not extra and not missing, (
+        f"迁移链与模型表清单不一致\n"
+        f"  库多余（C 类漂移或白名单缺失）：{extra}\n"
+        f"  模型多出（漏写迁移？）：{missing}"
+    )
 
 
 # ══ TD-36：三域 tags 并轨（0013）═════════════════════════════════════
