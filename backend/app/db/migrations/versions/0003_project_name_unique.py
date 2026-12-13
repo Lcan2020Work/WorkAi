@@ -19,7 +19,7 @@ tasks.project_id 的指向变化属于服务端内部的归属修正，不是一
 """
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 revision = "0003_project_name_unique"
 down_revision = "0002_data_bridge"
@@ -30,6 +30,13 @@ INDEX_NAME = "uq_project_owner_name_active"
 
 
 def upgrade() -> None:
+    if context.is_offline_mode():
+        # 合并重复行要读行、补索引要先 get_indexes，均无法在 MockConnection 上渲染。
+        # 干净库在线路径本即 no-op（0001 走 create_all 用当前模型已建出部分唯一索引，
+        # 下方 get_indexes 判断会跳过），离线整段跳过与在线干净库结果一致。
+        # 已知取舍：从 ≤0002 旧备份预览升级时，离线脚本不含本索引 DDL——在线升级
+        # 不受影响（get_indexes 判断照常补建）。
+        return
     bind = op.get_bind()
     if not sa.inspect(bind).has_table("projects"):
         return  # 干净库由 create_all / 0001 基线带上索引，这里无需处理
@@ -97,6 +104,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if context.is_offline_mode():
+        # drop_index 依赖 get_indexes 判断存在性，无法离线求值；与 upgrade 对称跳过。
+        return
     bind = op.get_bind()
     if not sa.inspect(bind).has_table("projects"):
         return

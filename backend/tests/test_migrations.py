@@ -8,6 +8,7 @@
 `DATABASE_PATH` 由 `db_file` fixture 指到临时文件，不会碰到 `backend/data/worklog_data.db`。
 """
 
+import io
 import json
 import sqlite3
 import warnings
@@ -913,6 +914,32 @@ def test_migration_schema_matches_models_exactly(alembic_cfg, db_file):
         f"  模型多出（漏写迁移？）：{missing}\n"
         f"  视图/触发器（模型不管理，出现即漂移）：{extra_objects}"
     )
+
+
+def test_offline_sql_renders_full_chain(alembic_cfg):
+    """全链 `alembic upgrade --sql` 必须能离线渲染（建议 4 回归）。
+
+    0002/0003 在离线 --sql 下整段跳过（读行逻辑无法在 MockConnection 上渲染；
+    全链渲染时 0003 的索引由 0001 的 create_all 随当前模型带出）。修复前
+    `sa.inspect(MockConnection)` 在 0002 升级、0003 升级/降级各抛
+    NoInspectionAvailable。本用例只锁「渲染不炸 + 关键 DDL 在场」，不校
+    数据段语义；将来新增迁移若误用 inspect/读行，这里会先红。
+    """
+    buf = io.StringIO()
+    alembic_cfg.output_buffer = buf
+    command.upgrade(alembic_cfg, HEAD, sql=True)
+    sql = buf.getvalue()
+    # 0001 的 create_all 照常出 DDL：MockConnection 的 _run_ddl_visitor 强制 checkfirst=False
+    assert "CREATE TABLE tasks" in sql
+    # 末版本标记在场：0004..0013 全部渲染完成
+    assert "UPDATE alembic_version SET version_num='0013_tag_unification'" in sql
+
+    # 降级侧：0003/0002 的 downgrade 修复前同样抛 NoInspectionAvailable
+    buf2 = io.StringIO()
+    alembic_cfg.output_buffer = buf2
+    command.downgrade(alembic_cfg, "0003:0002", sql=True)
+    command.downgrade(alembic_cfg, "0002:0001", sql=True)
+    assert "version_num='0001_baseline'" in buf2.getvalue()
 
 
 # ══ TD-36：三域 tags 并轨（0013）═════════════════════════════════════

@@ -7,14 +7,16 @@ Create Date: 2026-11-30
 原则：
   1. 只复制不删除，旧表原样保留（随时可 downgrade 回滚）；
   2. 幂等：tasks.client_uuid 记 'legacy:<旧id>'，重复执行不会二次插入；
-  3. 迁移后补写 change_log，保证多设备增量拉取能拿到历史数据。
+  3. 迁移后补写 change_log，保证多设备增量拉取能拿到历史数据；
+  4. 离线 --sql 下整段跳过：纯数据桥接无 DDL，读行逻辑无法在 MockConnection
+     上渲染；干净库在线行为本即早退（log_entries 不存在），跳过与之一致。
 """
 
 import json
 from datetime import datetime
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 revision = "0002_data_bridge"
 down_revision = "0001_baseline"
@@ -74,6 +76,11 @@ def _ensure_local_user(bind, now):
 
 
 def upgrade() -> None:
+    if context.is_offline_mode():
+        # 读行 + 逐行 INSERT 无法在 MockConnection 上渲染——Alembic 注入的 execute
+        # 不返回结果集（.mappings()/.scalar()/.lastrowid 全不可用），守卫放行也只会
+        # 死在下一行。与 0004 起的离线口径一致：数据段跳过，只出 DDL（本迁移无 DDL）。
+        return
     bind = op.get_bind()
     inspector = sa.inspect(bind)
     if not inspector.has_table("log_entries"):
@@ -227,6 +234,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if context.is_offline_mode():
+        # 全为依赖 has_table 守卫的数据删除（守卫无法离线求值），整段跳过；
+        # 与 upgrade 对称，0004 起的离线口径只出 DDL。
+        return
     bind = op.get_bind()
     if not sa.inspect(bind).has_table("tasks"):
         return
