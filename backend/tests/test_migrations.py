@@ -832,7 +832,7 @@ def test_models_match_migration_head(alembic_cfg, db_file):
     效力边界（评审实测）：0001_baseline 的 upgrade 本身就是当前模型 create_all，
     起点自证循环，「模型加列/加表却漏写迁移」探测不到；env.py 的 include_object
     豁免「库里有、模型没有」的表，raw DDL 表（如 FTS5 search_index）也不比对——
-    后者（C 类）由下方的表清单反向断言用例兜底；「模型漏写迁移」方向仍靠迁移评审。
+    后者（C 类）由下方的结构反向断言用例兜底；「模型漏写迁移」方向仍靠迁移评审。
     """
     command.upgrade(alembic_cfg, HEAD)
     command.check(alembic_cfg)
@@ -868,10 +868,14 @@ def _is_fts5_table(name):
 
 
 def _schema_objects(path):
-    """sqlite_master 的 {对象名: 类型}（table / view / trigger，index 除外）。"""
+    """sqlite_master 的 {(对象名, 类型)} 集合（table / view / trigger，index 除外）。
+
+    用 (name, type) 元组而非 {name: type} 字典：触发器与表共享独立命名空间、
+    允许同名，字典会折叠后者覆盖前者，导致同名表被误报成「模型多出」。
+    """
     with sqlite3.connect(path) as conn:
         return {
-            r[0]: r[1]
+            (r[0], r[1])
             for r in conn.execute(
                 "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view', 'trigger')"
             )
@@ -879,7 +883,7 @@ def _schema_objects(path):
 
 
 def test_migration_schema_matches_models_exactly(alembic_cfg, db_file):
-    """结构反向断言：迁移链建出的表/视图/触发器必须与模型（+白名单）精确对齐。
+    """结构反向断言：迁移链建出的表必须与模型（+白名单）精确相等，视图与触发器必须为空。
 
     堵 C 类漂移盲区：env.py 的 include_object 豁免「库里有、模型没有」的表，
     `command.check`（上一条用例）对此永远绿灯；这里直接对 sqlite_master 清单
@@ -895,13 +899,13 @@ def test_migration_schema_matches_models_exactly(alembic_cfg, db_file):
     objects = _schema_objects(db_file)
     actual = {
         name
-        for name, typ in objects.items()
+        for name, typ in objects
         if typ == "table" and name not in _NON_MODEL_TABLES and not _is_fts5_table(name)
     }
     expected = set(Base.metadata.tables)
     extra = sorted(actual - expected)
     missing = sorted(expected - actual)
-    extra_objects = sorted(name for name, typ in objects.items() if typ in ("view", "trigger"))
+    extra_objects = sorted(name for name, typ in objects if typ in ("view", "trigger"))
     assert not extra and not missing and not extra_objects, (
         f"迁移链与模型结构不一致\n"
         f"  库多余（C 类漂移或白名单缺失）：{extra}\n"
