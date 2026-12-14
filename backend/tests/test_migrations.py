@@ -11,6 +11,7 @@
 import importlib.util
 import io
 import json
+import re
 import sqlite3
 import warnings
 from pathlib import Path
@@ -731,6 +732,26 @@ _TABLES_ADDED_AFTER_0005 = (
     "recurrences",
 )
 
+_0006_TO_0011_PREFIXES = ("0006_", "0007_", "0008_", "0009_", "0010_", "0011_")
+_CREATE_TABLE_RE = re.compile(r"op\.create_table\(\s*[\"'](\w+)[\"']")
+_VIRTUAL_TABLE_RE = re.compile(r"CREATE VIRTUAL TABLE (\w+)")
+
+
+def _tables_created_by_migrations_0006_to_0011():
+    """扫描 0006–0011 迁移源码的建表目标（op.create_table 字面量 + FTS5 虚表
+    DDL），作为 _TABLES_ADDED_AFTER_0005 的独立标尺：漏登记的表不会被拆，
+    建表分支被 has_table 守卫跳过，而对账因 0001 create_all 已按模型建好该表
+    照样绿——拆除前后差集对漏登记无能为力（S-1 回放实证），只有源码能反查。"""
+    versions = BACKEND / "app" / "db" / "migrations" / "versions"
+    names = set()
+    for path in sorted(versions.glob("*.py")):
+        if not path.name.startswith(_0006_TO_0011_PREFIXES):
+            continue
+        source = path.read_text(encoding="utf-8")
+        names.update(_CREATE_TABLE_RE.findall(source))
+        names.update(_VIRTUAL_TABLE_RE.findall(source))
+    return names
+
 
 def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_file):
     """旧库全链对账：拆回 0005 时代再升 HEAD，0006–0011 的建表/补列/建索引
@@ -747,10 +768,20 @@ def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_fil
     （partial），另比模型表列集合；唯一约束的自动索引归表定义管，不在
     对账面。
     """
+    # 静态标尺最先验：拆除列表必须与 0006–0011 迁移源码一一对应（评审 S-1）。
+    # 漏登记的表不会被拆、建表分支被 has_table 守卫跳过，而对账因 0001
+    # create_all 已按模型建好该表照样绿——回放实证：仅差集断言时删列表项仍绿
+    sourced = _tables_created_by_migrations_0006_to_0011()
+    listed = set(_TABLES_ADDED_AFTER_0005)
+    assert sourced == listed, (
+        "拆除列表与 0006–0011 迁移源码不一致：\n"
+        f"  迁移有、列表漏登记：{sorted(sourced - listed)}\n"
+        f"  列表多登记（拼错/多余？）：{sorted(listed - sourced)}"
+    )
     command.upgrade(alembic_cfg, BEFORE_0006)
     # 拆前快照：列表里的表（search_index 除外——FTS5 虚表 0001 不建）必须都在
-    # 旧库里，否则拼错的表名会被 DROP IF EXISTS 静默，且拆后的 left 断言与
-    # 列表自指、同样查不到它（评审 C-1）
+    # 旧库里，否则拼错的表名会被 DROP IF EXISTS 静默；拆后的差集断言虽能兜底，
+    # 在动手前先报更早、定位更直接（评审 C-1）
     before = _tables(db_file)
     typo = set(_TABLES_ADDED_AFTER_0005) - before - {"search_index"}
     assert not typo, f"_TABLES_ADDED_AFTER_0005 里有旧库不存在的表名（拼错？）：{sorted(typo)}"
@@ -775,10 +806,17 @@ def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_fil
         left_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")} & LOGIN_COLUMNS
         assert not left_cols, f"登录三列没拆干净（循环被改坏？）：{sorted(left_cols)}"
         conn.commit()
-    # DROP TABLE IF EXISTS 对拼错的表名静默：18 个条目每条都是覆盖承重墙，
-    # 拆完必须确认一张不剩，否则对应迁移守卫跳过、对账静默降级（评审建议 3）
-    left = set(_TABLES_ADDED_AFTER_0005) & _tables(db_file)
-    assert not left, f"旧库拆除没生效（表名拼错？）：{sorted(left)}"
+    # 拆除前后取差集：DROP TABLE IF EXISTS 对拼错静默、循环也可能带进列表外的表，
+    # 实际拆除必须恰好等于列表减 search_index（search_index 本就不存在，不进差集）。
+    # 漏登记这道题它答不了——循环按列表拆、两侧同时缺席差集恒等，由开头的迁移
+    # 源码标尺兜住（S-1 回放实证：删列表项时仅差集断言仍绿）
+    dropped = before - _tables(db_file)
+    expected = set(_TABLES_ADDED_AFTER_0005) - {"search_index"}
+    assert dropped == expected, (
+        "拆除对象与 _TABLES_ADDED_AFTER_0005 不一致：\n"
+        f"  少拆（拼错/漏登记？）：{sorted(expected - dropped)}\n"
+        f"  多拆（列表外的表被删？）：{sorted(dropped - expected)}"
+    )
 
     command.upgrade(alembic_cfg, HEAD)
 
