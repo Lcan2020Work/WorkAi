@@ -16,6 +16,8 @@
 > **2026-12-05 状态**：M1 **已收工（v0.7.0，tag 已打未 push）**——P0 回归修复（`c1ff50e`）→ B7 结构收敛 α+β（`73a02d0`/`cf67c5f`：`api/v1/routers/` 迁移 + `modules/work`、`shared/sync` 样板域 + ADR-018）→ B8 收工（格式化 `d55677a` 单独提交 + 版本 bump 0.7.0 + REQUIREMENTS 两处回写 + `iterations/M1.md`），`quality_gate --release` **10/10 退出码 0**；详见 [MILESTONES.md §三](20-PLANNING/MILESTONES.md)、[B7-STRUCTURE.md](20-PLANNING/B7-STRUCTURE.md) 与 [iterations/M1.md](iterations/M1.md)。
 >
 > **2026-12-07 状态**：M2 **已开工**——开工文档两件已建：`LOCAL-BRIDGE.md`（IPC 八通道 + PathGuard 八条规则 + D-13～D-17）与 `信息管理.md`（captures/materials/events 三表契约 + 首屏三卡接真 + sync 扩三 entity + FTS5 设计 + D-18～D-22）；SECURITY §五 与 FEATURE-MATRIX 已回写；新登记 TD-33～TD-37。开工前基线重跑：**pytest 243 passed + 6 skipped = 249**（本机环境补装 `pyjwt`/`argon2-cffi` 后才可收集——M4a 依赖曾缺失）。
+>
+> **2026-12-15 状态**：M0–M4 全部收工（v1.0.1），迁移测试加固评审链已闭环（HEAD `ab7e9d4`）；**M5 开工文档已建**：[20-PLANNING/PROD.md](20-PLANNING/PROD.md)（目标/范围/开放理由与防火墙清单/批次 M5-A～F/验收十项/待拍板 D1～D5）。当前测试基线 **409 passed / 3 skipped**。D1（云主机与域名）与 D2（线上主库形态）需在 M5-A/M5-C 开工前拍板。
 
 产品一句话：**把「工作计划 + 项目管控 + 资料收集 + 复盘成长」集中到一个人可长期使用的 AI 工作台**，减少翻盘与反复打开项目目录（需求 2 是灵魂，M2 兑现）。
 
@@ -35,6 +37,7 @@ docs/
 │   └── SECURITY.md              角色×数据范围×权限点、本地文件桥、网络姿态
 ├── 20-PLANNING/               ← 计划层
 │   ├── MILESTONES.md            M0–M7 排期、验收口径、风险登记册
+│   ├── PROD.md                  M5 开工文档：线上部署/反代与安全/3-2-1 备份/PG 验证/灰度回滚（2026-12-15 建立）
 │   ├── B7-STRUCTURE.md          B7 结构收敛取证与开工方案（2026-12-05，P0 已修复；α+β 已落地；B8 已收工）
 │   └── FEATURE-MATRIX.md        六大板块 × P0/P1/P2 完备性矩阵
 ├── 30-PRODUCT/                ← 板块级 PRD（M1 起按需创建，一个板块一份）
