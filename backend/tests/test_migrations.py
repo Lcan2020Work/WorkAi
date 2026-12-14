@@ -734,14 +734,18 @@ _TABLES_ADDED_AFTER_0005 = (
 
 def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_file):
     """旧库全链对账：拆回 0005 时代再升 HEAD，0006–0011 的建表/补列/建索引
-    分支必须全部真跑，且库内显式索引（name/unique/columns）与列集合与模型精确一致。
+    分支必须全部真跑，且库内显式索引（name/unique/columns/partial）与列集合与模型
+    精确一致。
 
     为什么需要这条（0004–0013 盲区排查结论）：干净链用例断言的是 0001
-    create_all 按模型建出的产物；0006 的「旧库」用例不拆对象（守卫跳过）；
-    0007/0008/0009 的 old-db 用例只断表/列存在；0010/0011 零用例。迁移侧
-    ~30 个 create_index 的名字/参数此前零断言——实测 0006 索引名改 _v2、
-    0011 部分唯一 unique 关掉，全量测试仍绿。本用例按 origin='c'（显式
-    CREATE INDEX）对账；唯一约束的自动索引归表定义管，不在对账面。
+    create_all 按模型建出的产物；0006 的「旧库」用例原先不拆对象（守卫
+    跳过，已在本文件 test_0006 补拆除）；0007/0008/0009 的 old-db 用例
+    只断表/列存在；0010/0011 零用例。迁移侧 0006–0011 共 45 个索引名
+    （create_index 去重后）的名字/参数此前零断言——实测 0006 索引名改
+    _v2、0011 部分唯一 unique 关掉，全量测试仍绿。本用例按 origin='c'
+    （显式 CREATE INDEX）对账四要素：索引名、unique 位、列序、部分谓词位
+    （partial），另比模型表列集合；唯一约束的自动索引归表定义管，不在
+    对账面。
     """
     command.upgrade(alembic_cfg, BEFORE_0006)
     with sqlite3.connect(db_file) as conn:
@@ -754,7 +758,14 @@ def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_fil
         user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
         if "ext" in user_cols:
             conn.execute("ALTER TABLE users DROP COLUMN ext")
+        # 登录三列也要拆：0006 的补列分支按列守卫，留着就永远跳过（评审 W-1）
+        for column in sorted(LOGIN_COLUMNS & user_cols):
+            conn.execute(f"ALTER TABLE users DROP COLUMN {column}")
         conn.commit()
+    # DROP TABLE IF EXISTS 对拼错的表名静默：18 个条目每条都是覆盖承重墙，
+    # 拆完必须确认一张不剩，否则对应迁移守卫跳过、对账静默降级（评审建议 3）
+    left = set(_TABLES_ADDED_AFTER_0005) & _tables(db_file)
+    assert not left, f"旧库拆除没生效（表名拼错？）：{sorted(left)}"
 
     command.upgrade(alembic_cfg, HEAD)
 
@@ -763,7 +774,13 @@ def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_fil
     for table_name, table in Base.metadata.tables.items():
         model_columns[table_name] = {c.name for c in table.columns}
         for ix in table.indexes:
-            model_indexes[ix.name] = (table_name, bool(ix.unique), tuple(c.name for c in ix.columns))
+            partial = ix.dialect_options["sqlite"].get("where") is not None
+            model_indexes[ix.name] = (
+                table_name,
+                bool(ix.unique),
+                tuple(c.name for c in ix.columns),
+                partial,
+            )
 
     actual_indexes = {}
     actual_columns = {}
@@ -771,11 +788,11 @@ def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_fil
         for table_name in _tables(db_file):
             actual_columns[table_name] = {r[1] for r in conn.execute(f"PRAGMA table_info('{table_name}')")}
             for row in conn.execute(f"PRAGMA index_list('{table_name}')"):
-                name, unique, origin = row[1], row[2], row[3]
+                name, unique, origin, partial = row[1], row[2], row[3], row[4]
                 if origin != "c":
                     continue
                 columns = [r[2] for r in conn.execute(f"PRAGMA index_info('{name}')")]
-                actual_indexes[name] = (table_name, bool(unique), tuple(columns))
+                actual_indexes[name] = (table_name, bool(unique), tuple(columns), bool(partial))
 
     missing = sorted(set(model_indexes) - set(actual_indexes))
     extra = sorted(set(actual_indexes) - set(model_indexes))
