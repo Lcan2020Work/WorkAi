@@ -806,16 +806,16 @@ def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_fil
         left_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")} & LOGIN_COLUMNS
         assert not left_cols, f"登录三列没拆干净（循环被改坏？）：{sorted(left_cols)}"
         conn.commit()
-    # 拆除前后取差集：DROP TABLE IF EXISTS 对拼错静默、循环也可能带进列表外的表，
-    # 实际拆除必须恰好等于列表减 search_index（search_index 本就不存在，不进差集）。
-    # 漏登记这道题它答不了——循环按列表拆、两侧同时缺席差集恒等，由开头的迁移
-    # 源码标尺兜住（S-1 回放实证：删列表项时仅差集断言仍绿）
+    # 拆除前后取差集：防的是循环被改坏——不按列表拆（被删/被条件化/变量被改）
+    # 会少拆，循环里混进列表外的 DROP 会多拆。拼错与漏登记走不到这里：拼错先红
+    # 于源码标尺「列表多登记」与拆前 typo 断言，漏登记先红于源码标尺（差集按
+    # 列表拆、两侧同时缺席恒等，答不了漏登记——S-1 回放实证：删列表项时仍绿）
     dropped = before - _tables(db_file)
     expected = set(_TABLES_ADDED_AFTER_0005) - {"search_index"}
     assert dropped == expected, (
         "拆除对象与 _TABLES_ADDED_AFTER_0005 不一致：\n"
-        f"  少拆（拼错/漏登记？）：{sorted(expected - dropped)}\n"
-        f"  多拆（列表外的表被删？）：{sorted(dropped - expected)}"
+        f"  少拆（循环被改坏？）：{sorted(expected - dropped)}\n"
+        f"  多拆（循环带进了列表外的对象？）：{sorted(dropped - expected)}"
     )
 
     command.upgrade(alembic_cfg, HEAD)
