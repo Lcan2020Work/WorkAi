@@ -440,6 +440,14 @@ def test_0006_adds_refresh_tokens_and_login_columns(alembic_cfg, db_file):
     """旧库补结构：新列带默认值；refresh_tokens 列/索引齐备且 hash 唯一。"""
     command.upgrade(alembic_cfg, BEFORE_0006)
     with sqlite3.connect(db_file) as conn:
+        # 0001 是 create_all：升到 0005 时新表与登录三列已被提前建出，不拆回
+        # 「真旧库」，0006 的 has_table/has_column 守卫必然跳过，断言命中的就是
+        # 模型侧产物（0006 索引名改 _v2 实测本用例仍绿——0004–0013 盲区排查）。
+        # 删掉后升级走的是迁移自己的建表/补列 DDL。
+        conn.execute("DROP TABLE IF EXISTS refresh_tokens")
+        user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+        for column in sorted(LOGIN_COLUMNS & user_cols):
+            conn.execute(f"ALTER TABLE users DROP COLUMN {column}")
         conn.execute(
             "INSERT INTO users (username, display_name, role, created_at, updated_at)"
             " VALUES ('u1', 'U1', 'member', '2026-12-02 00:00:00', '2026-12-02 00:00:00')"
@@ -698,6 +706,99 @@ def test_0009_downgrade_removes_assistant_tables(alembic_cfg, db_file):
     left = ASSISTANT_TABLES & _tables(db_file)
     assert not left, f"AI 助手域表没删干净：{sorted(left)}"
     assert "submitted_at" not in _review_columns(db_file)
+
+
+# ══ 旧库全链对账：0006–0011 的迁移分支 vs 模型 ══════════════════════════
+# 0006–0011 引入的表（0005 时代的库没有；子表在前，防御性删除顺序）。
+_TABLES_ADDED_AFTER_0005 = (
+    "refresh_tokens",
+    "document_stats",
+    "document_versions",
+    "documents",
+    "report_comments",
+    "assistant_messages",
+    "conversations",
+    "reviews",
+    "materials",
+    "file_nodes",
+    "file_roots",
+    "events",
+    "captures",
+    "search_index",
+    "experience",
+    "ranking_snapshot",
+    "app_settings",
+    "recurrences",
+)
+
+
+def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_file):
+    """旧库全链对账：拆回 0005 时代再升 HEAD，0006–0011 的建表/补列/建索引
+    分支必须全部真跑，且库内显式索引（name/unique/columns）与列集合与模型精确一致。
+
+    为什么需要这条（0004–0013 盲区排查结论）：干净链用例断言的是 0001
+    create_all 按模型建出的产物；0006 的「旧库」用例不拆对象（守卫跳过）；
+    0007/0008/0009 的 old-db 用例只断表/列存在；0010/0011 零用例。迁移侧
+    ~30 个 create_index 的名字/参数此前零断言——实测 0006 索引名改 _v2、
+    0011 部分唯一 unique 关掉，全量测试仍绿。本用例按 origin='c'（显式
+    CREATE INDEX）对账；唯一约束的自动索引归表定义管，不在对账面。
+    """
+    command.upgrade(alembic_cfg, BEFORE_0006)
+    with sqlite3.connect(db_file) as conn:
+        for table in _TABLES_ADDED_AFTER_0005:
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        conn.execute("DROP INDEX IF EXISTS ix_projects_client_uuid")
+        project_cols = {r[1] for r in conn.execute("PRAGMA table_info(projects)")}
+        if "client_uuid" in project_cols:
+            conn.execute("ALTER TABLE projects DROP COLUMN client_uuid")
+        user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+        if "ext" in user_cols:
+            conn.execute("ALTER TABLE users DROP COLUMN ext")
+        conn.commit()
+
+    command.upgrade(alembic_cfg, HEAD)
+
+    model_indexes = {}
+    model_columns = {}
+    for table_name, table in Base.metadata.tables.items():
+        model_columns[table_name] = {c.name for c in table.columns}
+        for ix in table.indexes:
+            model_indexes[ix.name] = (table_name, bool(ix.unique), tuple(c.name for c in ix.columns))
+
+    actual_indexes = {}
+    actual_columns = {}
+    with sqlite3.connect(db_file) as conn:
+        for table_name in _tables(db_file):
+            actual_columns[table_name] = {r[1] for r in conn.execute(f"PRAGMA table_info('{table_name}')")}
+            for row in conn.execute(f"PRAGMA index_list('{table_name}')"):
+                name, unique, origin = row[1], row[2], row[3]
+                if origin != "c":
+                    continue
+                columns = [r[2] for r in conn.execute(f"PRAGMA index_info('{name}')")]
+                actual_indexes[name] = (table_name, bool(unique), tuple(columns))
+
+    missing = sorted(set(model_indexes) - set(actual_indexes))
+    extra = sorted(set(actual_indexes) - set(model_indexes))
+    common = model_indexes.keys() & actual_indexes.keys()
+    mismatched = sorted(n for n in common if model_indexes[n] != actual_indexes[n])
+    assert not missing and not extra and not mismatched, (
+        "旧库升级 0006–0011 后与模型不一致：\n"
+        f"  迁移缺（模型有、库没有）：{missing}\n"
+        f"  迁移多（库有、模型没有）：{extra}\n"
+        f"  参数漂移（模型 vs 库）：{[(n, model_indexes[n], actual_indexes[n]) for n in mismatched]}"
+    )
+
+    column_diffs = {}
+    for table_name in sorted(model_columns):
+        actual = actual_columns.get(table_name)
+        if actual is None:
+            column_diffs[table_name] = "table missing"
+        elif model_columns[table_name] != actual:
+            column_diffs[table_name] = {
+                "model-only": sorted(model_columns[table_name] - actual),
+                "db-only": sorted(actual - model_columns[table_name]),
+            }
+    assert not column_diffs, f"旧库升级后列集合与模型不一致：{column_diffs}"
 
 
 # ══ TD-32：0012 规则词表迁 tasks（纯数据迁移）═══════════════════════
