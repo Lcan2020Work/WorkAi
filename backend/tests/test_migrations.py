@@ -748,6 +748,12 @@ def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_fil
     对账面。
     """
     command.upgrade(alembic_cfg, BEFORE_0006)
+    # 拆前快照：列表里的表（search_index 除外——FTS5 虚表 0001 不建）必须都在
+    # 旧库里，否则拼错的表名会被 DROP IF EXISTS 静默，且拆后的 left 断言与
+    # 列表自指、同样查不到它（评审 C-1）
+    before = _tables(db_file)
+    typo = set(_TABLES_ADDED_AFTER_0005) - before - {"search_index"}
+    assert not typo, f"_TABLES_ADDED_AFTER_0005 里有旧库不存在的表名（拼错？）：{sorted(typo)}"
     with sqlite3.connect(db_file) as conn:
         for table in _TABLES_ADDED_AFTER_0005:
             conn.execute(f"DROP TABLE IF EXISTS {table}")
@@ -759,8 +765,15 @@ def test_0006_to_0011_old_db_migration_branches_match_models(alembic_cfg, db_fil
         if "ext" in user_cols:
             conn.execute("ALTER TABLE users DROP COLUMN ext")
         # 登录三列也要拆：0006 的补列分支按列守卫，留着就永远跳过（评审 W-1）
+        # 拆前先验子集：LOGIN_COLUMNS 与库列名漂移时交集为空、循环空转，
+        # 0006 守卫照旧跳过且列对账仍绿（评审 C-2）
+        assert LOGIN_COLUMNS <= user_cols, (
+            f"旧库缺登录三列，拆列空转 → 0006 守卫会跳过：{sorted(LOGIN_COLUMNS - user_cols)}"
+        )
         for column in sorted(LOGIN_COLUMNS & user_cols):
             conn.execute(f"ALTER TABLE users DROP COLUMN {column}")
+        left_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")} & LOGIN_COLUMNS
+        assert not left_cols, f"登录三列没拆干净（循环被改坏？）：{sorted(left_cols)}"
         conn.commit()
     # DROP TABLE IF EXISTS 对拼错的表名静默：18 个条目每条都是覆盖承重墙，
     # 拆完必须确认一张不剩，否则对应迁移守卫跳过、对账静默降级（评审建议 3）
