@@ -2,7 +2,8 @@
 # 构建上下文为 frontend/，配套 frontend/.dockerignore 排除 node_modules / dist / android
 
 # ---------- 阶段一：构建静态资源 ----------
-FROM node:20-alpine AS build
+# 与 package.json 的 engines（>=22.12.0）对齐：node:20 已 EOL，部分依赖（tar 8.2+）也要求 Node 22
+FROM node:22-alpine AS build
 
 WORKDIR /app
 
