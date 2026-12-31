@@ -134,7 +134,7 @@
 
 | 批次 | 内容 | 依赖 | 状态 |
 | --- | --- | --- | --- |
-| **M5-A 部署基线与发布脚本** | `compose.prod.yml`（版本变量/不发布 8000、8080/网络隔离）+ `scripts/deploy.sh`（备份→预览→升级→就绪→冒烟）+ 生产 `.env` 清单（同步 `.env.example` + 配置对账用例）+ `/health/ready` 接入部署判定 + 首次部署手册（DEPLOYMENT 新章） | D1 | ⏳ |
+| **M5-A 部署基线与发布脚本** | `compose.prod.yml`（版本变量/不发布 8000、8080/网络隔离）+ `scripts/deploy.sh`（备份→预览→升级→就绪→冒烟）+ 生产 `.env` 清单（同步 `.env.example` + 配置对账用例）+ `/health/ready` 接入部署判定 + 首次部署手册（DEPLOYMENT 新章） | D1 | ✅ 2026-12-31 |
 | **M5-B 反代与安全收敛** | TLS（D4）+ HSTS + CSP（实测收紧）+ CORS 同源 + `--proxy-headers`/`X-Forwarded-For` 信任链（TD-39 回归）+ `proxy_buffering off`（TD-42 断线重连实测）+ 请求体上限 + 登录路径限速 | A | ⏳ |
 | **M5-C PG 切换验证** | 解除 `psycopg` 注释（按方言惰性）+ 0002/0004/0005/0007 方言分流 + `search_service` PG 降级 + 新 ADR（搜索后端分流）+ PG 16 全链两轮 + 冒烟子集 + `scripts/pg_verify.py`（不进默认闸门） | A、D2 | ⏳ |
 | **M5-D 3-2-1 备份与恢复演练** | 异地副本（D3）+ 每日调度 + 异地 sha256 校验 + 恢复演练一次（四项对账）+ TD-41 保留策略 + TD-44 密文评估 | A | ⏳ |
@@ -143,6 +143,7 @@
 
 > 顺序约束：A 是一切的前提；B 与 C/D 可并行（C 受 D2 阻塞、D 受 D3 阻塞）；E 的同步验收依赖 B 的代理头修复；F 收工。
 > 每个批次独立可交付可用（任一节点可暂停不产生半成品）。
+> **M5-A 交付记录（2026-12-31）**：`compose.prod.yml`（`${WORKAI_VERSION}` 注入/backend 不发布宿主端口、frontend 仅回环 8080/固定子网 `workai-net` 172.28.0.0/24/`./backups` 挂载/健康检查改 `/health/ready`）+ `scripts/deploy.sh`（构建→备份→迁移预览留档→升级→替换→就绪等待→只读冒烟子集，失败自动回滚上一镜像）+ `.env.prod.example` 生产清单与 `test_config_parity.py` 双向锁定 + `TRUSTED_PROXY_IPS` 配置项 + DEPLOYMENT §2.1 首次部署手册。云端实机执行受 D1（主机/域名）阻塞：本地交付完成，D1 给出后按手册部署即可。
 
 ## 七、验收标准（对照 MILESTONES §七 与需求 12/13）
 

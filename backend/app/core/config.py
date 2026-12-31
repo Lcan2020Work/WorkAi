@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     # 桌面精灵（Electron file:// → origin 为 null）与 Capacitor APP（https://localhost）直连放行
     cors_origin_regex: str = r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|capacitor://localhost|null)$"
+    # 信任的反代地址（逗号分隔；M5-B 消费：uvicorn --proxy-headers / --forwarded-allow-ips
+    # 与 X-Forwarded-For 解析共用）。空 = 不信任任何代理头（默认，防直连伪造 XFF）；
+    # 生产 = compose.prod.yml 固定子网 172.28.0.0/24（见 .env.prod.example）。
+    trusted_proxy_ips: str = ""
 
     # ---------- 派生属性 ----------
     @property

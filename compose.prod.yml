@@ -1,0 +1,110 @@
+# WorkAi 生产部署（M5-A 部署基线）：宿主 Caddy(TLS，M5-B 接入) → 127.0.0.1:${WORKAI_HOST_PORT} 前端容器
+# → 容器网络内 backend:8000。日常发布走 scripts/deploy.sh <版本号>，不要手工 up。
+#
+# 前置：仓库根有 .env.prod（照 .env.prod.example 填写，含 JWT_SECRET / WORKAI_VERSION 等；不入库）。
+# 校验：docker compose -f compose.prod.yml --env-file .env.prod config
+#
+# 与 docker-compose.yml（本地开发默认值）的差异：
+#   1. 镜像 tag 由 ${WORKAI_VERSION} 注入（G2）——回滚 = 改一个变量 up -d --no-build；
+#   2. backend 不发布任何宿主端口（只在容器网络内 expose 8000），外部只能经前端 nginx 反代访问；
+#   3. frontend 只绑 127.0.0.1:${WORKAI_HOST_PORT}（宿主 Caddy 的上游），云安全组/防火墙禁止放行该端口；
+#   4. 固定桥接网络 workai-net + 子网 172.28.0.0/24，给 M5-B 的代理头信任网段（TRUSTED_PROXY_IPS）确定性引用；
+#   5. 安全基线经 .env.prod 强制：AUTH_ENABLED=true、JWT_SECRET 必填（缺失解析即失败）、CORS 同源收紧；
+#   6. backend 健康检查改为 /health/ready（库不可用或迁移落后 → unhealthy，部署判定同源）；
+#   7. 备份目录 ./backups 绑定到容器 /app/backups（BACKUP_DIR），宿主 cron 可直接做异地同步（M5-D）。
+
+name: workai-prod
+
+services:
+  backend:
+    build:
+      context: ./backend
+    image: workai-backend:${WORKAI_VERSION:?WORKAI_VERSION 未设置：见 .env.prod.example}
+    container_name: workai-backend
+    restart: unless-stopped
+    environment:
+      # 公网必须开启登录（SECURITY §二）：账号由超管创建，不开放注册
+      AUTH_ENABLED: "${AUTH_ENABLED:-true}"
+      # 必填：compose 解析期即校验，缺失/为空直接报错终止；密钥只存 .env.prod，不入镜像
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET 未设置——按 .env.prod.example 生成（openssl rand -hex 32）}"
+      LOCAL_TIMEZONE: "${LOCAL_TIMEZONE:-Asia/Shanghai}"
+      DATABASE_PATH: "${DATABASE_PATH:-data/worklog_data.db}"
+      DATABASE_URL: "${DATABASE_URL:-}"
+      BACKUP_DIR: "${BACKUP_DIR:-/app/backups}"
+      BACKUP_KEEP_DAILY: "${BACKUP_KEEP_DAILY:-14}"
+      # 线上同源部署：跨源白名单置空（M5-B 再收紧 cors_origin_regex）
+      CORS_ORIGINS: "${CORS_ORIGINS:-[]}"
+      # 反代信任网段 = 本文件固定子网（M5-B 代理头消费；空 = 不信任任何代理头）
+      TRUSTED_PROXY_IPS: "${TRUSTED_PROXY_IPS:-172.28.0.0/24}"
+      # 可选：不配置则 AI 回退本地规则分析，运行时零外连（DEPLOYMENT §3）
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      OPENAI_BASE_URL: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+      OPENAI_MODEL: "${OPENAI_MODEL:-gpt-3.5-turbo}"
+    volumes:
+      - workai-data:/app/data
+      - ./backups:/app/backups
+    # 不发布宿主端口：仅容器网络内可达（nginx 反代）
+    expose:
+      - "8000"
+    networks:
+      - workai
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=5)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # 同源相对路径，由 nginx 反代到 backend，避免跨域与硬编码地址
+        VITE_API_BASE_URL: /api/v1
+    image: workai-frontend:${WORKAI_VERSION:?WORKAI_VERSION 未设置：见 .env.prod.example}
+    container_name: workai-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      # 仅回环：宿主反代（Caddy）上游；公网入口是 443（M5-B），防火墙不得放行 8080
+      - "127.0.0.1:${WORKAI_HOST_PORT:-8080}:80"
+    networks:
+      - workai
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - "http://127.0.0.1/"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  workai-data:
+    name: workai-data
+
+networks:
+  workai:
+    name: workai-net
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

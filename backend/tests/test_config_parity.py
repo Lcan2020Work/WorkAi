@@ -12,12 +12,28 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
 from app.core.config import BACKEND_ROOT, Settings
 
 TEMPLATE = BACKEND_ROOT / ".env.example"
+# M5-A：生产部署环境模板（仓库根）——键集合必须是 Settings 字段 ∪ compose 专属变量
+PROD_TEMPLATE = BACKEND_ROOT.parent / ".env.prod.example"
+# 仅被 compose.prod.yml 消费、不传进后端的变量（镜像 tag 与宿主回环端口）
+COMPOSE_ONLY_KEYS = {"WORKAI_VERSION", "WORKAI_HOST_PORT"}
+# PROD.md §5.1 生产清单的必含项：少一项线上就配不出安全基线
+PROD_REQUIRED_KEYS = {
+    "AUTH_ENABLED",
+    "JWT_SECRET",
+    "LOCAL_TIMEZONE",
+    "DATABASE_URL",
+    "BACKUP_DIR",
+    "BACKUP_KEEP_DAILY",
+    "CORS_ORIGINS",
+    "TRUSTED_PROXY_IPS",
+}
 
 # 刻意不进模板的键，必须在这里写清理由——否则「为什么少了两个」会变成新的口口相传。
 # app_name / app_version 不是给用户调的运行开关：版本号由 backend/app/core/config.py 单源
@@ -26,10 +42,10 @@ TEMPLATE = BACKEND_ROOT / ".env.example"
 NOT_ENV_KNOBS = {"APP_NAME", "APP_VERSION"}
 
 
-def _parse_template() -> dict[str, str]:
+def _parse_template(path: Path = TEMPLATE) -> dict[str, str]:
     """按 python-dotenv 的口径取键值（模板里值允许用单引号包裹以保住正则/JSON 的反斜杠）。"""
     pairs: dict[str, str] = {}
-    for raw_line in TEMPLATE.read_text(encoding="utf-8").splitlines():
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -107,3 +123,36 @@ def test_template_value_equals_code_default(key, value):
     assert normalized == expected, (
         f"{key}：模板写 {value!r}，代码默认 {expected!r}。要么改模板，要么改默认值，别留两套。"
     )
+
+
+# ---------- M5-A：生产环境模板（.env.prod.example）对账 ----------
+
+
+def test_prod_template_exists():
+    assert PROD_TEMPLATE.is_file(), f"缺生产配置模板：{PROD_TEMPLATE}"
+
+
+def test_prod_template_keys_are_settings_or_compose_only():
+    """生产模板的每个键要么是 Settings 字段（进容器），要么显式登记为 compose 专属。
+
+    写错一个键名（如 JWT_SECRETS）线上不会报错而是静默走默认——公网形态下这类
+    幻影配置直接变成安全缺口，所以与 .env.example 同口径双向锁死。
+    """
+    declared = {name.upper() for name in Settings.model_fields}
+    listed = set(_parse_template(PROD_TEMPLATE))
+    unknown = sorted(listed - declared - COMPOSE_ONLY_KEYS)
+    assert not unknown, f".env.prod.example 有 Settings 与 compose 专属之外的键：{unknown}"
+    # compose 专属键若哪天变成 Settings 字段，需重新评估是否应经环境传给容器
+    overlap = sorted(COMPOSE_ONLY_KEYS & declared)
+    assert not overlap, f"COMPOSE_ONLY_KEYS 里的 {overlap} 已是 Settings 字段，应从未知键豁免中移除"
+
+
+def test_prod_template_covers_security_baseline():
+    """PROD.md §5.1 的生产清单必须显式出现在模板里，且基线取值不得被改松。"""
+    values = _parse_template(PROD_TEMPLATE)
+    missing = sorted(PROD_REQUIRED_KEYS - set(values))
+    assert not missing, f".env.prod.example 缺生产清单必含项：{missing}"
+    assert values["AUTH_ENABLED"].lower() == "true", "公网必须开启登录（SECURITY §二）"
+    assert values["CORS_ORIGINS"] == "[]", "线上同源部署：跨源白名单置空（M5-A 基线）"
+    assert values["JWT_SECRET"] == "", "JWT_SECRET 必须留空待现场生成，不得给默认值"
+    assert values["DATABASE_URL"] == "", "D2 拍板：线上主库 SQLite（DATABASE_URL 留空）"

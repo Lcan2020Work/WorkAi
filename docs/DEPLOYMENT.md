@@ -101,6 +101,68 @@ cd G:\WorkAi\WorkAi\backend; $env:DATABASE_PATH="G:\WorkAi\WorkAi\backend\data\w
 - **重建后必须重启后端**：进程里的连接池与启动自愈都停在旧结构上。
 - 删除走接口而不是 SQL（`DELETE /tasks/{id}` → 软删 + `change_log` 墓碑）；legacy 五表里 `log_entries`/`subtasks` 已冻结，不要绕过接口直写；派生表的硬删会让已同步的设备留下幽灵副本。
 
+## 2.1 生产部署（M5-A：compose.prod.yml + scripts/deploy.sh）
+
+线上形态：**宿主 Caddy（TLS，M5-B 接入）→ `127.0.0.1:8080` 前端容器（nginx + `/api` 反代）→ 容器网络内 `backend:8000`**。与第 2 节本地 compose 的差异见 `compose.prod.yml` 头注释（版本变量注入、端口收敛、固定子网、备份挂载、`/health/ready` 健康检查）。
+
+前置（D1 拍板后按此执行）：
+
+- 一台 2C4G Linux 云主机（Docker + docker compose v2 插件）；安全组只放行 22（管理 IP 白名单）与 80/443（M5-B Caddy 用），**禁止放行 8000 / 8080**；
+- 域名解析到主机（M5-B ACME 用；M5-A 阶段只走回环验证）。
+
+### 首次部署
+
+```bash
+# 1) 取代码到主机（无 CI，镜像在主机本地构建）
+git clone <仓库地址> /opt/workai && cd /opt/workai
+
+# 2) 生产环境文件（不入库）：逐项填写；JWT_SECRET 必填且 >=32 字节随机
+cp .env.prod.example .env.prod && chmod 600 .env.prod
+openssl rand -hex 32        # 填入 JWT_SECRET=
+# .env.prod 必须 LF 换行；Windows 编辑过先：sed -i 's/\r$//' .env.prod
+
+# 3) 发布：构建 → 备份 → 迁移预览 → 迁移 → 启动 → 就绪等待 → 冒烟子集
+scripts/deploy.sh 1.0.1
+```
+
+脚本输出 `✓ 发布完成` 即通过：`/health/ready` 200（经前端 nginx 整链）、`/api/v1/health` 的 version 等于目标版本、前端入口 200、`/auth/status` 可达、未登录访问 `/tasks` 返回 401（鉴权生效）。产物留档：
+
+- 发布前备份：`./backups/pre-deploy-*.db` + 清单（备份 API 快照，WAL 一致），保留策略 `BACKUP_KEEP_DAILY`；
+- 迁移预览：`./deploy-logs/migrate-preview-*.sql`（`current:head --sql` 只读渲染，仅作 review 留档，**不能当执行脚本**，已知限制见第 2 节）；
+- 构建 / 迁移 / 就绪失败日志 / 冒烟日志：`./deploy-logs/`（两份目录均 700 权限，已在 `.gitignore`）。
+
+首启空卷由后端自动建表并 `stamp head`（见常见问题表）；已有库按 `current → head` 增量升级。已有数据的迁移先按第 2 节「备份与库重建」完成备份，再升级。
+
+首次启用登录后还没有可登录账号：用引导接口 `POST /api/v1/setup/superadmin`（或前端 `/setup` 页）创建首位超管，之后账号由超管创建（不开放注册）。
+
+### 日常发布与回滚
+
+```bash
+scripts/deploy.sh 1.1.0        # 发布新版本：失败即停；容器已被替换时自动回滚上一版本
+```
+
+- **回滚（镜像回切）**：改 `.env.prod` 的 `WORKAI_VERSION=<上一版本>` 后
+  `docker compose -f compose.prod.yml --env-file .env.prod up -d --no-build`（旧镜像仍在本地，确认不再回滚前不要 `docker image prune`）。
+- 迁移只加列不删列（RELEASE 约定）：旧镜像跑新 schema 处于兼容窗口内可回切；跨大版本不兼容时用发布前备份恢复，**禁止线上直接 downgrade**。
+- `deploy.sh` 的冒烟是**只读探针子集**，不写库（正式数据安全）；造数全量冒烟（`scripts/smoke_api.py`）只在影子环境跑（M5-F）。
+
+### 生产配置要点（`.env.prod.example` 与 `test_config_parity.py` 双向锁定）
+
+- `AUTH_ENABLED=true` + `JWT_SECRET` 必填（compose 解析期强制，缺失直接报错）：公网形态必开登录；
+- `CORS_ORIGINS=[]`：线上同源部署（跨源正则收紧在 M5-B）；
+- `TRUSTED_PROXY_IPS=172.28.0.0/24`：与 compose 固定子网一致，M5-B `--proxy-headers` 消费；空 = 不信任任何代理头；
+- `BACKUP_DIR=/app/backups` → 宿主 `./backups`：M5-D 宿主 cron 从此目录做异地同步；
+- `WORKAI_VERSION` / `WORKAI_HOST_PORT` 是 compose 专属变量（不是 Settings 字段，不传进容器）。
+
+### 常见问题（生产）
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| `deploy.sh` 报 `JWT_SECRET` 未设置 / compose 解析失败 | `.env.prod` 未填 `JWT_SECRET`（`openssl rand -hex 32`）或误带 CRLF（`sed -i 's/\r$//' .env.prod`） |
+| 就绪等待超时后自动回滚 | 看 `deploy-logs/ready-fail-*.log` 与 `docker compose -f compose.prod.yml logs backend`；常见为库未纳管（人工 `python -m alembic stamp/upgrade`）或卷里是旧结构 |
+| `up` 报子网 `172.28.0.0/24` 冲突 | 宿主已有同网段 Docker 网络：改 `compose.prod.yml` 的 `subnet` 并同步 `TRUSTED_PROXY_IPS` |
+| 发布后页面 502 | backend 未就绪或退出：`docker compose -f compose.prod.yml --env-file .env.prod ps` / `logs backend` |
+
 ## 3. 安全与合规要点
 
 这一节是默认配置的设计依据，改动前请先读完。

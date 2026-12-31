@@ -29,3 +29,8 @@ backend/data/*.bak
 backend/data/backups/
 backend/scripts/_tmp_*.py
 frontend/scripts/.verify-shots/
+
+# M5 生产部署（.env.prod 含 JWT_SECRET；主机运行期产物）
+.env.prod
+/backups/
+/deploy-logs/
