@@ -103,7 +103,7 @@ cd G:\WorkAi\WorkAi\backend; $env:DATABASE_PATH="G:\WorkAi\WorkAi\backend\data\w
 
 ## 2.1 生产部署（M5-A：compose.prod.yml + scripts/deploy.sh）
 
-线上形态：**宿主 Caddy（TLS，M5-B 接入）→ `127.0.0.1:8080` 前端容器（nginx + `/api` 反代）→ 容器网络内 `backend:8000`**。与第 2 节本地 compose 的差异见 `compose.prod.yml` 头注释（版本变量注入、端口收敛、固定子网、备份挂载、`/health/ready` 健康检查）。
+线上形态：**宿主 Caddy（TLS/HSTS/301，`deploy/caddy/Caddyfile`，M5-B）→ `127.0.0.1:8080` 前端容器（nginx：SPA + 安全头 + 限速 + `/api` 反代）→ 容器网络内 `backend:8000`**。与第 2 节本地 compose 的差异见 `compose.prod.yml` 头注释（版本变量注入、端口收敛、固定子网、备份挂载、`/health/ready` 健康检查）。
 
 前置（D1 拍板后按此执行）：
 
@@ -135,6 +135,42 @@ scripts/deploy.sh 1.0.1
 
 首次启用登录后还没有可登录账号：用引导接口 `POST /api/v1/setup/superadmin`（或前端 `/setup` 页）创建首位超管，之后账号由超管创建（不开放注册）。
 
+### TLS 接入（Caddy，M5-B / D4）
+
+域名解析生效、安全组/防火墙已放行 80/443 后，在**宿主机**安装 Caddy 并套用仓库模板 `deploy/caddy/Caddyfile`：
+
+```bash
+# 1) 安装 Caddy（Debian/Ubuntu 官方源；其他发行版见 caddyserver.com/docs/install）
+sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https curl
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update && sudo apt install -y caddy
+
+# 2) 套用模板：替换域名（两处）与 ACME 邮箱，装到 /etc/caddy/Caddyfile
+sudo cp deploy/caddy/Caddyfile /etc/caddy/Caddyfile
+sudo sed -i 's/workai\.example\.com/<你的域名>/g; s/you@example\.com/<你的邮箱>/' /etc/caddy/Caddyfile
+# 若改了 .env.prod 的 WORKAI_HOST_PORT（默认 8080），同步改 reverse_proxy 行
+
+# 3) 校验并重载：首张证书自动签发，续期由 Caddy 自动完成（无需 certbot/cron）
+sudo caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+
+# 4) 验收：301 + HSTS + 安全头 + 整链就绪
+curl -sI http://<你的域名>/ | head -n 3                      # HTTP/1.1 301 → https://<你的域名>/
+curl -sI https://<你的域名>/ | grep -iE 'strict-transport|content-security|x-content-type|referrer-policy|permissions-policy' -A0
+curl -fsS https://<你的域名>/api/v1/health/ready               # {"status":"ready",...}
+```
+
+安全基线落点（对应 PROD.md §5.2；均有 `backend/tests/test_prod_hardening.py` 配置守卫）：
+
+- **TLS / HTTP 301 / HSTS `max-age=15552000` / 隐藏 Server 头**：`deploy/caddy/Caddyfile`；
+- **CSP 基线 + `X-Content-Type-Options`/`Referrer-Policy`/`Permissions-Policy`**：镜像内 `/etc/nginx/snippets/security-headers.conf`（源文件 `frontend/nginx-security-headers.conf`，每个自带 `add_header` 的 location 都显式 include）；
+- **登录/引导路径限速**（`limit_req` 10r/s burst 20 → 429）、`client_max_body_size 10m`、`server_tokens off`：`frontend/nginx.conf`；
+- **SSE 不缓冲**：`/api/`、`/api/v1/auth/`、`/api/v1/setup/` 共用 `snippets/api-proxy.conf`（`proxy_buffering off; proxy_cache off;`）+ 后端 `X-Accel-Buffering: no`（TD-42）；
+- **真实访客 IP**：`TRUSTED_PROXY_IPS=172.28.0.0/24,127.0.0.1`（compose 子网内 nginx + Caddy→回环端口的追加跳），由 `backend/app/serve.py` 喂给 uvicorn 代理头信任链（TD-39）。
+
+排障：`systemctl status caddy` / `journalctl -u caddy -n 100`（ACME 签发失败多为 80/443 不通或域名未解析到本机）；证书自动续期无需手工干预。
+
 ### 日常发布与回滚
 
 ```bash
@@ -149,8 +185,8 @@ scripts/deploy.sh 1.1.0        # 发布新版本：失败即停；容器已被�
 ### 生产配置要点（`.env.prod.example` 与 `test_config_parity.py` 双向锁定）
 
 - `AUTH_ENABLED=true` + `JWT_SECRET` 必填（compose 解析期强制，缺失直接报错）：公网形态必开登录；
-- `CORS_ORIGINS=[]`：线上同源部署（跨源正则收紧在 M5-B）；
-- `TRUSTED_PROXY_IPS=172.28.0.0/24`：与 compose 固定子网一致，M5-B `--proxy-headers` 消费；空 = 不信任任何代理头；
+- `CORS_ORIGINS=[]` + `CORS_ORIGIN_REGEX=`：线上同源（白名单空 + 正则放行关闭，跨源请求无 `Allow-Origin`、预检 400）；
+- `TRUSTED_PROXY_IPS=172.28.0.0/24,127.0.0.1`：代理头信任链两跳（compose 固定子网内 nginx + Caddy→回环端口后 nginx 追加的 `$remote_addr`），由 `backend/app/serve.py` 喂给 uvicorn `--proxy-headers/--forwarded-allow-ips`，`request.client.host` 即真实访客 IP（TD-39）；空 = 不信任任何代理头；
 - `BACKUP_DIR=/app/backups` → 宿主 `./backups`：M5-D 宿主 cron 从此目录做异地同步；
 - `WORKAI_VERSION` / `WORKAI_HOST_PORT` 是 compose 专属变量（不是 Settings 字段，不传进容器）。
 
@@ -162,6 +198,9 @@ scripts/deploy.sh 1.1.0        # 发布新版本：失败即停；容器已被�
 | 就绪等待超时后自动回滚 | 看 `deploy-logs/ready-fail-*.log` 与 `docker compose -f compose.prod.yml logs backend`；常见为库未纳管（人工 `python -m alembic stamp/upgrade`）或卷里是旧结构 |
 | `up` 报子网 `172.28.0.0/24` 冲突 | 宿主已有同网段 Docker 网络：改 `compose.prod.yml` 的 `subnet` 并同步 `TRUSTED_PROXY_IPS` |
 | 发布后页面 502 | backend 未就绪或退出：`docker compose -f compose.prod.yml --env-file .env.prod ps` / `logs backend` |
+| 经 Caddy 访问 502 / 证书未签发 | 域名未解析到本机或 80/443 未放行（ACME 校验失败，看 `journalctl -u caddy`）；确认 Caddyfile 的 `reverse_proxy` 端口与 `.env.prod` 的 `WORKAI_HOST_PORT` 一致 |
+| 登录接口返回 429 | 触发 nginx 限速（10r/s burst 20）：稍后重试；持续出现说明有人在爆破，看 `docker compose -f compose.prod.yml logs frontend` |
+| 短链访问计数去重异常 | `TRUSTED_PROXY_IPS` 必须含 `172.28.0.0/24` 与 `127.0.0.1`（改子网时 compose 与 `.env.prod` 同步），改后 `up -d --no-build` 重建 backend 生效 |
 
 ## 3. 安全与合规要点
 

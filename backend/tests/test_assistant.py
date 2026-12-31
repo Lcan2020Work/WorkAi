@@ -84,6 +84,9 @@ def _chat(client, headers, payload) -> list:
     resp = client.post("/api/v1/assistant/chat/stream", json=payload, headers=headers)
     assert resp.status_code == 200, resp.text
     assert resp.headers["content-type"].startswith("text/event-stream")
+    # TD-42（M5-B）：SSE 服务端侧兜底声明不缓冲（nginx proxy_buffering off 之外的响应头）且禁缓存
+    assert resp.headers.get("x-accel-buffering") == "no"
+    assert "no-cache" in resp.headers.get("cache-control", "")
     return _parse_sse(resp.text)
 
 

@@ -1,0 +1,31 @@
+# WorkAi 生产 Caddy 配置模板（M5-B / D4：自动 ACME + TLS 终止 + HTTP 301）
+# 安装（宿主机，见 docs/DEPLOYMENT.md §2.1「TLS 接入」）：
+#   1. 把两处 workai.example.com 替换成真实域名、you@example.com 替换成 ACME 通知邮箱；
+#   2. 安装到 /etc/caddy/Caddyfile（root:root 644）；确认安全组/防火墙已放行 80/443、
+#      域名 A/AAAA 已解析到本机；
+#   3. systemctl reload caddy → 首张证书自动签发与续期（Caddy 内置 ACME，无需 certbot）。
+# 上游：compose.prod.yml 的 frontend 只绑回环端口（默认 127.0.0.1:8080；
+#       若改了 .env.prod 的 WORKAI_HOST_PORT，这里同步改）。
+
+{
+	# ACME 账户邮箱（证书到期提醒）；替换为真实邮箱
+	email you@example.com
+}
+
+# HTTP → HTTPS 301（显式站点块拿到确定的 301，而不是 Caddy 自动重定向的 308）
+http://workai.example.com {
+	redir https://workai.example.com{uri} permanent
+}
+
+workai.example.com {
+	# HSTS：PROD.md §5.2 基线 6 个月；稳定运行后可按计划升 max-age=31536000; includeSubDomains
+	header {
+		Strict-Transport-Security "max-age=15552000"
+		-Server
+	}
+
+	# 反代到前端容器的回环端口（nginx 负责 SPA、安全头、限速与代理头追加）。
+	# X-Forwarded-For：Caddy 默认忽略客户端自带的 XFF 并重写为真实客户端 IP；
+	# 后端 uvicorn 按 TRUSTED_PROXY_IPS=172.28.0.0/24,127.0.0.1 从右向左剥离可信跳（TD-39）。
+	reverse_proxy 127.0.0.1:8080
+}

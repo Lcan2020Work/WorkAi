@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_router
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.db import repository as repo
 from app.db.engine import db_ready, init_models
@@ -98,14 +98,27 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_origin_regex=settings.cors_origin_regex,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+def install_cors(target: FastAPI, cfg: Settings | None = None) -> None:
+    """挂载 CORS（M5-B 抽成函数便于用例重建，不依赖模块级 app）。
+
+    线上同源部署：`CORS_ORIGINS=[]` + `CORS_ORIGIN_REGEX=`（空串/空白归一为 None =
+    正则放行关闭），跨源请求拿不到任何 `Access-Control-Allow-*`；开发默认仍放行
+    localhost:5173 与 Capacitor 壳（配置里的非空正则）。
+    """
+    cfg = cfg or settings
+    regex = cfg.cors_origin_regex.strip()
+    target.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.cors_origins,
+        allow_origin_regex=regex or None,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+
+install_cors(app)
 
 install_error_handlers(app)
 

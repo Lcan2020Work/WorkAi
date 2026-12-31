@@ -76,8 +76,9 @@ data_scope ∈ { self, group, all }     决定同一条查询能看到谁的 own
 1. 默认只监听 `127.0.0.1`（`docker-compose` 端口映射同样先绑回环）。
 2. 需要对外（M5 线上 / M6 内网 VM）时，在 `docs/20-PLANNING/MILESTONES.md` 对应章节显式记录**开放理由、端口、防火墙放行清单**。
 3. 不做端口扫描、不做并发探测、不爆破任何认证接口（包括自己的）；登录失败只做延迟 + 计数锁定。
-4. CORS 白名单显式配置，M5 前收紧到同源（技术债 D16）。
+4. CORS 白名单显式配置，M5 前收紧到同源（技术债 D16）。**M5-B 已收紧（2026-12-31）**：线上 `CORS_ORIGINS=[]` + `CORS_ORIGIN_REGEX=`（空串归一为 None = 关闭正则放行，`app/main.py install_cors`），跨源请求无 `Access-Control-Allow-Origin`、预检 400；跨源仅 M6 内网 VM 再显式开。
 5. 不引入任何遥测/埋点/自动更新拉取；前端「勉励的话语」等文案一律本地语录库，**不外网拉取**。
+6. **生产反代形态（M5-B，2026-12-31）**：公网只开 22（管理 IP 白名单）/80/443；宿主 Caddy 自动 ACME TLS + HTTP 301 + HSTS `max-age=15552000`（`deploy/caddy/Caddyfile`）；frontend 容器仅绑回环 `127.0.0.1:8080`、backend 不发布宿主端口（`compose.prod.yml`）；nginx 下发 CSP 基线 + `X-Content-Type-Options`/`Referrer-Policy`/`Permissions-Policy`（`frontend/nginx-security-headers.conf`，每个带 `add_header` 的 location 显式 include），SPA 无内联脚本（主题预置外置 `public/theme-init.js`，`script-src 'self'`）；登录/引导路径反代 `limit_req` 10r/s burst 20（429）与后端失败计数锁定双层防护；API 反代关缓冲（TD-42）并透传 XFF，后端 uvicorn 按 `TRUSTED_PROXY_IPS`（compose 子网 + 宿主回环跳）信任链解析真实客户端 IP（TD-39）。
 
 ## 七、凭据与密钥
 
@@ -96,6 +97,7 @@ data_scope ∈ { self, group, all }     决定同一条查询能看到谁的 own
 | 无认证即全量读写（本地形态） | 中 | ✅ **M4 已处置**：`AUTH_ENABLED=true` 时 JWT + 五角色权限点全量生效（越权 403 + denied 审计）；单机形态仍靠只绑回环降低暴露面 |
 | 冲突/审计记录含业务正文 | 中 | `sync_conflicts.server_snapshot` 保留正文（用户自有数据，需要可还原），`audit_logs.detail` 强制脱敏 |
 | 备份文件与主库同盘 | 中 | ✅ **本地已落地（M4b-D）**：独立备份目录 + SQLite Backup API + `sha256` 清单 + 保留 14 份；异地/云副本（3-2-1）M5 |
+| 公网反代暴露面（TLS/CSP/跨源/爆破/代理头伪造） | 中 | 🟡 **M5-B 配置与用例已交付（2026-12-31）**：Caddy TLS+HSTS+301（`deploy/caddy/Caddyfile`）、nginx CSP/安全头、CORS 同源、auth 限速、`TRUSTED_PROXY_IPS` 信任链（`test_prod_hardening.py` + 构建产物本地 CSP console 实测零违规）；TLS 实机签发与 nginx 断线重连随 D1 主机部署复核 |
 
 ## 九、评审卡点（代码审查时逐条问）
 

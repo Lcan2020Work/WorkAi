@@ -26,4 +26,7 @@ EXPOSE 8000
 
 # 容器内监听 0.0.0.0 是端口映射的前提；对外暴露范围由 compose 的
 # ports 绑定地址决定（默认 127.0.0.1，仅本机可访问）
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# 入口用 app.serve（M5-B / TD-39）：把 Settings.trusted_proxy_ips（TRUSTED_PROXY_IPS）
+# 喂给 uvicorn 的 proxy_headers + forwarded_allow_ips 信任链——裸 uvicorn CLI 默认只信
+# 127.0.0.1，会把 compose 网络内的 nginx 反代当不可信而丢弃 X-Forwarded-For
+CMD ["python", "-m", "app.serve"]

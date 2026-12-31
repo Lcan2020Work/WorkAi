@@ -23,7 +23,13 @@ router = APIRouter(prefix="/pub", tags=["pub"])
 
 
 def _visitor_hash(request: Request) -> str:
-    """访客指纹（§六）：IP + 本地日 + 盐 的单向摘要，只用于当日去重。"""
+    """访客指纹（§六）：IP + 本地日 + 盐 的单向摘要，只用于当日去重。
+
+    反代形态（M5-B / TD-39）：`request.client.host` 已由 uvicorn
+    ProxyHeadersMiddleware 按 `TRUSTED_PROXY_IPS` 信任链从 X-Forwarded-For
+    解析回真实客户端 IP（入口 app/serve.py）；本函数**不自行解析 XFF**，
+    避免不可信来源伪造请求头即绕过当日去重。
+    """
     ip = request.client.host if request.client else "0.0.0.0"
     day = clock.local_today().strftime("%Y%m%d")
     salt = get_settings().jwt_secret or "workai-local"

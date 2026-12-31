@@ -32,6 +32,7 @@ PROD_REQUIRED_KEYS = {
     "BACKUP_DIR",
     "BACKUP_KEEP_DAILY",
     "CORS_ORIGINS",
+    "CORS_ORIGIN_REGEX",
     "TRUSTED_PROXY_IPS",
 }
 
@@ -154,5 +155,10 @@ def test_prod_template_covers_security_baseline():
     assert not missing, f".env.prod.example 缺生产清单必含项：{missing}"
     assert values["AUTH_ENABLED"].lower() == "true", "公网必须开启登录（SECURITY §二）"
     assert values["CORS_ORIGINS"] == "[]", "线上同源部署：跨源白名单置空（M5-A 基线）"
+    assert values["CORS_ORIGIN_REGEX"] == "", "线上同源：正则跨源放行必须关闭（M5-B）"
+    trusted = values["TRUSTED_PROXY_IPS"]
+    assert "172.28.0.0/24" in trusted and "127.0.0.1" in trusted, (
+        "M5-B 信任链 = compose 子网（nginx peer）+ 宿主回环跳（Caddy→nginx 追加的 $remote_addr）"
+    )
     assert values["JWT_SECRET"] == "", "JWT_SECRET 必须留空待现场生成，不得给默认值"
     assert values["DATABASE_URL"] == "", "D2 拍板：线上主库 SQLite（DATABASE_URL 留空）"

@@ -135,7 +135,7 @@
 | 批次 | 内容 | 依赖 | 状态 |
 | --- | --- | --- | --- |
 | **M5-A 部署基线与发布脚本** | `compose.prod.yml`（版本变量/不发布 8000、8080/网络隔离）+ `scripts/deploy.sh`（备份→预览→升级→就绪→冒烟）+ 生产 `.env` 清单（同步 `.env.example` + 配置对账用例）+ `/health/ready` 接入部署判定 + 首次部署手册（DEPLOYMENT 新章） | D1 | ✅ 2026-12-31 |
-| **M5-B 反代与安全收敛** | TLS（D4）+ HSTS + CSP（实测收紧）+ CORS 同源 + `--proxy-headers`/`X-Forwarded-For` 信任链（TD-39 回归）+ `proxy_buffering off`（TD-42 断线重连实测）+ 请求体上限 + 登录路径限速 | A | ⏳ |
+| **M5-B 反代与安全收敛** | TLS（D4）+ HSTS + CSP（实测收紧）+ CORS 同源 + `--proxy-headers`/`X-Forwarded-For` 信任链（TD-39 回归）+ `proxy_buffering off`（TD-42 断线重连实测）+ 请求体上限 + 登录路径限速 | A | ✅ 2026-12-31 |
 | **M5-C PG 切换验证** | 解除 `psycopg` 注释（按方言惰性）+ 0002/0004/0005/0007 方言分流 + `search_service` PG 降级 + 新 ADR（搜索后端分流）+ PG 16 全链两轮 + 冒烟子集 + `scripts/pg_verify.py`（不进默认闸门） | A、D2 | ⏳ |
 | **M5-D 3-2-1 备份与恢复演练** | 异地副本（D3）+ 每日调度 + 异地 sha256 校验 + 恢复演练一次（四项对账）+ TD-41 保留策略 + TD-44 密文评估 | A | ⏳ |
 | **M5-E 可观测与容量** | 请求 ID + 访问日志/轮转 + 慢请求阈值 + 24h RSS 曲线 + 50 并写压测 + `change_log` 压缩作业与 `min_cursor` 协同 + TD-21 设备登记 + 本地↔线上同步一致性实跑（含冲突场景） | A、B（TD-39 依赖 B） | ⏳ |
@@ -144,6 +144,7 @@
 > 顺序约束：A 是一切的前提；B 与 C/D 可并行（C 受 D2 阻塞、D 受 D3 阻塞）；E 的同步验收依赖 B 的代理头修复；F 收工。
 > 每个批次独立可交付可用（任一节点可暂停不产生半成品）。
 > **M5-A 交付记录（2026-12-31）**：`compose.prod.yml`（`${WORKAI_VERSION}` 注入/backend 不发布宿主端口、frontend 仅回环 8080/固定子网 `workai-net` 172.28.0.0/24/`./backups` 挂载/健康检查改 `/health/ready`）+ `scripts/deploy.sh`（构建→备份→迁移预览留档→升级→替换→就绪等待→只读冒烟子集，失败自动回滚上一镜像）+ `.env.prod.example` 生产清单与 `test_config_parity.py` 双向锁定 + `TRUSTED_PROXY_IPS` 配置项 + DEPLOYMENT §2.1 首次部署手册。云端实机执行受 D1（主机/域名）阻塞：本地交付完成，D1 给出后按手册部署即可。
+> **M5-B 交付记录（2026-12-31）**：`deploy/caddy/Caddyfile`（D4 自动 ACME TLS + HTTP 301 + HSTS `max-age=15552000` + 隐藏 Server 头，上游 127.0.0.1:8080）→ nginx 安全头片段 `frontend/nginx-security-headers.conf`（CSP 基线 + XCTO/Referrer-Policy/Permissions-Policy，每个带 `add_header` 的 location 显式 include）+ API 反代公共片段 `frontend/nginx-api-proxy.conf`（`proxy_buffering off; proxy_cache off;` TD-42 + XFF 透传，`/api/`、`/api/v1/auth/`、`/api/v1/setup/` 三处复用）+ 登录/引导路径 `limit_req` 10r/s burst 20（429）+ `client_max_body_size 10m` + `server_tokens off`；CORS 同源：compose 透传 `CORS_ORIGIN_REGEX`（`.env.prod` 置空 = 关闭，`app/main.py install_cors` 归一 None；跨源无 `Allow-Origin`、预检 400）；TD-39：后端入口改 `app/serve.py`，把 `TRUSTED_PROXY_IPS=172.28.0.0/24,127.0.0.1`（compose 子网内 nginx peer + Caddy→回环端口后 nginx 追加的 `$remote_addr` 跳）喂给 uvicorn `proxy_headers/forwarded_allow_ips`（0.54 原生 CIDR，从右向左剥离可信跳），`_visitor_hash` 仍只读 `request.client.host` 不自行解析 XFF；内联主题脚本外置 `frontend/public/theme-init.js`（`script-src 'self'` 零内联）；新增 `tests/test_prod_hardening.py` 14 例（uvicorn 真中间件代理链/伪造 XFF、serve 单源、CORS 拒跨源/预检 400、compose/nginx/Caddy/Dockerfile 配置守卫）+ `test_config_parity.py` 补 `CORS_ORIGIN_REGEX`/信任链取值 + `test_assistant.py` 锁 SSE `X-Accel-Buffering: no`；DEPLOYMENT §2.1 新增「TLS 接入」；构建产物本地 CSP 实测 console 零违规。TLS 实机签发、nginx 断线重连（TD-42 实机复核）与端口扫描随 D1 主机部署复核。
 
 ## 七、验收标准（对照 MILESTONES §七 与需求 12/13）
 

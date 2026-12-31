@@ -24,6 +24,9 @@ FROM nginx:1.27-alpine
 
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+# M5-B：安全头与 /api 反代公共片段（nginx.conf 按绝对路径 include）
+COPY nginx-security-headers.conf /etc/nginx/snippets/security-headers.conf
+COPY nginx-api-proxy.conf /etc/nginx/snippets/api-proxy.conf
 
 EXPOSE 80
 
