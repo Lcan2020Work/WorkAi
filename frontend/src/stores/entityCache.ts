@@ -380,6 +380,34 @@ export const useEntityCacheStore = defineStore('entityCache', () => {
     baselined.value = true
   }
 
+  /**
+   * M5-E / min_cursor 跳窗重建基线：服务端 change_log 已压缩、本机游标 < min_cursor 时，
+   * 增量流里已被删掉的段永远拉不到，只能重拉全量 listTasks 重建 srv 行。
+   * 红线（PROD §5.5）：**不清本地库**——离线未落定的 loc: 行原样保留（那是没上传的数据）；
+   * 本地有而服务端已没有的 srv 行打墓碑（deleted_at）而不是删行，本地库保持完整。
+   */
+  async function rebaseline(serverCursor: number): Promise<void> {
+    await hydrate()
+    const seen = new Set<string>()
+    let cursor: string | null = null
+    for (let page = 0; page < 50; page += 1) {
+      const pulled = await listTasks({ size: 200, cursor: cursor ?? undefined })
+      await mirrorTasks(pulled.items)
+      for (const item of pulled.items) seen.add(srvKey(item.id))
+      cursor = pulled.nextCursor
+      if (!cursor) break
+    }
+    const stamp = nowUtcNaive()
+    const stale = rows.value.filter(
+      (r) => r.key.startsWith('srv:') && !r.deleted_at && !seen.has(r.key),
+    )
+    if (stale.length) {
+      await putMany(stale.map((r) => ({ ...r, deleted_at: stamp })))
+    }
+    await idb.metaSet('cursor', serverCursor)
+    baselined.value = true
+  }
+
   /** 与服务端谓词等价：`deleted_at IS NULL` + `work_date = date`（`func.date(work_date) = ?`）+ 排 archived。 */
   function active(): CachedTask[] {
     return rows.value.filter((r) => !r.deleted_at)
@@ -474,6 +502,7 @@ export const useEntityCacheStore = defineStore('entityCache', () => {
     applyChange,
     applyChanges,
     ensureBaseline,
+    rebaseline,
     refreshRow,
     markDeleted,
     updateLocal,

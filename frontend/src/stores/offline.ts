@@ -546,8 +546,14 @@ export const useOfflineStore = defineStore('offline', () => {
       const cache = useEntityCacheStore()
       await cache.hydrate()
       // B6 / TD-14 收口：逐条应用成功才推进游标，不跳号
+      const minCursor = state.min_cursor ?? 0
       if (!cache.baselined) {
         await cache.ensureBaseline(state.server_cursor)
+        localCursor.value = (await idb.metaGet<number>('cursor')) ?? 0
+      } else if (localCursor.value < minCursor) {
+        // M5-E / PROD §5.5：服务端 change_log 已压缩，本机游标落后 min_cursor →
+        // 重拉全量基线重建 srv 行（rebaseline 不清本地库，loc: 离线行原样保留）
+        await cache.rebaseline(state.server_cursor)
         localCursor.value = (await idb.metaGet<number>('cursor')) ?? 0
       } else if (state.server_cursor > localCursor.value) {
         const { applied, cursor } = await cache.applyChanges(localCursor.value)

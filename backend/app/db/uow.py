@@ -25,6 +25,7 @@ from app.modules.work.task_repo import TaskRepository
 from app.repositories.project_repo import ProjectRepository
 from app.shared.sync.changelog_repo import ChangeLogRepository
 from app.shared.sync.conflict_repo import ConflictRepository
+from app.shared.sync.device_repo import DeviceRepository
 
 
 class UnitOfWork:
@@ -51,6 +52,8 @@ class UnitOfWork:
         self.conversations = ConversationRepository(self.session)
         self.changes = ChangeLogRepository(self.session)
         self.conflicts = ConflictRepository(self.session)
+        # 设备清单（M5-E / TD-21）：登录与同步请求按 X-Device-Id upsert
+        self.devices = DeviceRepository(self.session)
 
     def commit(self) -> None:
         self.session.commit()

@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
+from app.core.observability import install_observability, install_request_id_factory
 from app.db import repository as repo
 from app.db.engine import db_ready, init_models
 from app.db.migration_status import (
@@ -21,9 +22,12 @@ from app.db.migration_status import (
 )
 from app.services import jobs, template_runner
 
+# M5-E：LogRecordFactory 必须先装再 basicConfig——格式里的 %(request_id)s 靠它注入，
+# 未在请求上下文的日志（启动钩子/脚本）自动回落 "-"
+install_request_id_factory()
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s %(levelname)-7s %(name)s | %(message)s",
+    format="%(asctime)s %(levelname)-7s [%(request_id)s] %(name)s | %(message)s",
 )
 
 settings = get_settings()
@@ -119,6 +123,9 @@ def install_cors(target: FastAPI, cfg: Settings | None = None) -> None:
 
 
 install_cors(app)
+
+# M5-E：观测中间件后挂 = 位于 CORS 外层，预检被拒/业务 500 也进访问日志（见 observability 模块注释）
+install_observability(app)
 
 install_error_handlers(app)
 

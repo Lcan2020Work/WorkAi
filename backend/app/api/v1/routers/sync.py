@@ -8,7 +8,7 @@
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Request
 
 from app.core.deps import get_current_user_id, get_uow
 from app.db.uow import UnitOfWork
@@ -22,6 +22,7 @@ router = APIRouter(prefix="/sync", tags=["sync"])
 @router.post("/push", response_model=ApiResponse[PushResult])
 async def push_ops(
     payload: PushRequest,
+    request: Request,
     owner_id: int = Depends(get_current_user_id),
     device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
 ):
@@ -30,16 +31,31 @@ async def push_ops(
     这里刻意不注入 get_uow：批量操作是逐条提交的，共用一个请求级事务会把
     「已经落库的结果」挂在一个还没结束的读事务上，白占 SQLite 连接。
     """
-    result = sync_service.push_ops(payload.ops, owner_id, device_id or payload.device_id)
+    result = sync_service.push_ops(
+        payload.ops,
+        owner_id,
+        device_id or payload.device_id,
+        user_agent=request.headers.get("user-agent"),
+    )
     return {"data": result, "meta": None}
 
 
 @router.get("/state", response_model=ApiResponse[SyncState])
 def get_state(
+    request: Request,
     owner_id: int = Depends(get_current_user_id),
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
     uow: UnitOfWork = Depends(get_uow),
 ):
-    return ok(sync_service.sync_state(uow, owner_id))
+    """同步前导状态：服务端游标 / 压缩水位 min_cursor / 未决冲突 / 本设备登记（M5-E）。"""
+    return ok(
+        sync_service.sync_state(
+            uow,
+            owner_id,
+            device_key=device_id,
+            user_agent=request.headers.get("user-agent"),
+        )
+    )
 
 
 @router.get("/changes")

@@ -40,6 +40,8 @@ from app.modules.work import project_service
 from app.modules.work import service as task_service
 from app.modules.work.schemas import SubtaskCreate, SubtaskPatch, TaskCreate, TaskPatch, TimerMark
 from app.schemas.project import ProjectCreate, ProjectPatch
+from app.shared.sync.compaction import read_min_cursor
+from app.shared.sync.device_repo import serialize_device
 from app.shared.sync.schemas import PushOp
 
 logger = logging.getLogger("workai.sync")
@@ -59,6 +61,8 @@ def pull_changes(
         "changes": changes,
         "next_cursor": changes[-1]["cursor"] if changes else since,
         "has_more": len(changes) == size,
+        # M5-E：随每页带回压缩水位，客户端落盘时即可判定自己是否已经跳窗
+        "min_cursor": read_min_cursor(uow.session),
         "server_time": now_utc().isoformat(),
     }
 
@@ -132,12 +136,36 @@ def _require_conflict(uow: UnitOfWork, conflict_id: int, owner_id: Optional[int]
     return conflict
 
 
-def sync_state(uow: UnitOfWork, owner_id: Optional[int] = None) -> dict:
-    """客户端开工前先问一句：服务端到哪了、有没有等我处理的冲突。"""
+def sync_state(
+    uow: UnitOfWork,
+    owner_id: Optional[int] = None,
+    *,
+    device_key: Optional[str] = None,
+    user_agent: Optional[str] = None,
+    pushed: bool = False,
+) -> dict:
+    """客户端开工前先问一句：服务端到哪了、有没有等我处理的冲突。
+
+    M5-E：带 X-Device-Id 时顺带为该设备 upsert sync_devices（TD-21），响应回本设备信息；
+    同时带上 change_log 压缩水位 min_cursor（跳窗判定，PROD §5.5）。
+    """
+    server_cursor = uow.changes.max_cursor(owner_id)
+    device = None
+    if device_key:
+        row = uow.devices.touch(
+            device_key,
+            user_id=owner_id,
+            user_agent=user_agent,
+            cursor=server_cursor,
+            pushed=pushed,
+        )
+        device = serialize_device(row)
     return {
-        "server_cursor": uow.changes.max_cursor(owner_id),
+        "server_cursor": server_cursor,
+        "min_cursor": read_min_cursor(uow.session),
         "open_conflicts": uow.conflicts.count_open(owner_id),
         "server_time": now_utc().isoformat(),
+        "device": device,
     }
 
 
@@ -145,6 +173,8 @@ def push_ops(
     ops: List[PushOp],
     owner_id: Optional[int],
     device_id: Optional[str] = None,
+    *,
+    user_agent: Optional[str] = None,
 ) -> dict:
     """逐条应用离线操作。
 
@@ -160,7 +190,7 @@ def push_ops(
 
     # 名称与 schema 对齐（duplicates/failures 是复数，applied/conflict 单数会写错）
     with UnitOfWork() as uow:
-        state = sync_state(uow, owner_id)
+        state = sync_state(uow, owner_id, device_key=device_id, user_agent=user_agent, pushed=True)
     return {
         "results": results,
         "applied": tally["applied"],

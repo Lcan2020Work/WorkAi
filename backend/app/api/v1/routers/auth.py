@@ -10,7 +10,9 @@
 - 响应统一 ApiResponse 包裹（ADR-012）；错误走 AppError → 结构化 error{}。
 """
 
-from fastapi import APIRouter, Depends
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, Request
 
 from app.core.config import get_settings
 from app.core.deps import authenticate, get_current_user
@@ -26,6 +28,7 @@ from app.schemas.auth import (
 )
 from app.schemas.common import ApiResponse
 from app.services import auth_service
+from app.shared.sync.device_repo import register_device
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -55,16 +58,20 @@ def auth_mode():
     response_model=ApiResponse[TokenPayload],
     dependencies=[Depends(require_auth_enabled)],
 )
-def login(payload: LoginRequest):
+def login(
+    payload: LoginRequest,
+    request: Request,
+    device_id: Optional[str] = Header(default=None, alias="X-Device-Id"),
+):
     """用户名 + 密码换双令牌。
 
     失败一律 401 + 统一文案（防枚举）；连续失败达上限锁定（M-13）。
     must_change_password 用户登录成功后，业务 API 会在鉴权依赖处 403（M-15）。
+    M5-E / TD-21：登录成功且带 X-Device-Id 时登记 sync_devices（失败只告警，不影响登录）。
     """
-    return {
-        "data": auth_service.login(payload.username, payload.password, payload.device_name),
-        "meta": None,
-    }
+    data = auth_service.login(payload.username, payload.password, payload.device_name)
+    register_device(device_id, int(data["user"]["id"]), request.headers.get("user-agent"))
+    return {"data": data, "meta": None}
 
 
 @router.post(

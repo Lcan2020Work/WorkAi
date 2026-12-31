@@ -125,8 +125,9 @@ def make_client(db_path: Path | None = None):
     if path.resolve() == PRODUCTION_DB:  # 与 conftest 同一道闸：宁可拒启动也不写真库
         raise SystemExit(f"拦截：压测不允许连生产库 {path}")
     print(f"隔离库：{path}")
-    # 上千次调用会把 HTTP 日志刷满屏，盖过压测自己的读数
-    for name in ("httpx", "httpx2", "httpcore"):
+    # 上千次调用会把 HTTP 日志刷满屏，盖过压测自己的读数；M5-E 起访问日志（workai.access）
+    # 与慢请求告警（workai.http）也一并静音——压测本身要读的是下面自己的统计行
+    for name in ("httpx", "httpx2", "httpcore", "workai.access", "workai.http"):
         logging.getLogger(name).setLevel(logging.WARNING)
 
     # 必须进上下文管理器：lifespan 里挂着 init_db / init_models / 模板物化，

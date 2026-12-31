@@ -86,6 +86,8 @@ def test_serve_entry_feeds_trusted_proxy_ips_into_uvicorn():
     assert captured["proxy_headers"] is True
     assert captured["forwarded_allow_ips"] == PROD_TRUSTED
     assert captured["args"] == ("app.main:app",)
+    # M5-E：访问日志以 workai.access / nginx JSON 为准，关掉 uvicorn 自带重复访问行
+    assert captured["access_log"] is False
 
 
 # ---------- CORS 同源收敛（M5-B / SECURITY §六.4）----------
@@ -239,3 +241,35 @@ def test_spa_entry_has_no_inline_script_under_csp_self():
     assert "<script>" not in html, "CSP script-src 'self' 会拦内联脚本：主题预置已外置 /theme-init.js"
     assert '<script src="/theme-init.js"></script>' in html
     assert (REPO_ROOT / "frontend" / "public" / "theme-init.js").is_file()
+
+
+# ---------- M5-E 可观测与容量：部署配置不变量 ----------
+
+
+def test_nginx_json_access_log_and_request_id_map():
+    """nginx 访问日志 = JSON 行打到 stdout（compose json-file 轮转）；请求 ID 白名单与后端同款。"""
+    assert "log_format workai_json escape=json" in NGINX
+    assert '"request_id":"$workai_req_id"' in NGINX
+    assert "access_log /dev/stdout workai_json;" in NGINX
+    assert "map $http_x_request_id $workai_req_id {" in NGINX
+    assert '"~^[A-Za-z0-9._:-]{1,64}$" $http_x_request_id;' in NGINX
+    assert "default $request_id;" in NGINX
+    assert "proxy_set_header X-Request-Id $workai_req_id;" in NGINX_API
+
+
+def test_compose_prod_logging_rotation_and_retention_window():
+    for svc in ("backend", "frontend"):
+        logging_cfg = COMPOSE["services"][svc]["logging"]
+        assert logging_cfg["driver"] == "json-file", "容器日志必须走 json-file 才能按大小轮转"
+        assert logging_cfg["options"] == {"max-size": "10m", "max-file": "5"}
+    assert (
+        COMPOSE["services"]["backend"]["environment"]["CHANGELOG_RETENTION_DAYS"]
+        == "${CHANGELOG_RETENTION_DAYS:-180}"
+    )
+
+
+def test_backend_image_ships_operation_scripts():
+    """压缩作业 / RSS 采集都要在容器里可调度：scripts 必须进镜像。"""
+    df = (REPO_ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY scripts ./scripts" in df
+

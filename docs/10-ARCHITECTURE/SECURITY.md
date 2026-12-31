@@ -79,12 +79,14 @@ data_scope ∈ { self, group, all }     决定同一条查询能看到谁的 own
 4. CORS 白名单显式配置，M5 前收紧到同源（技术债 D16）。**M5-B 已收紧（2026-12-31）**：线上 `CORS_ORIGINS=[]` + `CORS_ORIGIN_REGEX=`（空串归一为 None = 关闭正则放行，`app/main.py install_cors`），跨源请求无 `Access-Control-Allow-Origin`、预检 400；跨源仅 M6 内网 VM 再显式开。
 5. 不引入任何遥测/埋点/自动更新拉取；前端「勉励的话语」等文案一律本地语录库，**不外网拉取**。
 6. **生产反代形态（M5-B，2026-12-31）**：公网只开 22（管理 IP 白名单）/80/443；宿主 Caddy 自动 ACME TLS + HTTP 301 + HSTS `max-age=15552000`（`deploy/caddy/Caddyfile`）；frontend 容器仅绑回环 `127.0.0.1:8080`、backend 不发布宿主端口（`compose.prod.yml`）；nginx 下发 CSP 基线 + `X-Content-Type-Options`/`Referrer-Policy`/`Permissions-Policy`（`frontend/nginx-security-headers.conf`，每个带 `add_header` 的 location 显式 include），SPA 无内联脚本（主题预置外置 `public/theme-init.js`，`script-src 'self'`）；登录/引导路径反代 `limit_req` 10r/s burst 20（429）与后端失败计数锁定双层防护；API 反代关缓冲（TD-42）并透传 XFF，后端 uvicorn 按 `TRUSTED_PROXY_IPS`（compose 子网 + 宿主回环跳）信任链解析真实客户端 IP（TD-39）。
+7. **日志暴露面（M5-E，2026-12-31）**：请求 ID 是外部输入，必须过白名单 `^[A-Za-z0-9._:-]{1,64}$`（nginx `map` 与后端 `sanitize_request_id` 同一正则，换行/空格/引号一律拒绝并回退服务端生成）防日志注入伪造行；日志只落 stdout（nginx JSON `workai_json` + 后端 `workai.access`/`workai.http`），由 compose `json-file` driver 轮转（`max-size=10m / max-file=5`）防磁盘被撑满；反代访问日志用 `$uri` 不带 query string，后端访问日志记 `path` 不记查询串与正文/凭据；uvicorn 自带 access log 已关（`serve.py`），不产生第二份不受控日志。
 
 ## 七、凭据与密钥
 
 - 只从 `backend/.env` / 环境变量读取（`app/core/config.py` 是唯一入口）。
 - **绝不**写入代码、迁移脚本、日志、Git；`.env` 必须在 `.gitignore` 内。
 - 响应与日志脱敏：错误不带堆栈/SQL/绝对路径；`AI provider key` 只写后端，前端只读掩码。
+- 访问日志最小字段集（M5-E）：后端 `workai.access` 只记 `method/path/status/duration_ms/request_id`（`scope["path"]`，不含 query string）；nginx `workai_json` 固定字段 `ts/method/uri/status/bytes/duration_s/upstream_time_s/request_id/remote_addr`（`$uri` 不含查询串）；业务日志经 LogRecordFactory 自动带 `[request_id]`，不打印请求体与凭据。
 - 密码：`users.password_hash` 用强哈希（Argon2id 优先，退而 bcrypt），M4 落地；禁止可逆加密与明文日志。
 
 ## 八、当前已知风险与处置
@@ -98,11 +100,12 @@ data_scope ∈ { self, group, all }     决定同一条查询能看到谁的 own
 | 冲突/审计记录含业务正文 | 中 | `sync_conflicts.server_snapshot` 保留正文（用户自有数据，需要可还原），`audit_logs.detail` 强制脱敏 |
 | 备份文件与主库同盘 | 中 | ✅ **本地已落地（M4b-D）**：独立备份目录 + SQLite Backup API + `sha256` 清单 + 保留 14 份；异地/云副本（3-2-1）M5 |
 | 公网反代暴露面（TLS/CSP/跨源/爆破/代理头伪造） | 中 | 🟡 **M5-B 配置与用例已交付（2026-12-31）**：Caddy TLS+HSTS+301（`deploy/caddy/Caddyfile`）、nginx CSP/安全头、CORS 同源、auth 限速、`TRUSTED_PROXY_IPS` 信任链（`test_prod_hardening.py` + 构建产物本地 CSP console 实测零违规）；TLS 实机签发与 nginx 断线重连随 D1 主机部署复核 |
+| 日志注入 / 日志撑满磁盘 | 中 | 🟡 **M5-E 已交付（2026-12-31）**：`X-Request-Id` 两侧同源白名单正则（非法回退生成，拒绝换行/空格/引号注入）；访问日志只落 stdout，compose backend/frontend `json-file` 轮转 `max-size 10m × max-file 5`；uvicorn 自带 access log 关闭；`test_observability.py` 10 例（含注入头替换）+ `test_prod_hardening.py` 配置守卫 |
 
 ## 九、评审卡点（代码审查时逐条问）
 
 1. 这条查询有没有按 `owner_id` / 数据范围过滤？
 2. 这个动作有没有对应权限点，越权是否落 `audit_logs`？
-3. 日志/响应/审计里有没有正文、完整路径、密钥？
+3. 日志/响应/审计里有没有正文、完整路径、密钥？（另：外部输入 header 进日志前是否过白名单——M5-E `X-Request-Id`）
 4. 新增依赖是否说明用途、维护活跃度、有无外连行为？
 5. 涉及文件系统的代码，是否只在 Electron 特权层且过了 `PathGuard`？

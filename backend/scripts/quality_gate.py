@@ -11,7 +11,8 @@ r"""WorkAi 本地质量闸门（M0-B）——发布前必须一次跑绿。
 分层：
     默认        ruff → pytest（独立临时库，绝不碰生产数据）→ 双写桥漂移 → 搜索索引对账 → 库体检（只读）
     --smoke     追加接口冒烟。**会往真实库写数据**（按前缀造数并当场清理），所以默认不跑
-    --load      追加 1000 条重放压测（NFR < 15s）。跑在隔离临时库上，不碰生产数据，
+    --load      追加 1000 条重放压测（NFR < 15s）+ 50 并发写压测（NFR 无 SQLITE_BUSY）
+                + 同步一致性实跑（增量/冲突/压缩）。跑在隔离临时库上，不碰生产数据，
                 但冷首轮要 ~12s，所以也不进默认路径；发布检查单里是必跑项
     --crash     追加崩溃强杀演练（M0 红线 4）：写到一半 kill -9 后验库与游标。同样跑在临时库
     --release   = --smoke --load --crash --frontend，发布前完整一跑
@@ -145,6 +146,12 @@ def main() -> int:
         # 判红只会让人开始忽略闸门；但它必须出现在表里，不默默放行。
         results.append(
             run("同步重放压测 1000 条（NFR < 15s）", [py, "scripts/load_replay.py"], BACKEND, warn_codes=(3,))
+        )
+        results.append(
+            run("50 并发写压测（NFR 无 SQLITE_BUSY）", [py, "scripts/concurrent_write.py"], BACKEND)
+        )
+        results.append(
+            run("同步一致性实跑（增量/冲突/压缩）", [py, "scripts/sync_consistency.py"], BACKEND)
         )
 
     if args.crash:

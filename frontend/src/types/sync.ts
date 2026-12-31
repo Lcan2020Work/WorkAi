@@ -93,14 +93,29 @@ export interface PushResult {
   conflicts: number
   failures: number
   server_cursor: number
+  min_cursor?: number
   open_conflicts: number
   server_time?: string | null
+  device?: SyncDeviceInfo | null
+}
+
+/** M5-E / TD-21：本设备登记信息（/sync/state 与 push 响应的 device 字段）。 */
+export interface SyncDeviceInfo {
+  device_key: string
+  name?: string | null
+  platform?: string | null
+  last_cursor: number
+  last_pushed_at?: string | null
+  last_seen_at?: string | null
 }
 
 export interface SyncStateInfo {
   server_cursor: number
+  /** M5-E：change_log 压缩水位；本机游标 < min_cursor 时走全量基线（不清本地库）。 */
+  min_cursor?: number
   open_conflicts: number
   server_time?: string | null
+  device?: SyncDeviceInfo | null
 }
 
 export interface ChangeItem {
@@ -117,6 +132,7 @@ export interface PullResult {
   changes: ChangeItem[]
   next_cursor: number
   has_more: boolean
+  min_cursor?: number
   server_time?: string | null
 }
 

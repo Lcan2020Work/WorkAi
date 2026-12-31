@@ -24,6 +24,9 @@ def main() -> None:
         port=8000,
         proxy_headers=True,
         forwarded_allow_ips=settings.trusted_proxy_ips.strip(),
+        # M5-E：访问日志以反代（nginx JSON）+ 应用 workai.access 为准，关掉 uvicorn 自带的
+        # 重复访问行（它不带 request_id，只会把容器日志撑成两倍且难以串链）
+        access_log=False,
     )
 
 

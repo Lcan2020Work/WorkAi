@@ -32,6 +32,8 @@ services:
       DATABASE_URL: "${DATABASE_URL:-}"
       BACKUP_DIR: "${BACKUP_DIR:-/app/backups}"
       BACKUP_KEEP_DAILY: "${BACKUP_KEEP_DAILY:-14}"
+      # change_log 压缩保留窗口（M5-E）：宿主 cron 每日调 scripts/compact_changelog.py 时读取
+      CHANGELOG_RETENTION_DAYS: "${CHANGELOG_RETENTION_DAYS:-180}"
       # 线上同源部署（M5-B）：跨源白名单置空 + 正则放行关闭（空串 = 关，app/main.py install_cors）
       CORS_ORIGINS: "${CORS_ORIGINS:-[]}"
       CORS_ORIGIN_REGEX: "${CORS_ORIGIN_REGEX:-}"

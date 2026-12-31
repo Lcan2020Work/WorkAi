@@ -14,6 +14,9 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+# 运维脚本（M5-E）：压缩作业 scripts/compact_changelog.py 等由宿主 cron 经
+# `docker compose exec backend python scripts/compact_changelog.py` 调度，必须进镜像
+COPY scripts ./scripts
 # 容器内排障/升级需要 `python -m alembic upgrade head`：alembic.ini 的
 # script_location 相对本文件（WORKDIR /app），少了它容器内命令直接报错。
 COPY alembic.ini ./

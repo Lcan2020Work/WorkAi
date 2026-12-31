@@ -52,6 +52,15 @@ class Settings(BaseSettings):
     backup_dir: str = "data/backups"
     backup_keep_daily: int = 14
 
+    # ---------- 可观测与容量（M5-E / PROD §5.5）----------
+    # 慢请求 WARNING 阈值（毫秒）：读（GET/HEAD/OPTIONS）与写分开判；0 = 关闭告警。
+    # 取值留在 NFR 目标（读 P95 < 80ms / 写 P95 < 150ms）之上，避免把正常波动打成告警。
+    slow_request_read_ms: int = 200
+    slow_request_write_ms: int = 500
+    # change_log 压缩保留窗口（天）：scripts/compact_changelog.py 每日 cron 用；
+    # 窗口内全部行 + 每实体最新一条 + 全部 delete 墓碑始终保留，窗口外旧行删除并推进 min_cursor。
+    changelog_retention_days: int = 180
+
     # ---------- 安全 ----------
     # 登录总开关（M4a，权限矩阵 §2.1）：false = 单机 local 形态；true = 启用 JWT 登录全套。
     auth_enabled: bool = False

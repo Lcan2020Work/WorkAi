@@ -64,6 +64,17 @@ class OpResult(BaseModel):
     details: Optional[Dict[str, Any]] = None
 
 
+class SyncDeviceOut(BaseModel):
+    """本设备登记信息（M5-E / TD-21）：/sync/state 与 push 响应里的 device 字段。"""
+
+    device_key: str
+    name: Optional[str] = None
+    platform: Optional[str] = None
+    last_cursor: int = 0
+    last_pushed_at: Optional[str] = None
+    last_seen_at: Optional[str] = None
+
+
 class PushResult(BaseModel):
     results: List[OpResult]
     applied: int = 0
@@ -71,14 +82,19 @@ class PushResult(BaseModel):
     conflicts: int = 0
     failures: int = 0
     server_cursor: int = 0
+    min_cursor: int = 0
     open_conflicts: int = 0
     server_time: Optional[str] = None
+    device: Optional[SyncDeviceOut] = None
 
 
 class SyncState(BaseModel):
     server_cursor: int = 0
+    # M5-E：change_log 压缩水位；客户端 cursor < min_cursor 时走全量基线（不清本地库）
+    min_cursor: int = 0
     open_conflicts: int = 0
     server_time: Optional[str] = None
+    device: Optional[SyncDeviceOut] = None
 
 
 # 冲突销账四值，与 `SyncConflict.resolution` 列注释一一对应（models/sync.py）。

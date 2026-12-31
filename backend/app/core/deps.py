@@ -7,6 +7,8 @@ TD-11：`_ensure_local_user()` 刻意不再缓存（每次查库）——换库 
 绝不返回陈旧 id，登录切换身份时也必须按当前上下文解析。
 """
 
+import asyncio
+import weakref
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import AsyncIterator, Iterator, Optional
@@ -22,6 +24,23 @@ from app.db.models import Role, User
 from app.db.uow import UnitOfWork
 
 LOCAL_USERNAME = "local"
+
+# 写请求串行化闸门（M5-E）：按事件循环惰性创建——TestClient 每个用例一个 loop，
+# 全局单例 Lock 跨 loop 复用在 Python 3.10+ 直接 RuntimeError。
+_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_write_gates: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_write_gate() -> asyncio.Lock:
+    """取当前事件循环的写闸门（只在 loop 线程访问，无需加锁）。"""
+    loop = asyncio.get_running_loop()
+    gate = _write_gates.get(loop)
+    if gate is None:
+        gate = asyncio.Lock()
+        _write_gates[loop] = gate
+    return gate
 
 # 当前请求/脚本上下文的用户（鉴权依赖 / acting_as 写入；None = 未设置）
 _current_user: ContextVar[Optional[User]] = ContextVar("workai_current_user", default=None)
@@ -142,7 +161,37 @@ async def authenticate(
         _current_user.reset(token)
 
 
-def get_uow() -> Iterator[UnitOfWork]:
-    """一个请求一个 UnitOfWork：正常退出提交，异常回滚。"""
-    with UnitOfWork() as uow:
+async def get_uow(request: Request) -> AsyncIterator[UnitOfWork]:
+    """一个请求一个 UnitOfWork：正常退出提交，异常回滚；写请求在事件循环侧串行化。
+
+    M5-E 容量加固（50 并发写压测实测基线 ok 181 / SQLITE_BUSY 69 / P95 6.9s）：
+    - 根因一：SQLite 单写者——写事务从首个 DML 一直持有到响应校验完后的 commit，
+      并发写者同时扑上去会在 busy_timeout=5000ms 上不公平竞争，成批失败；
+    - 根因二（为什么不能在连接层放阻塞锁）：等待者阻塞在 anyio 线程池线程里会占满
+      默认 40 令牌，而持锁请求的响应校验（FastAPI serialize_response →
+      run_in_threadpool）与收尾 commit 还要令牌 → 互锁，只能靠 30s 连接池超时打散；
+    - 方案：写请求（非 GET/HEAD/OPTIONS）在 `yield` 前 `await` 事件循环侧锁、在
+      commit/rollback 后释放——等待挂在事件循环上不占令牌，同一时刻只有一个 uow 写
+      事务在写库；读请求不拿锁，WAL 下读写互不阻塞、照常并发；
+    - 边界：锁是进程内的（单 worker 部署）；不经 get_uow 的写路径（sync push 逐条
+      事务、assistant tool-call、后台 jobs）仍靠 busy_timeout——写事务窗口已被压到
+      毫秒级，偶发碰撞在 5s 内自然化解。
+
+    端点异常由 FastAPI 回注到 `yield` 处（0.165 实测），走 rollback、不会误提交；
+    GeneratorExit/CancelledError 同样走 rollback（BaseException），绝不半提交。
+    """
+    gate: Optional[asyncio.Lock] = None
+    if request.method not in _READ_METHODS:
+        gate = _get_write_gate()
+        await gate.acquire()
+    uow = UnitOfWork()
+    try:
         yield uow
+        uow.commit()
+    except BaseException:
+        uow.rollback()
+        raise
+    finally:
+        uow.close()
+        if gate is not None:
+            gate.release()

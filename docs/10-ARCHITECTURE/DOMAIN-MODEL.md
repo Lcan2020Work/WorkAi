@@ -101,12 +101,13 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 | `device_id` / `client_op_id` | 来源设备 / 幂等键（**唯一约束 `uq_change_log_client_op`**，NULL 互不冲突） |
 | `ts` | UTC，idx |
 | 索引 | `(entity_type,entity_id)` `(owner_id,id)` |
+> **压缩与水位（M5-E）**：`scripts/compact_changelog.py` 每日 cron 压缩——保留 = 窗口（`CHANGELOG_RETENTION_DAYS`，默认 180 天）内全部行 ∪ 每实体最新一条 ∪ 全部 delete 墓碑；被删最大 id 写 `app_settings['sync.min_cursor']`，删除不重置自增序列（游标单调）。`/sync/state`、`/sync/changes`、`/sync/push` 均返回 `min_cursor`；客户端 `cursor < min_cursor` 时走全量基线重拉（前端 `entityCache.rebaseline` 重建 srv 行、**不清本地库**，loc: 离线行原样保留）。
 
 **`sync_conflicts`**：`entity_type` · `entity_id` · **`owner_id`**（TD-04：冲突必须按人隔离） · `device_id` · `client_op_id` · `reason`(默认 `version_mismatch`) · `base_version` · `local_patch` · `server_snapshot` · `resolution`(`local/remote/merged/discarded`) · `resolved_at`；索引 `(owner_id,resolved_at)`
 > 写入必须走独立短事务（`ConflictRepository.record_durable`）——409 会让外层 UoW 回滚，同事务写的冲突记录会跟着消失，重新变成"静默丢数据"。
 
 **`sync_devices`**：`device_key`(uniq) · `name` · `platform`(`web/electron/android/server`) · `user_id` · `last_cursor` · `last_pushed_at` · `last_seen_at`
-> **现状（2026-12-01 核对）**：表与模型已建，但**全仓无任何写入方**，也没有 `GET /sync/devices` 接口——`X-Device-Id` 目前只落到 `change_log.device_id`。设备清单与游标登记随 M1 多用户一起做（README 旧版本曾误列为已有接口，已修正）。
+> **写入方（2026-12-31，M5-E / TD-21 销）**：`app/shared/sync/device_repo.py` 是唯一写入方——登录成功（`POST /auth/login` 带 `X-Device-Id`）、`/sync/state` 与 `/sync/push`（带 `X-Device-Id`）按 `device_key` upsert：首见建行（`platform` 由 UA 推断 `electron/android/web`，`name` 取 UA 前 80 字符），再见刷新 `last_seen_at` / `last_cursor`（只增）/ `last_pushed_at`；`/sync/state` 与 `/sync/push` 响应回本设备 `device`（不新建对外设备接口）；设备登记失败只记 warning，不阻断登录/同步（`test_sync_devices.py` 6 例锁定）。
 **`notifications`**：`user_id` · `level`(`info/warn/success`) · `title` · `body` · `source_type/source_id` · `read_at`；索引 `(user_id,read_at)`
 > 这是自动化 `notify` 动作的真实落点（修 TD-07 空转）。
 
@@ -186,12 +187,13 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
   │ ◀── 200（**整批永远 200，绝不因为一条坏数据整体 4xx/5xx**）
   │     { results:[{client_op_id,status,entity_id,version,error?,details?}],
   │       applied, duplicates, conflicts, failures,
-  │       server_cursor, open_conflicts, server_time }
+  │       server_cursor, min_cursor, open_conflicts, server_time, device? }
   │ 客户端按结果结算：applied/duplicate 出队并把 ref_uuid → entity_id 回填；
   │ conflict/failed **留在队列**等人在同步面板处理（重试/丢弃/以本地为准/用服务端）
-  │ GET /api/v1/sync/state → { server_cursor, open_conflicts, server_time }（游标对比）
+  │ GET /api/v1/sync/state → { server_cursor, min_cursor, open_conflicts, server_time, device? }
+  │   （游标对比；cursor < min_cursor 说明错过已压缩段 → 走全量基线重拉，不清本地库）
   │ GET /api/v1/sync/changes?since=<cursor>&size=
-  │ ◀── { changes:[...], next_cursor, has_more } → 本地按 entity_type upsert（回写缓存属 M1，TD-14）
+  │ ◀── { changes:[...], next_cursor, has_more, min_cursor } → 本地按 entity_type upsert（回写缓存属 M1，TD-14）
   │     ⚠ 内容未落地前**不得**推进本地游标：拉了却不应用又存档游标，等于把这批变更对本设备永久划掉。
   │     M0-C 收口时已去掉空推进（只报差距），M1 做本地实体缓存后改成「逐条应用成功才写 cursor」。
 ```
@@ -218,7 +220,7 @@ class Baseline(TimestampMixin, OwnerMixin, SoftDeleteMixin, VersionMixin, ExtMix
 
 | 项 | 策略 | 状态 |
 | --- | --- | --- |
-| `change_log` | 保留全部 create/update；定期压缩为「每实体最新全量快照 + 未同步墓碑」，压缩前必须先落快照 | ⏳ M5（TD 已登记） |
+| `change_log` | 保留窗口（`CHANGELOG_RETENTION_DAYS`，默认 180 天）内全部行 ∪ 每实体最新一条 ∪ 全部 delete 墓碑；窗口外旧行由 `scripts/compact_changelog.py` 每日 cron 删除并推进 `sync.min_cursor`（删除不重置自增序列；`--dry-run` 只统计） | ✅ M5-E（2026-12-31）：`app/shared/sync/compaction.py` + CLI + `/sync/state`/`/sync/changes`/`/sync/push` 暴露 `min_cursor` + 前端 `entityCache.rebaseline` 跳窗重建（不清本地库）；`test_changelog_compaction.py` 7 例 + `sync_consistency.py` 压缩协同段 34/34 |
 | `sync_conflicts` | 已解决保留 90 天 | ⏳ M5 |
 | `audit_logs` | 保留 180 天，越权/危险操作类不删 | ⏳ M5（M4 未实现保留策略；当前只增不删） |
 | 软删数据 | 30 天后可物理清理（回收站） | ⏳ M5（M4 未实现；软删墓碑保留） |

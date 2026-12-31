@@ -171,6 +171,40 @@ curl -fsS https://<你的域名>/api/v1/health/ready               # {"status":"
 
 排障：`systemctl status caddy` / `journalctl -u caddy -n 100`（ACME 签发失败多为 80/443 不通或域名未解析到本机）；证书自动续期无需手工干预。
 
+### 可观测与容量运维（M5-E）
+
+日志链路：宿主 Caddy → nginx（`workai_json` 每请求一行 JSON 打到 stdout，字段 `ts/method/uri/status/bytes/duration_s/upstream_time_s/request_id/remote_addr`）→ backend（`workai.access` 每请求一行 INFO + `workai.http` 慢请求 WARNING；`main.py` 日志格式 `[request_id]` 串链全部业务日志）。`X-Request-Id` 入站合法（`^[A-Za-z0-9._:-]{1,64}$`）沿用、否则 nginx `map` 生成 32 hex，经 `snippets/api-proxy.conf` 透传后端，响应头同名回写（浏览器 Network 面板可直接对日志）。uvicorn 自带 access log 已在 `serve.py` 关闭。容器日志由 compose `logging: json-file` 轮转（`max-size=10m / max-file=5`，backend/frontend 都配），单容器日志上限 50MB，防磁盘吃满。
+
+常用命令：
+
+```bash
+# 访问日志（JSON 行，按 request_id 串链）
+docker compose -f compose.prod.yml logs --tail 200 frontend | grep request_id
+docker compose -f compose.prod.yml logs --tail 200 backend | grep -E 'workai.access|workai.http'
+
+# 慢请求告警（读 > 200ms / 写 > 500ms；阈值可在 backend 环境覆盖 SLOW_REQUEST_READ_MS/WRITE_MS，0 = 关闭）
+docker compose -f compose.prod.yml logs backend | grep '慢请求'
+```
+
+宿主机 cron（两条：均失败退出码非 0，便于日志排查；采集脚本纯标准库，直接用宿主 python3）：
+
+```bash
+sudo mkdir -p /var/lib/workai
+crontab -e
+```
+
+```cron
+# 每 5 分钟采一次 backend 容器 RSS → CSV（24h 曲线；容器名默认 workai-backend）
+*/5 * * * * /usr/bin/python3 /opt/workai/backend/scripts/collect_rss.py --csv /var/lib/workai/rss.csv >> /var/log/workai-rss.log 2>&1
+# 每日 03:30 压缩 change_log（保留窗口 CHANGELOG_RETENTION_DAYS，默认 180 天；镜像已 COPY scripts）
+30 3 * * * cd /opt/workai && docker compose -f compose.prod.yml exec -T backend python scripts/compact_changelog.py >> /var/log/workai-compact.log 2>&1
+```
+
+- **首次压缩先预演**：`docker compose -f compose.prod.yml exec -T backend python scripts/compact_changelog.py --dry-run`（只统计 `deleted/kept/max_deleted_id`，不删行也不推进水位）；确认后去掉 `--dry-run`。`--days` 可临时指定窗口（`<=0` 拒绝，退出码 2）。
+- **NFR 内存判定**：`python3 backend/scripts/collect_rss.py --report --csv /var/lib/workai/rss.csv --hours 24 --budget-mb 220`（最近秩 P95 < 220MB → 退出码 0；超标或无样本 → 1，无样本本身即「采集 cron 没跑」的信号）；输出 JSON：`samples/p95_mb/max_mb/passed/detail`。
+- **跳窗设备行为**：压缩使 `sync.min_cursor > 0` 后，游标落后的设备（`cursor < min_cursor`）下次同步自动走全量基线重拉（前端 `entityCache.rebaseline`，**不清本地库**，离线未上传行原样保留）；`/sync/state` 与 `/sync/changes` 都带 `min_cursor`，无需人工干预。
+- **同步一致性自检**（隔离临时库，不碰生产）：`python backend/scripts/sync_consistency.py`（34 项断言，退出码 0 = 全 PASS）与 `python backend/scripts/concurrent_write.py`（50 并发 × 5 轮写压测，断言无 `SQLITE_BUSY`）；两者已进 `quality_gate.py --load`。
+
 ### 日常发布与回滚
 
 ```bash
@@ -188,6 +222,7 @@ scripts/deploy.sh 1.1.0        # 发布新版本：失败即停；容器已被�
 - `CORS_ORIGINS=[]` + `CORS_ORIGIN_REGEX=`：线上同源（白名单空 + 正则放行关闭，跨源请求无 `Allow-Origin`、预检 400）；
 - `TRUSTED_PROXY_IPS=172.28.0.0/24,127.0.0.1`：代理头信任链两跳（compose 固定子网内 nginx + Caddy→回环端口后 nginx 追加的 `$remote_addr`），由 `backend/app/serve.py` 喂给 uvicorn `--proxy-headers/--forwarded-allow-ips`，`request.client.host` 即真实访客 IP（TD-39）；空 = 不信任任何代理头；
 - `BACKUP_DIR=/app/backups` → 宿主 `./backups`：M5-D 宿主 cron 从此目录做异地同步；
+- `CHANGELOG_RETENTION_DAYS=180`（compose 透传，默认 180）：`change_log` 压缩保留窗口（天）；宿主 cron 每日跑 `scripts/compact_changelog.py`，窗口外旧行删除（每实体最新一条 + delete 墓碑保留），被删最大游标推进 `sync.min_cursor`（M5-E）；
 - `WORKAI_VERSION` / `WORKAI_HOST_PORT` 是 compose 专属变量（不是 Settings 字段，不传进容器）。
 
 ### 常见问题（生产）
@@ -201,6 +236,8 @@ scripts/deploy.sh 1.1.0        # 发布新版本：失败即停；容器已被�
 | 经 Caddy 访问 502 / 证书未签发 | 域名未解析到本机或 80/443 未放行（ACME 校验失败，看 `journalctl -u caddy`）；确认 Caddyfile 的 `reverse_proxy` 端口与 `.env.prod` 的 `WORKAI_HOST_PORT` 一致 |
 | 登录接口返回 429 | 触发 nginx 限速（10r/s burst 20）：稍后重试；持续出现说明有人在爆破，看 `docker compose -f compose.prod.yml logs frontend` |
 | 短链访问计数去重异常 | `TRUSTED_PROXY_IPS` 必须含 `172.28.0.0/24` 与 `127.0.0.1`（改子网时 compose 与 `.env.prod` 同步），改后 `up -d --no-build` 重建 backend 生效 |
+| `/sync/state` 的 `min_cursor` 恒为 0 / RSS CSV 无新行 | 宿主 cron 未装或未跑（见「可观测与容量运维（M5-E）」）；压缩先手动跑 `--dry-run` 验证，采集失败看 `/var/log/workai-rss.log`（退出码 2） |
+| 日志出现「慢请求」WARNING（写 500ms+） | 写闸门串行化下的排队现象（50 并发写压测 P95 1164ms 属正常排队）；读阈值 200ms；确认非病态后可调 `SLOW_REQUEST_READ_MS`/`SLOW_REQUEST_WRITE_MS`（0 = 关闭）；按日志里的 `request_id` 串链对查 |
 
 ## 3. 安全与合规要点
 
